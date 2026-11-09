@@ -27,7 +27,7 @@ against the season's baseline, giving a recent z per scale. If it differs from t
 by more than FORM_DEADBAND sd, the rating moves by FORM_WEIGHT x evidence x the excess beyond the
 deadband, up for a hot streak and down for a slump, at most FORM_CAP sd (about 5 points).
 Evidence = recent minutes / (recent minutes + FORM_MIN), so it takes many minutes to move far; under
-FORM_FLOOR_MIN minutes nothing moves. Peak and career ratings use the unadjusted values.
+FORM_FLOOR_MIN minutes nothing moves. Players the injury report lists as Out get no adjustment. Peak and career ratings use the unadjusted values.
 
 Peak = best average over three qualifying (500+ minute) seasons in a row.
 Career = 0.7 x peak + 0.3 x the minutes-weighted average over qualifying seasons.
@@ -83,6 +83,13 @@ def recent_window_start(conn: psycopg.Connection, season: str) -> str | None:
         " AND status = 'ok' AND params->>'season' = %s AND params ? 'date_from_nullable'"
         " ORDER BY fetched_at DESC LIMIT 1", (season,)).fetchone()
     return row[0] if row else None
+
+
+def injured_out(conn: psycopg.Connection) -> set[int]:
+    """Players the injury report lists as Out: they get no recent-form adjustment."""
+    if conn.execute("SELECT to_regclass('live.injury')").fetchone()[0] is None:
+        return set()
+    return {r[0] for r in conn.execute("SELECT player_id FROM live.injury WHERE status = 'Out' AND player_id IS NOT NULL")}
 
 
 def _season_table(conn: psycopg.Connection, season: str, since: str | None = None) -> pd.DataFrame | None:
@@ -274,6 +281,7 @@ def compute(conn: psycopg.Connection) -> dict[str, int]:
         form = since = None
         if s == newest and (since := recent_window_start(conn, s)) and (rec := _season_table(conn, s, since)) is not None:
             form = form_adjustment(r, season_ratings(rec, tables[base_season]))
+            form = form.drop(index=form.index.intersection(injured_out(conn)))
             r = r.copy()    # hist keeps the unadjusted ratings
             for scale in SCALES:
                 r[f"base_{scale}"] = r[scale]
