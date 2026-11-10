@@ -119,7 +119,7 @@ function Scoreboard({ gameId }: { gameId: string | undefined }) {
   return (
     <section className="panel">
       <span className="caption" style={{ fontSize: 20 }}>{live.state === "in" ? t("实时比分") : t("比分")}</span>
-      <span className="note" style={{ marginLeft: 10 }}>{live.state === "in" ? live.detail : t("已结束")}</span>
+      <p className="note" style={{ marginTop: 12 }}>{live.state === "in" ? live.detail : t("已结束")}</p>
       <div className="table-box" style={{ marginTop: 8 }}>
         <table className="data">
           <thead><tr><th style={{ textAlign: "left" }}></th>{Array.from({ length: n }, (_, i) => <th key={i} className="num-col">{label(i)}</th>)}<th className="num-col">{t("总分")}</th></tr></thead>
@@ -191,6 +191,14 @@ function Prediction({ p }: { p: GamePrediction }) {
             {t("其中伤病影响")}：{[p.away, p.home].map((tm) => `${teamName(tm, lang, true)} ${signed(p.injury_hit[tm])}`).join(" · ")}
           </div>
         )}
+        {(p.injuries ?? []).some((i) => i.available < 1) && (
+          <div className="note" style={{ padding: "0 0 4px 12px" }}>
+            {t("预测时的伤病报告")}：{[p.away, p.home].map((tm) => {
+              const hurt = (p.injuries ?? []).filter((i) => i.team === tm && i.available < 1);
+              return hurt.length ? `${teamName(tm, lang, true)} ${hurt.map((i) => `${i.name}（${i.available === 0 ? t("伤停") : t("出战成疑")}）`).join("、")}` : null;
+            }).filter(Boolean).join(" · ")}
+          </div>
+        )}
         {row(t("近期状态（最近 20 场平均分差）"), p.form)}
         {row(t("背靠背{who}", { who: [p.away, p.home].filter((tm) => p.back_to_back[tm]).map((tm) => ` · ${teamName(tm, lang, true)}${t("昨天也打了")}`).join("") }), p.rest)}
         <Detail label={t("主力克制（两队各前 5 名可出战球员）")} total={p.matchup} cap={p.component_cap}
@@ -205,12 +213,13 @@ function Prediction({ p }: { p: GamePrediction }) {
   );
 }
 
-/** The team's highest-rated player who can play in full on the game day (from the prediction); without it, the
- *  highest-rated one not on the injury report. */
-const bestPlayer = (d: TeamPageData, team: string, pred: GamePrediction | undefined) => {
+/** The team's highest-rated player who can play in full. Once the game has started the stored prediction's pick stands
+ *  (it is what the game was predicted with); before that the pick follows today's injury report, which the stored
+ *  noon snapshot can be behind (a star who has since been cleared, or one who has since been hurt). */
+const bestPlayer = (d: TeamPageData, team: string, pred: GamePrediction | undefined, started: boolean) => {
   const rated = d.roster.filter((r) => !r.departed && r.ovr != null).sort((x, y) => (y.ovr ?? 0) - (x.ovr ?? 0));
-  const id = pred?.best_player[team];
-  return (id != null ? rated.find((r) => r.player_id === id) : undefined) ?? rated.find((r) => !r.injury);
+  const id = started ? pred?.best_player[team] : undefined;
+  return (id != null ? rated.find((r) => r.player_id === id) : undefined) ?? rated.find((r) => r.avail >= 1);
 };
 
 function Star({ r, season, team }: { r: TeamRosterRow; season: string; team: string }) {
@@ -278,6 +287,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
   const season = useDefaultSeason();
   const a = useTeamPage(away, season), h = useTeamPage(home, season);
   const cmp = useCompare(away, home, pred.data?.date).data;
+  const live = useScores().data?.[pred.data?.game_id ?? ""];
   usePageTitle(`${teamName(away, lang, true)} @ ${teamName(home, lang, true)}`);
   if (!season || a.isLoading || h.isLoading || pred.isLoading) return <Loading what="球队" />;
   if (a.error || h.error || !a.data || !h.data) return <Failed error={a.error ?? h.error} />;
@@ -314,7 +324,8 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
       </section>
 
       {(() => {
-        const sa2 = bestPlayer(a.data, away, pred.data), sh2 = bestPlayer(h.data, home, pred.data);
+        const started = !!live && live.state !== "pre";
+        const sa2 = bestPlayer(a.data, away, pred.data, started), sh2 = bestPlayer(h.data, home, pred.data, started);
         if (!sa2 && !sh2) return null;
         return (
           <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>

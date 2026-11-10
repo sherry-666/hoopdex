@@ -29,7 +29,7 @@ const UI_EN: Record<string, string> = {
   "百回合得分": "Points scored per 100", "百回合失分": "Points allowed per 100", "净效率": "Net rating", "节奏（回合 / 场）": "Pace (possessions / game)", "样本场数": "Games in sample",
   "战绩": "Record", "场数还少，数字波动大，仅供参考。": "Few games so far: the numbers swing a lot, read with care.", "客场 / 主场战绩": "Road / home record", "近 10 场": "Last 10", "连胜 / 连败": "Streak",
   "背靠背{who}": "Back-to-back{who}", "昨天也打了": " played yesterday",
-  "其中伤病影响": "of which injuries", "近期状态（最近 20 场平均分差）": "Recent form (average margin, last 20 games)",
+  "其中伤病影响": "of which injuries", "预测时的伤病报告": "Injury report at prediction time", "近期状态（最近 20 场平均分差）": "Recent form (average margin, last 20 games)",
   "单队合计超过上限 ±{cap} 分，按上限计。": "A team's total is over the ±{cap} point limit and counts at the limit.",
   "进攻搭配": "offence pairing", "防守搭配": "defence pairing", "回合": "poss.", "分": "pts",
   "首页": "Home", "定位实验室": "Role Lab", "球员名册": "Player Roster", "比赛预测": "Prediction",

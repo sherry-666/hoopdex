@@ -238,6 +238,8 @@ export const useRecord = () => useQuery({ queryKey: ["record"], queryFn: () => g
 export interface GamePrediction {
   season: string; date: string; away: string; home: string;
   game_id?: string; snapshot_at?: string;   // set when the prediction is the stored snapshot
+  /** The injury report the prediction was made with (players who could not play in full that day). */
+  injuries?: { team: string; player_id: number; name: string; status: string; return_date: string | null; available: number; ovr: number | null; min: number | null }[];
   home_edge: number; roster: number; form: number; injury_hit: Record<string, number>; rest: number; back_to_back: Record<string, boolean>; fit: number; matchup: number; margin: number; home_win: number;
   fit_items: Record<string, FitItem[]>; matchup_items: Record<string, MatchupItem[]>; component_cap: number;
   key_players: Record<string, { player_id: number; name: string; ovr: number }[]>;   // the five that count in fit and matchup
