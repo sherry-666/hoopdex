@@ -185,7 +185,10 @@ def store_stats(conn: psycopg.Connection, season: str, info: pd.DataFrame,
     raw = stat_values(info, off, de)
     # Early in a season almost nobody has MIN_SHOWN minutes yet; keep anyone who has played a bit.
     cutoff = min_shown(info["min"])
-    ids = [p for p in raw.index if info.at[p, "min"] >= cutoff] if len(info) else []
+    # Players on the injury report stay whatever their minutes: a star hurt in his first games falls under the
+    # cutoff once it rises, and the predictor then forgets he is out (it reads the injured from this table).
+    hurt = {r[0] for r in conn.execute("SELECT player_id FROM live.injury WHERE player_id IS NOT NULL")}
+    ids = [p for p in raw.index if info.at[p, "min"] >= cutoff or int(p) in hurt] if len(info) else []
     with conn.transaction():
         conn.execute("DELETE FROM feat.player_stats WHERE season = %s", (season,))
         with conn.cursor() as cur:
