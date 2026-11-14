@@ -1,25 +1,29 @@
 """Game prediction for the days ahead.
 
 margin (home minus away, points) =
-    HOME_EDGE + C_ROSTER * (roster rating gap on the game day) + C_FORM * (recent-form gap)
+    HOME_EDGE + C_ROSTER * (roster rating gap on the game day) + C_RATING * (team rating gap)
               + back-to-back + matchup
 
   roster       each team's rotation, minutes-weighted player ratings (minutes per game played, so a star with few games
                still counts), with who can actually play on the game day: a player listed Out is left out unless his
                return date is on or before that day; day-to-day players count at teams.DAY_TO_DAY_FACTOR. The minutes an
-               absence frees go to weaker teammates (teams._roster_with_injuries). Season-level data say a team loses
-               about INJURY_AMP times what that reshuffle alone predicts (the system has to be rebuilt), so the injury
-               part is scaled by INJURY_AMP.
-  form         mean margin of the team's last FORM_GAMES games this season, shrunk toward 0 by FORM_SHRINK pseudo-games.
+               absence frees go to weaker teammates (teams._roster_with_injuries). A team loses more than that reshuffle
+               alone predicts while the absence is new (the system has to be rebuilt): INJURY_AMP_NEW times it for a
+               player who has missed at most RECENT_GAMES of the team's games, INJURY_AMP_LONG after that, because by
+               then the team rating below has seen the team play without him.
+  team rating  a running rating in points, over every regular-season game since 2015-16: before a game the expected
+               margin is HOME_EDGE + R_home - R_away, afterwards both teams move by RATING_GAIN x (margin - expected),
+               the surprise capped at RATING_CAP points. A new season starts from RATING_CARRY x last season's rating.
+               It replaces the plain average of the last 20 margins: it knows who the games were against and where.
   back-to-back a team that also played the day before loses BACK_TO_BACK points (fatigue), either side.
   matchup      each side's key players (the NUM_KEY best rated able to play) against the other side's: offence
                archetype x defence archetype (feat.role_matchup, pooled seasons). Scaled down (STAR_SHARE) and capped.
   fit          shown (feat.role_synergy pairs of the key players) but not part of the margin: in the backtest it
                explains nothing.
 
-The coefficients come from scripts/backtest_predictor.py (2016-17..2025-26, 11982 games, leave-one-season-out:
-64% right with roster + back-to-back, 66% with form; always picking the home team is 56%). That backtest has
-no per-game injuries; INJURY_AMP is fitted on team-season games missed (300 team-seasons, see the commit message).
+The coefficients come from scripts/backtest_lineups.py (2016-17..2025-26, 11975 games, leave-one-season-out, rosters
+from who played each game: 66.7% right, against 65.5% for the recent-form model it replaces; always picking the home
+team is 56%). There "who played" is known after the fact; here the injury report stands in for it.
 """
 
 import datetime as dt
@@ -35,13 +39,17 @@ from ballstats import blend, live, teams
 
 NUM_KEY = 5                     # the key players: the five best rated among those able to play that day
                                 # (by rating, not minutes: early in a season minutes are a few games' worth)
-HOME_EDGE = 2.0
-C_ROSTER = 0.78                 # points of margin per point of rotation rating
-C_FORM = 0.73                   # points of margin per point of (shrunk) recent average margin
-FORM_GAMES, FORM_SHRINK, MIN_FORM = 20, 10, 3
-INJURY_AMP = 1.8                # an absence costs this times what moving its minutes to weaker teammates predicts
-BACK_TO_BACK = 2.3              # points a team loses when it also played the day before
-SIGMA = 13.5                    # sd of a game's margin around the prediction
+HOME_EDGE = 1.9
+C_ROSTER = 1.0                  # points of margin per point of rotation rating
+C_RATING = 0.61                 # points of margin per point of team rating
+RATING_GAIN = 0.06              # share of a game's surprise (margin minus expected) that moves both teams' ratings
+RATING_CARRY = 0.5              # share of its rating a team keeps into the next season
+RATING_CAP = 20.0               # a surprise counts for at most this many points
+RECENT_GAMES = 5                # an absence is new until the team has played this many games without the player
+INJURY_AMP_NEW = 1.55           # a new absence costs this times what moving its minutes to weaker teammates predicts
+INJURY_AMP_LONG = 1.1           # a longer one this: the team rating already carries most of it
+BACK_TO_BACK = 1.9              # points a team loses when it also played the day before
+SIGMA = 12.5                    # spread of a game's margin around the prediction that gives the best win probabilities
 FIT_OVERLAP = 0.5               # share of a game two stars are on the floor together
 MATCHUP_POSS = 4                # partial possessions of one star-pair matchup per game
 STAR_SHARE = 0.25               # the pair tables explain next to nothing held out: count a quarter of them
@@ -105,10 +113,46 @@ def _margins(conn: psycopg.Connection, season: str) -> dict[str, list[tuple[dt.d
     return out
 
 
-def _form(margins: list[tuple[dt.date, float]], day: dt.date) -> float:
-    """Recent form before `day`: sum of the last FORM_GAMES margins over (games + FORM_SHRINK); 0 until MIN_FORM games."""
-    ms = [m for d, m in margins if d < day][-FORM_GAMES:]
-    return sum(ms) / (len(ms) + FORM_SHRINK) if len(ms) >= MIN_FORM else 0.0
+def _all_games(conn: psycopg.Connection) -> list[tuple[str, dt.date, str, str, float]]:
+    """Every finished regular-season game stored, in date order: (season, date, home, away, home margin)."""
+    return [(s, d, h, a, float(m)) for s, d, h, a, m in conn.execute(
+        "SELECT season, game_date, team, opp, team_score - opp_score FROM live.game WHERE home AND completed"
+        " AND season_type = 2 AND team_score IS NOT NULL ORDER BY game_date, game_id")]
+
+
+def team_ratings(games: list[tuple[str, dt.date, str, str, float]], season: str, day: dt.date) -> dict[str, float]:
+    """Each team's running rating (points) going into `day` of `season`, from the games before that day."""
+    R: dict[str, float] = {}
+    cur = None
+
+    def new_season(R):
+        mean = sum(R.values()) / len(R) if R else 0.0
+        return {t: RATING_CARRY * (r - mean) for t, r in R.items()}
+
+    for s, d, h, a, m in games:
+        if d >= day:
+            break
+        if s != cur:
+            cur, R = s, new_season(R)
+        rh, ra = R.get(h, 0.0), R.get(a, 0.0)
+        e = max(-RATING_CAP, min(RATING_CAP, m - (HOME_EDGE + rh - ra)))
+        R[h], R[a] = rh + RATING_GAIN * e, ra - RATING_GAIN * e
+    if cur is not None and cur < season:    # nothing played yet this season
+        R = new_season(R)
+    return R
+
+
+def _last_played(conn: psycopg.Connection, season: str) -> dict[tuple[int, str], dt.date]:
+    """(player, team) -> the last regular-season game day this season he was on the floor for that team."""
+    return {(p, t): d for p, t, d in conn.execute(
+        "SELECT player_id, team, max(game_date) FROM live.player_game WHERE season = %s AND season_type = 2 AND min > 0"
+        " GROUP BY player_id, team", (season,))}
+
+
+def _missed(ctx: dict, pid: int, team: str, day: dt.date) -> int:
+    """The team's games before `day` since the player last played for it (all of them when he has not yet)."""
+    last = ctx["last_played"].get((pid, team))
+    return sum(1 for d, _ in ctx["margins"].get(team, []) if d < day and (last is None or d > last))
 
 
 def _cap(v: float) -> float:
@@ -187,6 +231,8 @@ def _context(conn: psycopg.Connection) -> dict:
         "pairs": _pair_effects(conn),
         "game_days": _game_days(conn, season),
         "margins": _margins(conn, season),
+        "games": _all_games(conn), "ratings": {},
+        "last_played": _last_played(conn, season),
         "type_names": {(side, tid): name for side, tid, name in conn.execute(
             "SELECT side, type_id, name FROM feat.role_type WHERE level = 'archetype'"
             " AND season = (SELECT max(season) FROM feat.role_type WHERE level = 'archetype')")},
@@ -196,14 +242,20 @@ def _context(conn: psycopg.Connection) -> dict:
 def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
     df, inj, replacement = ctx["df"], ctx["inj"], ctx["replacement"]
     hurt_day = {p: f for p, (st, ret) in inj.items() if (f := can_play(st, ret, day)) < 1}
-    healthy, played, eff, form = {}, {}, {}, {}
+    team_of = dict(zip(df.pid, df.team))
+    missed = {p: _missed(ctx, p, team_of[p], day) for p in hurt_day if p in team_of}
+    hurt_long = {p: f for p, f in hurt_day.items() if missed.get(p, 0) > RECENT_GAMES}
+    if day not in ctx["ratings"]:
+        ctx["ratings"][day] = team_ratings(ctx["games"], ctx["season"], day)
+    rating = {t: ctx["ratings"][day].get(t, 0.0) for t in (away, home)}
+    healthy, played, eff = {}, {}, {}
     for team in (away, home):
         g = df[df.team == team]
         healthy[team] = _rotation_ovr(g, {}, replacement)
+        settled = _rotation_ovr(g, hurt_long, replacement)       # without the long absences only
         played[team] = _rotation_ovr(g, hurt_day, replacement)
-        eff[team] = healthy[team] + INJURY_AMP * (played[team] - healthy[team])
-        form[team] = _form(ctx["margins"].get(team, []), day)
-    injury_hit = {t: C_ROSTER * INJURY_AMP * (played[t] - healthy[t]) for t in (away, home)}
+        eff[team] = healthy[team] + INJURY_AMP_LONG * (settled - healthy[team]) + INJURY_AMP_NEW * (played[team] - settled)
+    injury_hit = {t: C_ROSTER * (eff[t] - healthy[t]) for t in (away, home)}
     syn, mat = ctx["pairs"]
     sa, sh = _key_players(df, away, inj, day), _key_players(df, home, inj, day)
     names = ctx["type_names"]
@@ -212,15 +264,15 @@ def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
     fit = _total(fit_items[home]) - _total(fit_items[away])
     matchup = _total(match_items[home]) - _total(match_items[away])
     roster = C_ROSTER * (eff[home] - eff[away])
-    form_gap = C_FORM * (form[home] - form[away])
+    rating_gap = C_RATING * (rating[home] - rating[away])
     tired = {team: (day - dt.timedelta(days=1)) in ctx["game_days"].get(team, ()) for team in (away, home)}
     rest = BACK_TO_BACK * (tired[away] - tired[home])
-    margin = HOME_EDGE + roster + form_gap + rest + matchup
+    margin = HOME_EDGE + roster + rating_gap + rest + matchup
     key_rows = lambda s: [{"player_id": int(r.pid), "name": r["name"], "ovr": int(r.ovr)} for _, r in s.sort_values("ovr", ascending=False).iterrows()]
     best = lambda team: int(_able(df, team, inj, day).sort_values("ovr", ascending=False).pid.iloc[0]) if len(_able(df, team, inj, day)) else None
     return {
         "season": ctx["season"], "date": day.isoformat(), "away": away, "home": home,
-        "home_edge": HOME_EDGE, "roster": round(float(roster), 2), "form": round(float(form_gap), 2),
+        "home_edge": HOME_EDGE, "roster": round(float(roster), 2), "team_rating": round(float(rating_gap), 2),
         "injury_hit": {t: round(float(v), 2) for t, v in injury_hit.items()},
         "rest": round(float(rest), 2), "back_to_back": tired, "fit": round(float(fit), 2), "matchup": round(float(matchup), 2),
         "margin": round(float(margin), 1), "home_win": round(0.5 * (1 + math.erf(margin / SIGMA / math.sqrt(2))), 3),
@@ -230,16 +282,17 @@ def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
             "rotation_healthy": {t: _num(healthy[t]) for t in (away, home)},
             "rotation_on_day": {t: _num(played[t]) for t in (away, home)},
             "rotation_effective": {t: _num(eff[t]) for t in (away, home)},
-            "form": {t: _num(form[t]) for t in (away, home)},
+            "team_rating": {t: _num(rating[t]) for t in (away, home)},
             "games_played": {t: sum(1 for d, _ in ctx["margins"].get(t, []) if d < day) for t in (away, home)},
-            "constants": {"HOME_EDGE": HOME_EDGE, "C_ROSTER": C_ROSTER, "C_FORM": C_FORM, "FORM_GAMES": FORM_GAMES,
-                          "FORM_SHRINK": FORM_SHRINK, "INJURY_AMP": INJURY_AMP, "BACK_TO_BACK": BACK_TO_BACK,
+            "constants": {"HOME_EDGE": HOME_EDGE, "C_ROSTER": C_ROSTER, "C_RATING": C_RATING, "RATING_GAIN": RATING_GAIN,
+                          "RATING_CARRY": RATING_CARRY, "RATING_CAP": RATING_CAP, "RECENT_GAMES": RECENT_GAMES,
+                          "INJURY_AMP_NEW": INJURY_AMP_NEW, "INJURY_AMP_LONG": INJURY_AMP_LONG, "BACK_TO_BACK": BACK_TO_BACK,
                           "SIGMA": SIGMA, "STAR_SHARE": STAR_SHARE, "COMPONENT_CAP": COMPONENT_CAP},
         },
         "injuries": [
             {"team": r.team, "player_id": int(r.pid), "name": r["name"], "status": inj[r.pid][0],
              "return_date": inj[r.pid][1].isoformat() if inj[r.pid][1] else None,
-             "available": can_play(*inj[r.pid], day), "ovr": _num(r.ovr), "min": _num(r["min"])}
+             "available": can_play(*inj[r.pid], day), "missed": _missed(ctx, r.pid, r.team, day), "ovr": _num(r.ovr), "min": _num(r["min"])}
             for _, r in df[df.team.isin((away, home)) & df.pid.isin(inj)].sort_values(["team", "min"], ascending=[True, False]).iterrows()
         ],
     }
@@ -262,7 +315,7 @@ def snapshot(conn: psycopg.Connection, day: dt.date | None = None, ahead: int = 
                          (day, day + dt.timedelta(days=ahead))).fetchall()
     preds = predict_many(conn, [(away, home, gd) for _, home, away, gd in games]) if games else []
     for (gid, _, _, gd), p in zip(games, preds):
-        components = {k: p[k] for k in ("home_edge", "roster", "form", "rest", "matchup", "fit", "injury_hit")}
+        components = {k: p[k] for k in ("home_edge", "roster", "team_rating", "rest", "matchup", "fit", "injury_hit")}
         inputs = {**p["inputs"], "back_to_back": p["back_to_back"]}
         conn.execute(
             "INSERT INTO live.prediction_snapshot (game_id, snapshot_date, game_date, season, home, away, margin, home_win,"

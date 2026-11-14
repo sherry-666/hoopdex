@@ -153,7 +153,7 @@ def build(extra=None):
             one = pd.Timedelta(days=1)
             tired = lambda t: (pd.Timestamp(g.date) - one).date() in days[(s, t)]
             rows.append({
-                "season": y, "m": float(g.m), "gp": min(gp_[(s, g.h, g.date)], gp_[(s, g.a, g.date)]),
+                "season": y, "date": g.date, "h": g.h, "a": g.a, "m": float(g.m), "gp": min(gp_[(s, g.h, g.date)], gp_[(s, g.a, g.date)]),
                 "d_roster": feat[g.h]["roster"] - feat[g.a]["roster"],
                 "d_last": prev_ovr.get((season_str(y - 1), g.h), np.nan) - prev_ovr.get((season_str(y - 1), g.a), np.nan),
                 "d_end": prev_ovr.get((s, g.h), np.nan) - prev_ovr.get((s, g.a), np.nan),   # oracle: this season's final rating

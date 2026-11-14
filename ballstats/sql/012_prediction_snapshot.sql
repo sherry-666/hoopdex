@@ -1,5 +1,5 @@
 -- The model's prediction for each game (the daily snapshot cron), with every input and
--- component, so the coefficients (INJURY_AMP, C_ROSTER, ...) can later be fitted against the final scores.
+-- component, so the coefficients (INJURY_AMP_NEW, C_ROSTER, ...) can later be fitted against the final scores.
 CREATE TABLE IF NOT EXISTS live.prediction_snapshot (
     game_id        text PRIMARY KEY,      -- one row per game: each noon run updates it until the game is final
     snapshot_date  date NOT NULL,         -- US Eastern day of the latest snapshot
@@ -10,8 +10,8 @@ CREATE TABLE IF NOT EXISTS live.prediction_snapshot (
     away           text NOT NULL,
     margin         real NOT NULL,         -- predicted home margin
     home_win       real NOT NULL,
-    components     jsonb NOT NULL,        -- home_edge, roster, form, rest, matchup, fit, injury_hit per team
-    inputs         jsonb NOT NULL,        -- rotation ratings (healthy / on the day / effective), form, back-to-back, constants
+    components     jsonb NOT NULL,        -- home_edge, roster, team_rating (form before 2026-11-14), rest, matchup, fit, injury_hit per team
+    inputs         jsonb NOT NULL,        -- rotation ratings (healthy / on the day / effective), team ratings, back-to-back, constants
     injuries       jsonb NOT NULL,        -- both teams' reported players: status, return date, availability factor, rating, minutes
     prediction     jsonb NOT NULL         -- the full /api/predict payload
 );

@@ -2,7 +2,7 @@
 
 Season level, 2016-17..2025-26 (300 team-seasons, season fixed effects): team margin per game on the rotation's full-strength
 rating (prior-season player ratings) and on the rating change that teams._roster_with_injuries gives for the games each
-player missed (availability = games played / team games). The ratio of the two coefficients is predict.INJURY_AMP.
+player missed (availability = games played / team games). The ratio of the two coefficients was predict.INJURY_AMP (now split by absence length: scripts/backtest_lineups.py).
 Caveat: games played also reflects mid-season trades, so some roster churn is counted as absence.
 
 Run: .venv/bin/python scripts/backtest_injury_amp.py
