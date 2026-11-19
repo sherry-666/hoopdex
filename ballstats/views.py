@@ -16,7 +16,8 @@ from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.manifold import TSNE
 
 MIN_SHOWN = 100     # players under this many minutes get no views at all
-EARLY_SEASON_MIN = 20   # the cutoff instead, while fewer than 200 players have reached MIN_SHOWN
+EARLY_SEASON_MIN = 20   # the floor while a season is young; the cutoff grows with the games played
+SEASON_GAMES = 82
 N_FACTORS = 3
 FEATURE_LABELS = {
     "shot_rim": "篮下出手占比", "shot_short_mid": "短中距离占比", "shot_long_mid": "长中距离占比",
@@ -47,14 +48,18 @@ FACTOR_NAMES = {
 }
 
 
-def min_shown(minutes: pd.Series) -> int:
-    """MIN_SHOWN, or EARLY_SEASON_MIN while fewer than 200 players have reached it."""
-    return MIN_SHOWN if (minutes >= MIN_SHOWN).sum() >= 200 else EARLY_SEASON_MIN
+def min_shown(info: pd.DataFrame) -> int:
+    """MIN_SHOWN scaled by how much of the season is played (the most games anyone has), never under
+    EARLY_SEASON_MIN. A fixed jump to MIN_SHOWN partway through dropped every bench player at once."""
+    if not len(info):
+        return EARLY_SEASON_MIN
+    progress = min(1.0, float(info["gp"].max()) / SEASON_GAMES)
+    return max(EARLY_SEASON_MIN, round(MIN_SHOWN * progress))
 
 
-def shown_players(fit, minutes: pd.Series) -> list:
-    cutoff = min_shown(minutes)
-    return [p for p in fit.weights.index if minutes.get(p, 0) >= cutoff]
+def shown_players(fit, info: pd.DataFrame) -> list:
+    cutoff = min_shown(info)
+    return [p for p in fit.weights.index if info["min"].get(p, 0) >= cutoff]
 
 
 def _varimax(L: np.ndarray, iters: int = 200, tol: float = 1e-8) -> np.ndarray:
@@ -153,9 +158,9 @@ def stat_values(info: pd.DataFrame, off: pd.DataFrame, de: pd.DataFrame) -> pd.D
     return raw
 
 
-def store_side(conn: psycopg.Connection, season: str, fit, X: pd.DataFrame, minutes: pd.Series,
+def store_side(conn: psycopg.Connection, season: str, fit, X: pd.DataFrame, info: pd.DataFrame,
                axes: AxisModel | None = None) -> None:
-    shown = shown_players(fit, minutes)
+    shown = shown_players(fit, info)
     axes = axes or fit_axes(fit.side, X, fit)
     _store_view(conn, season, fit.side, map_coords(fit, shown), axes.scores(X, shown), axes.meta)
 
@@ -184,7 +189,7 @@ def store_stats(conn: psycopg.Connection, season: str, info: pd.DataFrame,
                 off: pd.DataFrame, de: pd.DataFrame) -> None:
     raw = stat_values(info, off, de)
     # Early in a season almost nobody has MIN_SHOWN minutes yet; keep anyone who has played a bit.
-    cutoff = min_shown(info["min"])
+    cutoff = min_shown(info)
     # Players on the injury report stay whatever their minutes: a star hurt in his first games falls under the
     # cutoff once it rises, and the predictor then forgets he is out (it reads the injured from this table).
     hurt = {r[0] for r in conn.execute("SELECT player_id FROM live.injury WHERE player_id IS NOT NULL")}
@@ -222,7 +227,7 @@ def rebuild_all(conn: psycopg.Connection, reference: str, seasons: list[str]) ->
             info, X = data[s][0], data[s][idx]
             fit = ref_fit if s == reference else roles.project(ref_fit, X, info["min"])
             roles.store(conn, s, fit)
-            store_side(conn, s, fit, X, info["min"], axes)
+            store_side(conn, s, fit, X, info, axes)
             per_season.append((s, fit, X, info))
         counts[side] = _store_career_side(conn, side, ref_fit, axes, per_season)
     for s in seasons:
@@ -238,7 +243,7 @@ def _store_career_side(conn, side: str, ref_fit, axes: AxisModel, per_season: li
 
     acc: dict = {}
     for _season, fit, X, info in per_season:
-        shown = shown_players(fit, info["min"])
+        shown = shown_players(fit, info)
         scores = axes.scores(X, shown)
         for p in shown:
             a = acc.setdefault(p, {"w": [], "emb": [], "mix": [], "sc": [], "qualified": False})
@@ -270,7 +275,7 @@ def _store_career_stats(conn, data: dict) -> int:
     for s in sorted(data):
         info, off, de = data[s]
         raw = stat_values(info, off, de)
-        cutoff = min_shown(info["min"])
+        cutoff = min_shown(info)
         keep = [p for p in raw.index if info.at[p, "min"] >= cutoff]
         f = raw.loc[keep].copy()
         f["_min"], f["_gp"], f["_name"], f["_team"], f["_season"] = (

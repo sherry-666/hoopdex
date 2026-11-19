@@ -34,7 +34,7 @@ def main(season: str, out_dir: Path) -> None:
         if not arch_names:
             raise SystemExit(f"role_names.json has no names for {fit.model_version}")
         label = SIDE_LABEL[side]
-        shown = shown_players(fit, info["min"])
+        shown = shown_players(fit, info)
         xy = map_coords(fit, shown).to_numpy()
         scores, meta = cluster_axes(side, X, fit, shown)
         axes_rows.extend({"key": f"{label}-{m['axis']}", "side": label, **m} for m in meta)

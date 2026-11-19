@@ -171,7 +171,7 @@ def cmd_roles(args) -> int:
             print()
             if not args.dry_run:
                 roles.store(conn, args.season, fit)
-                views.store_side(conn, args.season, fit, X, info["min"])
+                views.store_side(conn, args.season, fit, X, info)
     if not args.dry_run:
         views.store_stats(conn, args.season, info, off, de)
         from ballstats import blend
