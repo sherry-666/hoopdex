@@ -359,17 +359,17 @@ function fill(s: string, vars?: Record<string, string | number>) {
 }
 
 export function LangProvider({ children }: { children: ReactNode }) {
-  // The URL is the source of truth: ?lang=en is the English page (what gets shared and indexed),
-  // no param is Chinese. Whatever navigation drops the param is put back below.
+  // The URL is the source of truth: ?lang=zh is the Chinese page (what gets shared and indexed),
+  // no param is English. Whatever navigation drops the param is put back below.
   const location = useLocation();
   const navigate = useNavigate();
   const [lang, setLangState] = useState<Lang>(() =>
-    new URLSearchParams(window.location.search).get("lang") === "en" ? "en" : "zh");
+    new URLSearchParams(window.location.search).get("lang") === "zh" ? "zh" : "en");
   const setLang = useCallback((l: Lang) => setLangState(l), []);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if ((params.get("lang") === "en") === (lang === "en") && (lang === "en" || !params.has("lang"))) return;
-    if (lang === "en") params.set("lang", "en"); else params.delete("lang");
+    if (lang === "zh" ? params.get("lang") === "zh" : !params.has("lang")) return;
+    if (lang === "zh") params.set("lang", "zh"); else params.delete("lang");
     const search = params.toString();
     navigate({ pathname: location.pathname, search: search ? `?${search}` : "", hash: location.hash }, { replace: true, state: location.state });
   }, [lang, location, navigate]);

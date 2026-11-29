@@ -107,8 +107,8 @@ For a single server, `npm --prefix web run build` and the API also serves `web/d
 
 The app renders in the browser, so the API fills `index.html` per route (`ballstats/seo.py`): title,
 description, canonical URL, hreflang, Open Graph / Twitter tags, JSON-LD and a plain-HTML summary inside
-`#root` that React replaces on mount. Unknown routes, players and seasons return 404. Chinese is the
-default; `?lang=en` is the English version of any page. `/robots.txt` and `/sitemap.xml` (every player, both
+`#root` that React replaces on mount. Unknown routes, players and seasons return 404. English is the
+default; `?lang=zh` is the Chinese version of any page (old `?lang=en` links 301 to the bare URL). `/robots.txt` and `/sitemap.xml` (every player, both
 languages) are generated. Set `BALLSTATS_SITE_URL` (e.g. `https://hoopedia.app`) so canonical URLs use the
 public domain. Only the built app on :8000 does this; the Vite dev server doesn't.
 

@@ -826,6 +826,10 @@ if WEB_DIST.is_dir():
             # Teams used to be a tab on the roster.
             keep = {k: v for k, v in params.items() if k in ("season", "lang")}
             return RedirectResponse("/teams" + (f"?{urlencode(keep)}" if keep else ""), status_code=301)
-        lang = "en" if params.get("lang") == "en" else "zh"
+        if "lang" in params and params["lang"] != "zh":
+            # English is the default and has no param; ?lang=en was the English URL before.
+            keep = {k: v for k, v in params.items() if k != "lang"}
+            return RedirectResponse("/" + path + (f"?{urlencode(keep)}" if keep else ""), status_code=301)
+        lang = "zh" if params.get("lang") == "zh" else "en"
         page = page_for("/" + path.rstrip("/"), params, lang) if path else page_for("/", params, lang)
         return HTMLResponse(seo.render(index_html(), page, lang, site_base(request)), status_code=page.status)

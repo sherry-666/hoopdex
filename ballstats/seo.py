@@ -5,7 +5,7 @@ same empty page everywhere. For each route the API fills index.html with that pa
 title, description, canonical URL, hreflang alternates, Open Graph / Twitter tags and
 JSON-LD, and puts a plain-text summary inside #root. React replaces that summary on mount.
 
-Chinese is the default language; ?lang=en is the English version of any page.
+English is the default language; ?lang=zh is the Chinese version of any page.
 """
 
 import html
@@ -81,7 +81,7 @@ class Page:
 
 
 def page_url(base: str, path: str, query: dict, lang: str) -> str:
-    params = {**query, **({"lang": "en"} if lang == "en" else {})}
+    params = {**query, **({"lang": "zh"} if lang == "zh" else {})}
     return base + path + (f"?{urlencode(params)}" if params else "")
 
 
@@ -93,7 +93,7 @@ def render(template: str, page: Page, lang: str, base: str) -> str:
         f'<link rel="canonical" href="{e(url)}" />',
         *(f'<link rel="alternate" hreflang="{HTML_LANG[l]}" href="{e(page_url(base, page.path, page.query, l))}" />'
           for l in LANGS),
-        f'<link rel="alternate" hreflang="x-default" href="{e(page_url(base, page.path, page.query, "zh"))}" />',
+        f'<link rel="alternate" hreflang="x-default" href="{e(page_url(base, page.path, page.query, "en"))}" />',
         f'<meta property="og:site_name" content="{SITE_NAME}" />',
         f'<meta property="og:type" content="{page.og_type}" />',
         f'<meta property="og:title" content="{e(page.title)}" />',
@@ -352,7 +352,7 @@ def sitemap(base: str, paths: list[tuple[str, dict]]) -> str:
     for path, query in paths:
         alts = "".join(f'<xhtml:link rel="alternate" hreflang="{HTML_LANG[l]}" href="{e(page_url(base, path, query, l))}"/>'
                        for l in LANGS)
-        alts += f'<xhtml:link rel="alternate" hreflang="x-default" href="{e(page_url(base, path, query, "zh"))}"/>'
+        alts += f'<xhtml:link rel="alternate" hreflang="x-default" href="{e(page_url(base, path, query, "en"))}"/>'
         urls += [f"<url><loc>{e(page_url(base, path, query, l))}</loc>{alts}</url>" for l in LANGS]
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
