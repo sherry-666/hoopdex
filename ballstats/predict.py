@@ -39,7 +39,7 @@ from ballstats import blend, live, teams
 
 NUM_KEY = 5                     # the key players: the five best rated among those able to play that day
                                 # (by rating, not minutes: early in a season minutes are a few games' worth)
-HOME_EDGE = 1.9
+HOME_EDGE = 1.0                 # refit on 2026-27 games (Oct 29 - Dec 12): wins say 0.5, margins say 1.4
 C_ROSTER = 1.0                  # points of margin per point of rotation rating
 C_RATING = 0.61                 # points of margin per point of team rating
 RATING_GAIN = 0.06              # share of a game's surprise (margin minus expected) that moves both teams' ratings
