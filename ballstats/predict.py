@@ -2,7 +2,7 @@
 
 margin (home minus away, points) =
     HOME_EDGE + C_ROSTER * (roster rating gap on the game day) + C_RATING * (team rating gap)
-              + back-to-back + matchup
+              + back-to-back + altitude + matchup
 
   roster       each team's rotation, minutes-weighted player ratings (minutes per game played, so a star with few games
                still counts), with who can actually play on the game day: a player listed Out is left out unless his
@@ -16,6 +16,10 @@ margin (home minus away, points) =
                the surprise capped at RATING_CAP points. A new season starts from RATING_CARRY x last season's rating.
                It replaces the plain average of the last 20 margins: it knows who the games were against and where.
   back-to-back a team that also played the day before loses BACK_TO_BACK points (fatigue), either side.
+  altitude     a road team at Denver or Utah (1,600 m and 1,300 m) loses ALTITUDE points on top of the usual home edge.
+               scripts/backtest_schedule.py (2011-12..2023-24, 15340 games, leave-one-season-out): +1.5 points (se 0.4),
+               the clearest of the schedule factors tried there; rest beyond back-to-back, travel distance, time zones,
+               road-trip length and recent form against the rating added next to nothing.
   matchup      each side's key players (the NUM_KEY best rated able to play) against the other side's: offence
                archetype x defence archetype (feat.role_matchup, pooled seasons). Scaled down (STAR_SHARE) and capped.
   fit          shown (feat.role_synergy pairs of the key players) but not part of the margin: in the backtest it
@@ -49,6 +53,8 @@ RECENT_GAMES = 5                # an absence is new until the team has played th
 INJURY_AMP_NEW = 1.55           # a new absence costs this times what moving its minutes to weaker teammates predicts
 INJURY_AMP_LONG = 1.1           # a longer one this: the team rating already carries most of it
 BACK_TO_BACK = 1.9              # points a team loses when it also played the day before
+ALTITUDE = 1.5                  # extra home edge at altitude (ALTITUDE_HOMES), scripts/backtest_schedule.py
+ALTITUDE_HOMES = ("DEN", "UTA")
 SIGMA = 12.5                    # spread of a game's margin around the prediction that gives the best win probabilities
 FIT_OVERLAP = 0.5               # share of a game two stars are on the floor together
 MATCHUP_POSS = 4                # partial possessions of one star-pair matchup per game
@@ -267,14 +273,15 @@ def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
     rating_gap = C_RATING * (rating[home] - rating[away])
     tired = {team: (day - dt.timedelta(days=1)) in ctx["game_days"].get(team, ()) for team in (away, home)}
     rest = BACK_TO_BACK * (tired[away] - tired[home])
-    margin = HOME_EDGE + roster + rating_gap + rest + matchup
+    altitude = ALTITUDE if home in ALTITUDE_HOMES else 0.0
+    margin = HOME_EDGE + roster + rating_gap + rest + altitude + matchup
     key_rows = lambda s: [{"player_id": int(r.pid), "name": r["name"], "ovr": int(r.ovr)} for _, r in s.sort_values("ovr", ascending=False).iterrows()]
     best = lambda team: int(_able(df, team, inj, day).sort_values("ovr", ascending=False).pid.iloc[0]) if len(_able(df, team, inj, day)) else None
     return {
         "season": ctx["season"], "date": day.isoformat(), "away": away, "home": home,
         "home_edge": HOME_EDGE, "roster": round(float(roster), 2), "team_rating": round(float(rating_gap), 2),
         "injury_hit": {t: round(float(v), 2) for t, v in injury_hit.items()},
-        "rest": round(float(rest), 2), "back_to_back": tired, "fit": round(float(fit), 2), "matchup": round(float(matchup), 2),
+        "rest": round(float(rest), 2), "back_to_back": tired, "altitude": altitude, "fit": round(float(fit), 2), "matchup": round(float(matchup), 2),
         "margin": round(float(margin), 1), "home_win": round(0.5 * (1 + math.erf(margin / SIGMA / math.sqrt(2))), 3),
         "fit_items": fit_items, "matchup_items": match_items, "component_cap": COMPONENT_CAP,
         "key_players": {away: key_rows(sa), home: key_rows(sh)}, "best_player": {away: best(away), home: best(home)},
@@ -287,7 +294,7 @@ def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
             "constants": {"HOME_EDGE": HOME_EDGE, "C_ROSTER": C_ROSTER, "C_RATING": C_RATING, "RATING_GAIN": RATING_GAIN,
                           "RATING_CARRY": RATING_CARRY, "RATING_CAP": RATING_CAP, "RECENT_GAMES": RECENT_GAMES,
                           "INJURY_AMP_NEW": INJURY_AMP_NEW, "INJURY_AMP_LONG": INJURY_AMP_LONG, "BACK_TO_BACK": BACK_TO_BACK,
-                          "SIGMA": SIGMA, "STAR_SHARE": STAR_SHARE, "COMPONENT_CAP": COMPONENT_CAP},
+                          "ALTITUDE": ALTITUDE, "SIGMA": SIGMA, "STAR_SHARE": STAR_SHARE, "COMPONENT_CAP": COMPONENT_CAP},
         },
         "injuries": [
             {"team": r.team, "player_id": int(r.pid), "name": r["name"], "status": inj[r.pid][0],
@@ -315,7 +322,7 @@ def snapshot(conn: psycopg.Connection, day: dt.date | None = None, ahead: int = 
                          (day, day + dt.timedelta(days=ahead))).fetchall()
     preds = predict_many(conn, [(away, home, gd) for _, home, away, gd in games]) if games else []
     for (gid, _, _, gd), p in zip(games, preds):
-        components = {k: p[k] for k in ("home_edge", "roster", "team_rating", "rest", "matchup", "fit", "injury_hit")}
+        components = {k: p[k] for k in ("home_edge", "roster", "team_rating", "rest", "altitude", "matchup", "fit", "injury_hit")}
         inputs = {**p["inputs"], "back_to_back": p["back_to_back"]}
         conn.execute(
             "INSERT INTO live.prediction_snapshot (game_id, snapshot_date, game_date, season, home, away, margin, home_win,"

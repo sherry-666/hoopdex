@@ -201,6 +201,7 @@ function Prediction({ p }: { p: GamePrediction }) {
         )}
         {p.team_rating != null ? row(t("球队评分（按对手和主客场修正的战绩）"), p.team_rating) : row(t("近期状态（最近 20 场平均分差）"), p.form ?? 0)}
         {row(t("背靠背{who}", { who: [p.away, p.home].filter((tm) => p.back_to_back[tm]).map((tm) => ` · ${teamName(tm, lang, true)}${t("昨天也打了")}`).join("") }), p.rest)}
+        {!!p.altitude && row(t("高原主场（丹佛、犹他）"), p.altitude)}
         <Detail label={t("主力克制（两队各前 5 名可出战球员）")} total={p.matchup} cap={p.component_cap}
           lines={Object.fromEntries(Object.entries(p.matchup_items).map(([tm, items]) => [tm, items.map((i: MatchupItem) => ({
             points: i.points,

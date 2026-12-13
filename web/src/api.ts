@@ -240,7 +240,7 @@ export interface GamePrediction {
   game_id?: string; snapshot_at?: string;   // set when the prediction is the stored snapshot
   /** The injury report the prediction was made with (players who could not play in full that day). */
   injuries?: { team: string; player_id: number; name: string; status: string; return_date: string | null; available: number; ovr: number | null; min: number | null }[];
-  home_edge: number; roster: number; form?: number; team_rating?: number; injury_hit: Record<string, number>; rest: number; back_to_back: Record<string, boolean>; fit: number; matchup: number; margin: number; home_win: number;
+  home_edge: number; roster: number; form?: number; team_rating?: number; injury_hit: Record<string, number>; rest: number; altitude?: number; back_to_back: Record<string, boolean>; fit: number; matchup: number; margin: number; home_win: number;
   fit_items: Record<string, FitItem[]>; matchup_items: Record<string, MatchupItem[]>; component_cap: number;
   key_players: Record<string, { player_id: number; name: string; ovr: number }[]>;   // the five that count in fit and matchup
   best_player: Record<string, number | null>;   // highest-rated player who can play in full that day
