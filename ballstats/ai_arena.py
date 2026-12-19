@@ -50,6 +50,7 @@ class Model:
     name: str               # shown on the site
     price_in: float         # USD per million tokens, from the model's OpenRouter page (Dec 19, 2026); used only
     price_out: float        # when a response carries no cost, and to reserve budget before a call
+    reasoning: tuple = (("effort", REASONING_EFFORT),)   # OpenRouter reasoning settings for this model
 
 
 MODELS = (
@@ -60,7 +61,8 @@ MODELS = (
     Model("z-ai/glm-5.3", "GLM 5.3", 0.15, 2.52),
     Model("openai/gpt-6-luna", "GPT-6 Luna", 0.10, 0.50),
     Model("x-ai/grok-4.3", "Grok 4.3", 1.25, 2.50),
-    Model("moonshotai/kimi-k2.6", "Kimi K2.6", 0.57, 2.40),
+    # Kimi's thinking ran past MAX_TOKENS on the longer v2 brief (no answer left): cap the thinking itself.
+    Model("moonshotai/kimi-k2.6", "Kimi K2.6", 0.57, 2.40, (("max_tokens", 1500),)),
     Model("meta-llama/llama-4-maverick", "Llama 4 Maverick", 0.35, 1.00),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
@@ -273,15 +275,18 @@ def _call(model: Model, prompt: str, key: str) -> tuple[str, dict, str | None]:
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
         "HTTP-Referer": "https://hoopedia.xyz", "X-Title": "Hoopedia AI arena"}, json={
         "model": model.id, "temperature": TEMPERATURE, "max_tokens": MAX_TOKENS,
-        "reasoning": {"effort": REASONING_EFFORT}, "usage": {"include": True},
+        "reasoning": dict(model.reasoning), "usage": {"include": True},
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]})
     body = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
     usage = body.get("usage") or {}
     if res.status_code != 200 or "error" in body:
         err = (body.get("error") or {}).get("message") if isinstance(body.get("error"), dict) else body.get("error")
         raise RuntimeError(f"HTTP {res.status_code}: {err or res.text[:200]}", usage)
-    msg = (body.get("choices") or [{}])[0].get("message") or {}
-    return msg.get("content") or "", usage, body.get("model")
+    choice = (body.get("choices") or [{}])[0]
+    text = (choice.get("message") or {}).get("content") or ""
+    if not text.strip():
+        raise ValueError(f"empty reply (finish_reason {choice.get('finish_reason')})", usage, body.get("model"))
+    return text, usage, body.get("model")
 
 
 def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict | None:
@@ -307,7 +312,10 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
             out.update(parse_answer(text, game["home"], game["away"]), abstained=False, error=None)
             break
         except (ValueError, json.JSONDecodeError) as e:
-            out["error"] = f"attempt {attempt}: {e}"
+            if len(e.args) > 1 and isinstance(e.args[1], dict):   # empty reply from _call: it still cost tokens
+                cost = _cost(model, e.args[1])
+                out["completion_tokens"] += e.args[1].get("completion_tokens") or 0
+            out["error"] = f"attempt {attempt}: {e.args[0] if e.args else e}"
         except RuntimeError as e:
             usage = e.args[1] if len(e.args) > 1 and isinstance(e.args[1], dict) else {}
             cost = _cost(model, usage) if usage else 0.0
