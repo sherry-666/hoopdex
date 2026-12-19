@@ -29,17 +29,26 @@ session = requests.Session()
 session.headers["User-Agent"] = "Mozilla/5.0 (compatible; ballstats)"
 
 
-def get_json(path: str, **params) -> dict:
+def fetch(url: str, label: str, **params) -> dict:
+    """GET with a few retries for network errors and 5xx. A 403 or 429 means ESPN is turning us away (it has done so
+    for hours at a time, e.g. Dec 13 and Dec 19 2026); asking again within seconds does not help, so give up at once and
+    let the next hourly run try."""
     last: Exception | None = None
     for attempt in range(4):
         try:
-            res = session.get(f"{BASE}/{path}", params=params, timeout=30)
+            res = session.get(url, params=params, timeout=30)
+            if res.status_code in (403, 429):
+                raise RuntimeError(f"ESPN {label} refused: HTTP {res.status_code}")
             res.raise_for_status()
             return res.json()
         except requests.RequestException as e:
             last = e
             time.sleep(2 ** attempt)
-    raise RuntimeError(f"ESPN {path} failed: {last}")
+    raise RuntimeError(f"ESPN {label} failed: {last}")
+
+
+def get_json(path: str, **params) -> dict:
+    return fetch(f"{BASE}/{path}", path, **params)
 
 
 def norm(name: str) -> str:
@@ -235,17 +244,14 @@ def update_standings(conn) -> int:
 
 
 def get_standings(end_year: int) -> dict:
-    last: Exception | None = None
-    for attempt in range(4):
-        try:
-            res = session.get("https://site.api.espn.com/apis/v2/sports/basketball/nba/standings",
-                              params={"season": end_year}, timeout=30)
-            res.raise_for_status()
-            return res.json()
-        except requests.RequestException as e:
-            last = e
-            time.sleep(2 ** attempt)
-    raise RuntimeError(f"ESPN standings {end_year} failed: {last}")
+    return fetch("https://site.api.espn.com/apis/v2/sports/basketball/nba/standings", f"standings {end_year}",
+                 season=end_year)
+
+
+def score_of(c: dict) -> int | None:
+    """A competitor's score: an object with displayValue in the team schedule feed, a plain string on the scoreboard."""
+    sc = c.get("score")
+    return to_int(sc.get("displayValue") if isinstance(sc, dict) else sc)
 
 
 def schedule_rows(season: str, stype: int, events: list[dict]) -> list[tuple]:
@@ -259,7 +265,7 @@ def schedule_rows(season: str, stype: int, events: list[dict]) -> list[tuple]:
         done = bool(comp["status"]["type"]["completed"])
         sides = {c["homeAway"]: c for c in comp["competitors"]}
         for me, opp in (("home", "away"), ("away", "home")):
-            score = lambda c: to_int((c.get("score") or {}).get("displayValue")) if done else None
+            score = lambda c: score_of(c) if done else None
             out.append((season, stype, e["id"], abbr(sides[me]["team"]["abbreviation"]), abbr(sides[opp]["team"]["abbreviation"]),
                         me == "home", tipoff, tipoff.astimezone(EASTERN).date(), done, score(sides[me]), score(sides[opp])))
     return out
@@ -308,31 +314,98 @@ def refresh_teams(conn) -> bool:
         return False
 
 
+SCOREBOARD_DAYS = (-1, 0, 1)   # US Eastern days around today whose games the hourly run refreshes
+
+
+def update_scores(conn) -> int:
+    """Tipoff, final flag and score of the games around today, from one scoreboard call per day, onto games already in
+    live.game. The full schedule (60 team feeds) is refetched by the twice-daily live-update; asking for it every hour
+    was 60 of the 62 requests this job made to ESPN."""
+    today = dt.datetime.now(EASTERN).date()
+    rows = []
+    for d in SCOREBOARD_DAYS:
+        day = today + dt.timedelta(days=d)
+        for e in get_json("scoreboard", dates=day.strftime("%Y%m%d")).get("events", []):
+            comp = e["competitions"][0]
+            tipoff = dt.datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+            done = bool(comp["status"]["type"]["completed"])
+            sides = {c["homeAway"]: c for c in comp["competitors"]}
+            for me, opp in (("home", "away"), ("away", "home")):
+                rows.append((tipoff, tipoff.astimezone(EASTERN).date(), done,
+                             score_of(sides[me]) if done else None, score_of(sides[opp]) if done else None,
+                             e["id"], abbr(sides[me]["team"]["abbreviation"])))
+    if not rows:
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE live.game SET tipoff = %s, game_date = %s, completed = %s, team_score = %s, opp_score = %s,"
+            " updated_at = now() WHERE game_id = %s AND team = %s", rows)
+    return len(rows)
+
+
 def update_light(conn) -> dict:
-    """The part of update() that changes within a day and is cheap: schedule and scores, injury report, standings.
-    Leaves box scores and the team ratings to the daily run."""
-    n_inj, missed = update_injuries(conn, player_index(conn))
-    n_stand = update_standings(conn)
-    n_sched = update_schedule(conn)
+    """The part of update() that changes within a day and is cheap: injury report, standings, scores of the games
+    around today. Leaves box scores, the full schedule and the team ratings to the twice-daily run. Each part runs on
+    its own, so one refused request does not stop the others; the run still fails at the end if any part did, so the
+    failure shows in Railway."""
+    out: dict = {}
+    failed: dict[str, str] = {}
+    missed: list[str] = []
+
+    def injuries():
+        n, m = update_injuries(conn, player_index(conn))
+        missed.extend(m)
+        return n
+
+    for name, step in (("injuries", injuries), ("standings", lambda: update_standings(conn)),
+                       ("scores", lambda: update_scores(conn))):
+        try:
+            out[name] = step()
+        except Exception as e:
+            log.error("%s not updated, keeping the stored data: %s", name, e)
+            failed[name] = str(e)
     if missed:
         log.warning("%d injury names without an NBA id: %s", len(set(missed)), ", ".join(sorted(set(missed))[:20]))
-    return {"injuries": n_inj, "standings": n_stand, "schedule": n_sched}
+    if failed:
+        raise RuntimeError(f"schedule-update: {out}; failed: {failed}")
+    return out
 
 
 def update(conn, days: int = 3) -> dict:
+    """The twice-daily run: box scores, injury report, standings, the full schedule, then team ratings. As in
+    update_light, each part runs on its own and the run fails at the end if any part did."""
     index = player_index(conn)
     # Rows from before season_type was stored may include preseason games; refetch them.
     conn.execute("DELETE FROM live.player_game WHERE season_type IS NULL")
     if not conn.execute("SELECT 1 FROM live.player_game LIMIT 1").fetchone():
         days = max(days, BACKFILL_DAYS)   # first run: fill the season so far
-    n_games, missed_g = update_games(conn, index, days)
-    n_inj, missed_i = update_injuries(conn, index)
-    n_stand = update_standings(conn)
-    n_sched = update_schedule(conn)
-    teams_ok = refresh_teams(conn)
-    unmatched = sorted(set(missed_g) | set(missed_i))
+    out: dict = {}
+    failed: dict[str, str] = {}
+    unmatched: set[str] = set()
+
+    def with_names(fn):
+        def run():
+            n, m = fn(conn, index)
+            unmatched.update(m)
+            return n
+        return run
+
+    for name, step in (("games", with_names(lambda c, i: update_games(c, i, days))),
+                       ("injuries", with_names(update_injuries)),
+                       ("standings", lambda: update_standings(conn)),
+                       ("schedule", lambda: update_schedule(conn))):
+        try:
+            out[name] = step()
+        except Exception as e:
+            log.error("%s not updated, keeping the stored data: %s", name, e)
+            failed[name] = str(e)
+    out["teams_refreshed"] = refresh_teams(conn)
+    names = sorted(unmatched)
     conn.execute("INSERT INTO live.update_log (games, injuries, unmatched) VALUES (%s, %s, %s)",
-                 (n_games, n_inj, unmatched))
-    if unmatched:
-        log.warning("%d names without an NBA id: %s", len(unmatched), ", ".join(unmatched[:20]))
-    return {"games": n_games, "injuries": n_inj, "standings": n_stand, "schedule": n_sched, "teams_refreshed": teams_ok, "unmatched": len(unmatched)}
+                 (out.get("games"), out.get("injuries"), names))
+    if names:
+        log.warning("%d names without an NBA id: %s", len(names), ", ".join(names[:20]))
+    out["unmatched"] = len(names)
+    if failed:
+        raise RuntimeError(f"live-update: {out}; failed: {failed}")
+    return out
