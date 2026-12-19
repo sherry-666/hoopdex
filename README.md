@@ -176,7 +176,7 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 9 language models through OpenRouter to pick each of today's games
 (US Eastern). Every model gets the same brief: both teams' records, last 10, home / road records, back-to-back and the injury
-report (not Hoopedia's own prediction), and answers with JSON only (`winner`, `home_win_prob`, `reason`); an unparseable answer
+report, plus each rotation player's per-game numbers, both teams' offensive and defensive rating and pace, and this season's head-to-head games (not Hoopedia's own prediction, ratings or matchup tables), and answers with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
 is retried once, then stored as an abstention. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
 pick after tipoff and any edit. `/api/ai-arena` grades them like `/api/record` (hit rate, Brier; an abstention is a miss and a
 50% guess) next to Hoopedia's model, always-home, the better record and the AI consensus (average probability); the page is

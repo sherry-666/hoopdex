@@ -274,6 +274,8 @@ def cmd_ai_predict(args) -> int:
             with open(args.out, "w") as f:
                 json.dump(out, f, indent=2, default=str, ensure_ascii=False)
         print(json.dumps({k: v for k, v in out.items() if k not in ("briefs", "answers")}, indent=2, ensure_ascii=False))
+        for gid, prompt in list(out["briefs"].items())[:1]:
+            print(f"--- brief sent for game {gid} ---\n{prompt}\n---")
         for a in out["answers"]:
             pick = "abstained: " + str(a["error"]) if a["abstained"] else f'{a["winner"]} {a["home_win_prob"]:.2f} {a["reason"]}'
             print(f'{a["matchup"]:12} {a["final"]:8} {a["model"]:32} {"OK " if a["correct"] else "-- "} ${a["cost_usd"]:.5f}  {pick}')
