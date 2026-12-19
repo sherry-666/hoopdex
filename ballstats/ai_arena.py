@@ -61,8 +61,9 @@ MODELS = (
     Model("z-ai/glm-5.3", "GLM 5.3", 0.15, 2.52),
     Model("openai/gpt-6-luna", "GPT-6 Luna", 0.10, 0.50),
     Model("x-ai/grok-4.3", "Grok 4.3", 1.25, 2.50),
-    # Kimi's thinking ran past MAX_TOKENS on the longer v2 brief (no answer left): cap the thinking itself.
-    Model("moonshotai/kimi-k2.6", "Kimi K2.6", 0.57, 2.40, (("max_tokens", 1500),)),
+    # Kimi's thinking ran past MAX_TOKENS on the longer v2 brief, leaving no answer, and ignored a cap on the thinking
+    # (test runs Dec 19): it answers without thinking, in its non-reasoning mode.
+    Model("moonshotai/kimi-k2.6", "Kimi K2.6", 0.57, 2.40, (("enabled", False),)),
     Model("meta-llama/llama-4-maverick", "Llama 4 Maverick", 0.35, 1.00),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
