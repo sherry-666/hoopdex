@@ -8,8 +8,8 @@ const UI_EN: Record<string, string> = {
   // AI arena
   "AI 预测擂台": "AI Prediction Arena", "AI 合议（9 个模型概率平均）": "AI consensus (average of the 9 models)", "Hoopedia 预测模型": "Hoopedia model",
   "按战绩押（胜率高的一方）": "Better record (higher win%)", "永远猜主队": "Always the home team", "AI 合议": "AI consensus", "合议": "Consensus",
-  "每天第一场比赛开赛前，9 个大模型拿到同一份资料（两队战绩、近 10 场、主客场、背靠背、伤病名单），各自预测当天每场比赛。开赛后不能再改，赛后自动判分。":
-    "Before the day's first tipoff, 9 large language models get the same facts (both teams' records, last 10, home / road, back-to-back, injury report) and each picks every game. Picks are locked at tipoff and graded after the final.",
+  "每天第一场比赛开赛前，9 个大模型拿到同一份资料（两队战绩、近 10 场、主客场、背靠背、攻防效率、主力球员数据、本季交手记录、伤病名单），各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。":
+    "Before the day's first tipoff, 9 large language models get the same facts (both teams' records, last 10, home / road, back-to-back, offensive and defensive ratings, the main players' numbers, this season's head-to-head games, the injury report) and each picks every game with its reasons. Picks are locked at tipoff and graded after the final.",
   "还没有打完的比赛可以判分。": "No picked game has finished yet.", "排行榜": "Leaderboard", "时间范围": "Time range", "本赛季": "This season",
   "弃权 {n}": "{n} abstained", "弃权": "Abstained",
   "斜体是对照线。Brier 越低越好，总猜 50% 是 0.250；弃权算猜错、按 50% 计 Brier。对照线只算这些模型预测过的比赛。":

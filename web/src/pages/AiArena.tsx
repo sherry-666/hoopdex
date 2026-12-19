@@ -31,7 +31,7 @@ export default function AiArena() {
       <section className="panel halftone" style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}>
         <h1 style={{ fontSize: "var(--size-h1)" }}>{t("AI 预测擂台")}</h1>
         <p style={{ margin: "6px 0 0" }}>
-          {t("每天第一场比赛开赛前，9 个大模型拿到同一份资料（两队战绩、近 10 场、主客场、背靠背、伤病名单），各自预测当天每场比赛。开赛后不能再改，赛后自动判分。")}{" "}
+          {t("每天第一场比赛开赛前，9 个大模型拿到同一份资料（两队战绩、近 10 场、主客场、背靠背、攻防效率、主力球员数据、本季交手记录、伤病名单），各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。")}{" "}
           <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link>
         </p>
       </section>
