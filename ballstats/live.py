@@ -118,6 +118,80 @@ def update_injuries(conn, index: dict[str, int], *, report=None) -> tuple[int, l
     return len(rows), unmatched
 
 
+def nba_team_names() -> dict[str, str]:
+    """Full team name as the NBA injury report writes it -> abbreviation."""
+    from nba_api.stats.static import teams as nba_teams
+
+    names = {t["full_name"]: t["abbreviation"] for t in nba_teams.get_teams()}
+    names["LA Clippers"] = names.get("Los Angeles Clippers", "LAC")
+    return names
+
+
+def nba_report_rows(conn, index: dict[str, int], now: dt.datetime | None = None) -> tuple[list[tuple], list[str], dict]:
+    """live.injury rows built from the NBA's official report (nba_injury.py) on top of the stored ESPN list: teams in the
+    report get its entries (their first game in it), every other team keeps its stored rows."""
+    from ballstats import nba_injury
+
+    pdf, published, url = nba_injury.latest(session, now)
+    entries, pending = nba_injury.parse(pdf, nba_team_names())
+    first_game: dict[str, str] = {}
+    for e in entries:
+        if e["team"]:
+            first_game.setdefault(e["team"], e["matchup"])
+    covered = set(first_game) - pending
+    stored = conn.execute(
+        "SELECT espn_id, player_id, name, team, status, body_part, detail, side, return_date, short_comment, long_comment,"
+        " reported_at FROM live.injury").fetchall()
+    old = {norm(r[2]): r for r in stored}
+    rows = [r for r in stored if r[3] not in covered]
+    unmatched = []
+    for e in entries:
+        if e["team"] not in covered or e["matchup"] != first_game[e["team"]] or e["status"] == "Available" \
+                or any(e["reason"].startswith(x) for x in nba_injury.NOT_INJURIES):
+            continue
+        key = norm(e["player"])
+        pid = index.get(key)
+        if pid is None:
+            unmatched.append(e["player"])
+        prev = old.get(key)
+        if prev and prev[3] == e["team"]:
+            rows.append((prev[0], pid, prev[2], e["team"], e["status"], prev[5], prev[6], prev[7],
+                         prev[8] if e["status"] == "Out" else None, prev[9], prev[10], published))
+        else:
+            part, detail, side = nba_injury.reason_parts(e["reason"])
+            rows.append((nba_injury.synthetic_id(pid, e["player"]), pid, e["player"], e["team"], e["status"], part, detail,
+                         side, None, e["reason"] or None, None, published))
+    info = {"report": url.rsplit("/", 1)[-1], "teams": len(covered), "listed": sum(1 for r in rows if r[3] in covered),
+            "pending": sorted(t for t in pending if t)}
+    return rows, unmatched, info
+
+
+def write_injuries(conn, rows: list[tuple]) -> None:
+    with conn.transaction():
+        conn.execute("DELETE FROM live.injury")
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO live.injury (espn_id, player_id, name, team, status, body_part, detail, side, return_date,"
+                " short_comment, long_comment, reported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (espn_id) DO NOTHING", rows)
+
+
+def update_injuries_any(conn, index: dict[str, int]) -> tuple[int, list[str], str]:
+    """ESPN's injury report; when ESPN refuses, the NBA's official one for the teams it covers. Returns
+    (rows, unmatched names, source)."""
+    try:
+        n, missed = update_injuries(conn, index)
+        return n, missed, "espn"
+    except Exception as e:
+        log.warning("ESPN injuries unavailable (%s); trying the NBA's official report", e)
+        rows, missed, info = nba_report_rows(conn, index)
+        if not rows:
+            raise RuntimeError(f"ESPN refused and the NBA report gave nothing ({info}); keeping the old list") from e
+        write_injuries(conn, rows)
+        log.info("injuries from the NBA report: %s", info)
+        return len(rows), missed, f"nba {info['report']}"
+
+
 def split_made(s: str) -> tuple[int | None, int | None]:
     m = re.fullmatch(r"(\d+)-(\d+)", s or "")
     return (int(m.group(1)), int(m.group(2))) if m else (None, None)
@@ -447,8 +521,9 @@ def update_light(conn) -> dict:
     missed: list[str] = []
 
     def injuries():
-        n, m = update_injuries(conn, player_index(conn))
+        n, m, source = update_injuries_any(conn, player_index(conn))
         missed.extend(m)
+        out["injury_source"] = source
         return n
 
     for name, step in (("injuries", injuries), ("standings", lambda: update_standings(conn)),
@@ -490,7 +565,7 @@ def update(conn, days: int = 3) -> dict:
         return run
 
     for name, step in (("games", with_names(lambda c, i: update_games(c, i, days))),
-                       ("injuries", with_names(update_injuries)),
+                       ("injuries", with_names(lambda c, i: update_injuries_any(c, i)[:2])),
                        ("standings", lambda: update_standings(conn)),
                        ("schedule", lambda: update_schedule(conn))):
         try:

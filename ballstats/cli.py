@@ -255,6 +255,22 @@ def cmd_schedule_update(args) -> int:
     return 0
 
 
+def cmd_nba_injury_report(args) -> int:
+    """Read the NBA's official injury report and show what it would write to live.injury. Writes nothing."""
+    from collections import Counter
+
+    from ballstats import live
+
+    conn = db.connect()
+    rows, unmatched, info = live.nba_report_rows(conn, live.player_index(conn))
+    print("nba-injury-report:", info)
+    print("statuses:", dict(Counter(r[4] for r in rows)))
+    print("unmatched names:", unmatched)
+    for r in rows[-args.show:]:
+        print("  ", r[3], r[2], r[4], r[5], r[6], r[8])
+    return 0
+
+
 def cmd_snapshot(args) -> int:
     from ballstats import predict
 
@@ -363,6 +379,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("schedule-update", help="schedule and scores, injury report and standings from ESPN (the hourly cron job)")
 
+    nir_p = sub.add_parser("nba-injury-report", help="read the NBA's official injury report (the backup for ESPN's) and show what it would store; writes nothing")
+    nir_p.add_argument("--show", type=int, default=40, help="print this many of the resulting rows")
+
     sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input, games that have tipped off left as they are (the hourly cron job)")
 
     ai_p = sub.add_parser("ai-predict", help="AI arena: language models pick today's games through OpenRouter (the hourly ai cron job)")
@@ -400,6 +419,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_ratings(args)
     if args.command == "schedule-update":
         return cmd_schedule_update(args)
+    if args.command == "nba-injury-report":
+        return cmd_nba_injury_report(args)
     if args.command == "snapshot":
         return cmd_snapshot(args)
     if args.command == "live-update":
