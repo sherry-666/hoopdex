@@ -313,24 +313,29 @@ AHEAD_DAYS = 3   # the snapshot also covers the games of the next few days
 
 
 def snapshot(conn: psycopg.Connection, day: dt.date | None = None, ahead: int = AHEAD_DAYS) -> int:
-    """Store the prediction for every unfinished game from `day` (default: today, US Eastern) through `ahead` days later,
-    each as the model sees it today. A game has one row, updated by every run until it is final (finished games are
-    left alone), so the row that stays is the last one taken before the game. Returns the number of games stored."""
+    """Store the prediction for every game from `day` (default: today, US Eastern) through `ahead` days later that has
+    not tipped off yet, each as the model sees it now. A game has one row, updated by every (hourly) run until tipoff and
+    then locked: a game in progress or finished is left alone, so the row that stays is the last one taken before the
+    game, with the latest injury report. Returns the number of games stored."""
     day = day or dt.datetime.now(live.EASTERN).date()
-    games = conn.execute("SELECT game_id, team, opp, game_date FROM live.game WHERE home AND NOT completed"
+    games = conn.execute("SELECT game_id, team, opp, game_date FROM live.game WHERE home AND NOT completed AND tipoff > now()"
                          " AND game_date BETWEEN %s AND %s ORDER BY game_date, tipoff, game_id",
                          (day, day + dt.timedelta(days=ahead))).fetchall()
     preds = predict_many(conn, [(away, home, gd) for _, home, away, gd in games]) if games else []
+    stored = 0
     for (gid, _, _, gd), p in zip(games, preds):
         components = {k: p[k] for k in ("home_edge", "roster", "team_rating", "rest", "altitude", "matchup", "fit", "injury_hit")}
         inputs = {**p["inputs"], "back_to_back": p["back_to_back"]}
-        conn.execute(
+        # The tipoff check is made again at write time, so a game that starts while the run computes stays as it was.
+        cur = conn.execute(
             "INSERT INTO live.prediction_snapshot (game_id, snapshot_date, game_date, season, home, away, margin, home_win,"
-            " components, inputs, injuries, prediction) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " components, inputs, injuries, prediction) SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s"
+            " WHERE EXISTS (SELECT 1 FROM live.game g WHERE g.game_id = %s AND g.home AND NOT g.completed AND g.tipoff > now())"
             " ON CONFLICT (game_id) DO UPDATE SET snapshot_date = excluded.snapshot_date, game_date = excluded.game_date,"
             " taken_at = now(), season = excluded.season, home = excluded.home, away = excluded.away, margin = excluded.margin,"
             " home_win = excluded.home_win, components = excluded.components, inputs = excluded.inputs,"
             " injuries = excluded.injuries, prediction = excluded.prediction",
             (gid, day, gd, p["season"], p["home"], p["away"], p["margin"], p["home_win"],
-             Jsonb(components), Jsonb(inputs), Jsonb(p["injuries"]), Jsonb(p)))
-    return len(games)
+             Jsonb(components), Jsonb(inputs), Jsonb(p["injuries"]), Jsonb(p), gid))
+        stored += cur.rowcount
+    return stored

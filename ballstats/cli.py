@@ -354,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("schedule-update", help="schedule and scores, injury report and standings from ESPN (the hourly cron job)")
 
-    sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input (the noon cron job)")
+    sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input, games that have tipped off left as they are (the hourly cron job)")
 
     ai_p = sub.add_parser("ai-predict", help="AI arena: language models pick today's games through OpenRouter (the hourly ai cron job)")
     ai_p.add_argument("--force", action="store_true", help="pick now, however far off the first tipoff is")

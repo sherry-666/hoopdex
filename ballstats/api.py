@@ -486,7 +486,7 @@ def _benchmarks(games: list[dict]) -> None:
 
 @app.get("/api/record")
 def record() -> dict:
-    """How the daily snapshots (live.prediction_snapshot, taken at noon ET) fared against the final scores."""
+    """How the stored predictions (live.prediction_snapshot, the last hourly snapshot before tipoff) fared against the final scores."""
     games = q("SELECT s.game_id, s.game_date, s.season, s.away, s.home, s.margin, s.home_win,"
               " g.team_score AS home_score, g.opp_score AS away_score FROM live.prediction_snapshot s"
               " JOIN live.game g ON g.game_id = s.game_id AND g.home AND g.completed AND g.team_score IS NOT NULL")
@@ -625,7 +625,7 @@ def predict_game(away: str, home: str, date: str | None = None) -> dict:
         raise HTTPException(400, "date must be YYYY-MM-DD")
     away, home = away.upper(), home.upper()
     # A game with a stored snapshot (live.prediction_snapshot) is read back, not recomputed: a finished game keeps the
-    # prediction it was made with, an upcoming one the last daily snapshot taken so far.
+    # prediction it was made with (locked at tipoff), an upcoming one the latest hourly snapshot.
     saved = q("SELECT game_id, prediction, taken_at FROM live.prediction_snapshot"
               " WHERE home = %s AND away = %s AND game_date = %s", (home, away, day))
     if saved:

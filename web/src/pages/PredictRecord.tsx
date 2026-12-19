@@ -54,7 +54,7 @@ export default function PredictRecord() {
       <section className="panel halftone" style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}>
         <h1 style={{ fontSize: "var(--size-h1)" }}>{t("预测战绩")}</h1>
         <p style={{ margin: "6px 0 0" }}>
-          {t("每天中午（美东）存下当天比赛的预测，打完后对照比分。")} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link> · <Link to="/predict/ai" style={{ color: "inherit", fontWeight: 700 }}>{t("AI 预测擂台")} →</Link>
+          {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link> · <Link to="/predict/ai" style={{ color: "inherit", fontWeight: 700 }}>{t("AI 预测擂台")} →</Link>
         </p>
       </section>
       {rec.isLoading ? <Loading what={t("预测战绩")} /> : rec.error ? <Failed error={rec.error} /> : !rec.data || rec.data.all.games === 0 ? (

@@ -6,7 +6,7 @@ Hoopedia's own prediction nor its ratings, roles or matchup tables) and answers 
     {"winner": "<team abbreviation>", "home_win_prob": 0..1, "reason": "<2-3 sentences naming the key matchups>"}
 An unparseable answer is retried once, then stored as an abstention. Picks go to live.ai_prediction, one row per game
 and model, written before tipoff and never changed (sql/014_ai_arena.sql enforces both). They are graded in the API
-(/api/ai-arena) against the final scores, like the daily snapshots in /api/record.
+(/api/ai-arena) against the final scores, like the stored predictions in /api/record.
 
 The cron runs every hour (railway.ai.json, at :20, after the schedule cron's injury refresh at :00) and acts only once
 the day's first game (US Eastern) is at most LEAD_HOURS away; then it picks every game of the day that has not tipped

@@ -216,7 +216,7 @@ function Prediction({ p }: { p: GamePrediction }) {
 
 /** The team's highest-rated player who can play in full. Once the game has started the stored prediction's pick stands
  *  (it is what the game was predicted with); before that the pick follows today's injury report, which the stored
- *  noon snapshot can be behind (a star who has since been cleared, or one who has since been hurt). */
+ *  hourly snapshot can be behind (a star who has since been cleared, or one who has since been hurt). */
 const bestPlayer = (d: TeamPageData, team: string, pred: GamePrediction | undefined, started: boolean) => {
   const rated = d.roster.filter((r) => !r.departed && r.ovr != null).sort((x, y) => (y.ovr ?? 0) - (x.ovr ?? 0));
   const id = started ? pred?.best_player[team] : undefined;

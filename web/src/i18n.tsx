@@ -24,7 +24,7 @@ const UI_EN: Record<string, string> = {
   "合计（主队减客队）": "Total (home minus away)", "主力球员": "Key players", "阵容评分差（按当天能出战的球员）": "Roster rating gap (players able to play that day)",
   "基准对比": "Benchmarks", "同样这些比赛：永远选主队，或选赛前战绩排名更靠前的球队（胜率相同选主队）。": "Same games: always pick the home team, or pick the team ranked higher in the standings going in (home team on equal win%).",
   "猜法": "Method","预测模型": "Model", "基准 2：选排名更高的球队": "Benchmark 2: higher-ranked team", "基准 1：永远选主队": "Benchmark 1: always home",
-  "预测战绩": "Prediction Record", "每天中午（美东）存下当天比赛的预测，打完后对照比分。": "Each day at noon (US Eastern) the day's predictions are saved, then checked against the final scores.",
+  "预测战绩": "Prediction Record", "每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。": "Predictions are updated every hour with the latest injury report, locked at tipoff, then checked against the final scores.",
   "还没有打完的预测。": "No predicted games have finished yet.", "命中率": "Hit rate", "近 7 天": "Last 7 days", "{c} / {n} 场": "{c} / {n} games",
   "越低越好；总猜 50% 是 0.250": "Lower is better; always guessing 50% scores 0.250", "胜率校准": "Calibration",
   "把预测会赢的一方按胜率分档，看实际赢了多少。实际赢的比例应落在该档范围内。": "Predicted winners grouped by win probability, with how often they really won. The share should fall inside that bucket's range.",

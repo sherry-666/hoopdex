@@ -1,7 +1,7 @@
 -- The model's prediction for each game (the daily snapshot cron), with every input and
 -- component, so the coefficients (INJURY_AMP_NEW, C_ROSTER, ...) can later be fitted against the final scores.
 CREATE TABLE IF NOT EXISTS live.prediction_snapshot (
-    game_id        text PRIMARY KEY,      -- one row per game: each noon run updates it until the game is final
+    game_id        text PRIMARY KEY,      -- one row per game: each hourly run updates it until tipoff, then it is locked
     snapshot_date  date NOT NULL,         -- US Eastern day of the latest snapshot
     taken_at       timestamptz NOT NULL DEFAULT now(),
     game_date      date NOT NULL,
