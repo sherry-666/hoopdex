@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from ballstats import compare as compare_model, config, db, live, powers, predict as game_model, roles, seo
+from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, powers, predict as game_model, roles, seo
 from ballstats import teams as team_model
 
 app = FastAPI(title="ballstats")
@@ -54,6 +54,7 @@ def _open_pool() -> None:
     with pool.connection() as conn:
         db.init_schema(conn, only="007_live.sql")
         db.init_schema(conn, only="013_player_up.sql")
+        db.init_schema(conn, only="014_ai_arena.sql")
 
 
 @app.on_event("shutdown")
@@ -463,6 +464,26 @@ def schedule(days: int = 3, back: int = 0) -> list[dict]:
     return games
 
 
+def _benchmarks(games: list[dict]) -> None:
+    """Mark each finished game (season, game_date, home, away, winner) with how the benchmarks fared: home_pick_ok for
+    always the home team, rank_pick_ok for the team higher in the standings (win% in regular-season games played
+    before that day, home team on a tie)."""
+    played: dict[tuple[str, str], list[tuple]] = {}
+    for r in q("SELECT season, team, game_date, team_score > opp_score AS won FROM live.game"
+               " WHERE completed AND season_type = 2 AND team_score IS NOT NULL AND season = ANY(%s)",
+               (list({g["season"] for g in games}),)):
+        played.setdefault((r["season"], r["team"]), []).append((r["game_date"], r["won"]))
+
+    def win_pct(season: str, team: str, day) -> float:
+        prior = [w for d, w in played.get((season, team), []) if d < day]
+        return sum(prior) / len(prior) if prior else 0.5
+
+    for g in games:
+        g["home_pick_ok"] = g["winner"] == g["home"]
+        g["rank_pick_ok"] = (g["winner"] == g["home"]) == (win_pct(g["season"], g["home"], g["game_date"])
+                                                         >= win_pct(g["season"], g["away"], g["game_date"]))
+
+
 @app.get("/api/record")
 def record() -> dict:
     """How the daily snapshots (live.prediction_snapshot, taken at noon ET) fared against the final scores."""
@@ -477,22 +498,7 @@ def record() -> dict:
         g["correct"] = g["pick"] == g["winner"]
     games.sort(key=lambda g: (g["game_date"], g["game_id"]), reverse=True)
 
-    # Benchmarks: always the home team; the team higher in the standings (win% in regular-season games played
-    # before that day, home team on a tie).
-    played: dict[tuple[str, str], list[tuple]] = {}
-    for r in q("SELECT season, team, game_date, team_score > opp_score AS won FROM live.game"
-               " WHERE completed AND season_type = 2 AND team_score IS NOT NULL AND season = ANY(%s)",
-               ([g["season"] for g in games],)):
-        played.setdefault((r["season"], r["team"]), []).append((r["game_date"], r["won"]))
-
-    def win_pct(season: str, team: str, day) -> float:
-        prior = [w for d, w in played.get((season, team), []) if d < day]
-        return sum(prior) / len(prior) if prior else 0.5
-
-    for g in games:
-        g["home_pick_ok"] = g["winner"] == g["home"]
-        g["rank_pick_ok"] = (g["winner"] == g["home"]) == (win_pct(g["season"], g["home"], g["game_date"])
-                                                         >= win_pct(g["season"], g["away"], g["game_date"]))
+    _benchmarks(games)
 
     def stats(rows: list[dict]) -> dict:
         n = len(rows)
@@ -509,6 +515,81 @@ def record() -> dict:
                      "actual": round(sum(g["correct"] for g in part) / len(part), 3) if part else None})
     return {"all": stats(games), "last7": stats([g for g in games if g["game_date"] > recent]),
             "calibration": bins, "games": games}
+
+
+# ---------------------------------------------------------------- AI arena (ai_arena.py)
+
+def _arena_line(rows: list[tuple[bool | None, float | None, bool]], brier: bool = True) -> dict:
+    """Hit rate and Brier of (picked the home team, home win probability, home team won); None, None for an
+    abstention, which counts as a miss and as a 50% guess in the Brier score, so passing on hard games gains nothing."""
+    n = len(rows)
+    correct = sum(pick is not None and pick == won for pick, _, won in rows)
+    return {"games": n, "correct": correct, "hit_rate": round(correct / n, 4) if n else None,
+            "abstained": sum(pick is None for pick, _, _ in rows),
+            "brier": round(sum(((0.5 if p is None else p) - won) ** 2 for _, p, won in rows) / n, 4) if n and brier else None}
+
+
+@app.get("/api/ai-arena")
+def ai_arena_board() -> dict:
+    """Leaderboard of the language models' picks against the final scores, over the season and the last 7 days, with
+    Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
+    the same games."""
+    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.cost_usd, g.season, g.game_date,"
+              " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score"
+              " FROM live.ai_prediction p JOIN live.game g ON g.game_id = p.game_id AND g.home"
+              " AND g.completed AND g.team_score IS NOT NULL")
+    games: dict[str, dict] = {}
+    for p in picks:
+        g = games.setdefault(p["game_id"], {k: p[k] for k in ("game_id", "season", "game_date", "home", "away",
+                                                               "home_score", "away_score")} | {"picks": {}})
+        g["winner"] = g["home"] if g["home_score"] > g["away_score"] else g["away"]
+        # Hit rate goes by the team the model named, the Brier score by the probability it gave.
+        g["picks"][p["model"]] = None if p["abstained"] else (p["winner"] == g["home"], float(p["home_win_prob"]))
+    hoop = {r["game_id"]: float(r["home_win"]) for r in q(
+        "SELECT game_id, home_win FROM live.prediction_snapshot WHERE game_id = ANY(%s)", (list(games),))}
+    rows = sorted(games.values(), key=lambda g: (g["game_date"], g["game_id"]), reverse=True)
+    _benchmarks(rows)
+    season = max((g["season"] for g in rows), default=None)
+    recent = dt.datetime.now(live.EASTERN).date() - dt.timedelta(days=7)
+    windows = {"season": [g for g in rows if g["season"] == season], "last7": [g for g in rows if g["game_date"] > recent]}
+    models = ai_model.MODELS
+
+    def board(gs: list[dict]) -> dict:
+        won = lambda g: g["winner"] == g["home"]
+        lines = {m.id: _arena_line([(*(g["picks"][m.id] or (None, None)), won(g)) for g in gs if m.id in g["picks"]])
+                 for m in models}
+        cons = []
+        for g in gs:
+            ps = [v[1] for v in g["picks"].values() if v is not None]
+            if ps:
+                p = sum(ps) / len(ps)
+                cons.append((p >= 0.5, p, won(g)))
+        return {"models": lines, "consensus": _arena_line(cons),
+                "hoopedia": _arena_line([(hoop[g["game_id"]] >= 0.5, hoop[g["game_id"]], won(g)) for g in gs if g["game_id"] in hoop]),
+                "home": _arena_line([(True, None, won(g)) for g in gs], brier=False),
+                "standings": _arena_line([(g["rank_pick_ok"] == won(g), None, won(g)) for g in gs], brier=False)}
+
+    spend = q("SELECT (predicted_at AT TIME ZONE 'America/New_York')::date AS day, sum(cost_usd)::float AS usd"
+              " FROM live.ai_prediction GROUP BY 1 ORDER BY 1 DESC LIMIT 7")
+    return {"season": season, "models": [{"id": m.id, "name": m.name} for m in models],
+            "boards": {k: board(v) for k, v in windows.items()}, "spend": spend,
+            "games": [{k: g[k] for k in ("game_id", "game_date", "home", "away", "home_score", "away_score", "winner")}
+                      | {"picks": {m: (None if v is None else {"home": v[0], "prob": v[1]}) for m, v in g["picks"].items()},
+                         "hoopedia": hoop.get(g["game_id"])} for g in rows[:60]]}
+
+
+@app.get("/api/ai-arena/game/{game_id}")
+def ai_arena_game(game_id: str) -> dict:
+    """Every model's pick and reason for one game, with the AI consensus (the average home win probability)."""
+    picks = q("SELECT model, winner, home_win_prob, reason, abstained, predicted_at FROM live.ai_prediction"
+              " WHERE game_id = %s", (game_id,))
+    order = {m.id: i for i, m in enumerate(ai_model.MODELS)}
+    picks.sort(key=lambda p: order.get(p["model"], 99))
+    for p in picks:
+        p["name"] = ai_model.MODEL_NAMES.get(p["model"], p["model"])
+        p["home_win_prob"] = None if p["home_win_prob"] is None else float(p["home_win_prob"])
+    ps = [p["home_win_prob"] for p in picks if not p["abstained"]]
+    return {"game_id": game_id, "picks": picks, "consensus": round(sum(ps) / len(ps), 3) if ps else None}
 
 
 def _saved(row: dict) -> dict:

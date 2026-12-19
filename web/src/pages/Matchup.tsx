@@ -1,5 +1,5 @@
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useMarket, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
+import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useAiPicks, useCompare, useDefaultSeason, useMarket, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
 import { MarketChart } from "../components/charts";
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
 import { OffDef, OvrBadge } from "../components/rating";
@@ -261,6 +261,39 @@ function Roster({ data }: { data: TeamPageData }) {
   );
 }
 
+/** The AI arena's picks for this game (ai_arena.py): each model's winner, home win probability and one-line reason. */
+function AiPicks({ gameId, away, home }: { gameId: string | undefined; away: string; home: string }) {
+  const { t, lang } = useLang();
+  const ai = useAiPicks(gameId).data;
+  if (!ai || !ai.picks.length) return null;
+  return (
+    <section className="panel">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+        <span className="caption" style={{ fontSize: 20 }}>{t("AI 预测擂台")}</span>
+        <Link to="/predict/ai" className="note">{t("排行榜")} →</Link>
+      </div>
+      {ai.consensus != null && (
+        <p style={{ margin: "8px 0" }}>
+          <strong>{t("AI 合议")}：</strong>{teamName(ai.consensus >= 0.5 ? home : away, lang, true)} {Math.round(Math.max(ai.consensus, 1 - ai.consensus) * 100)}%
+          {" "}<small className="note">{t("（{n} 个模型的主队胜率平均）", { n: ai.picks.filter((p) => !p.abstained).length })}</small>
+        </p>
+      )}
+      <div style={{ display: "grid", gap: 6 }}>
+        {ai.picks.map((p) => (
+          <div key={p.model} style={{ display: "grid", gridTemplateColumns: "minmax(110px, auto) auto 1fr", gap: 10, alignItems: "baseline", padding: "4px 0", borderBottom: "1px dashed var(--ink)" }}>
+            <strong>{p.name}</strong>
+            {p.abstained || !p.winner ? <span className="tag">{t("弃权")}</span> : (
+              <span className="tag num">{teamName(p.winner, lang, true)} {Math.round((p.winner === home ? p.home_win_prob! : 1 - p.home_win_prob!) * 100)}%</span>
+            )}
+            <span className="note">{p.reason}</span>
+          </div>
+        ))}
+      </div>
+      <p className="note" style={{ margin: "6px 0 0" }}><small>{t("模型的理由是英文原话。")}</small></p>
+    </section>
+  );
+}
+
 /** /predict/<game id>: the stored prediction, which names the two teams. */
 function MatchupById({ gameId }: { gameId: string }) {
   const pred = usePredictionById(gameId);
@@ -305,6 +338,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
       <Scoreboard gameId={pred.data?.game_id} />
       {pred.data && <Prediction p={pred.data} />}
       {pred.data && <Market away={away} home={home} p={pred.data} />}
+      <AiPicks gameId={pred.data?.game_id} away={away} home={home} />
 
       <section className="panel">
         <span className="caption" style={{ fontSize: 20 }}>{t("球队对比")}</span>

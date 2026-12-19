@@ -7,6 +7,7 @@ import Roster from "./pages/Roster";
 import Matchup from "./pages/Matchup";
 import Predict from "./pages/Predict";
 import PredictRecord from "./pages/PredictRecord";
+import AiArena from "./pages/AiArena";
 import Rankings from "./pages/Rankings";
 import Teams from "./pages/Teams";
 import TeamPage from "./pages/TeamPage";
@@ -69,6 +70,7 @@ export default function App() {
           <Route path="/rankings" element={<Rankings />} />
           <Route path="/predict" element={<Predict />} />
           <Route path="/predict/record" element={<PredictRecord />} />
+          <Route path="/predict/ai" element={<AiArena />} />
           <Route path="/predict/:gameId" element={<Matchup />} />
           <Route path="/predict/:away/:home" element={<Matchup />} />
           <Route path="*" element={<ComingSoon title={t("走错片场了")} line={t("这一页不存在。回首页看看其他球员吧。")} />} />

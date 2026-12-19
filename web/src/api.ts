@@ -321,3 +321,20 @@ export const usePrediction = (away: string, home: string, date: string | null) =
 export interface FitItem { team: string; side: Side; effect: number; points: number; a: { name: string; type: string | null }; b: { name: string; type: string | null } }
 /** One team's key player on offence against the other's on defence. */
 export interface MatchupItem { team: string; effect: number; points: number; off: { name: string; type: string | null }; def: { name: string; type: string | null } }
+
+/* AI arena (ballstats/ai_arena.py): language models' picks through OpenRouter, graded against the final scores. */
+export interface ArenaLine { games: number; correct: number; hit_rate: number | null; abstained: number; brier: number | null }
+export interface ArenaBoard { models: Record<string, ArenaLine>; consensus: ArenaLine; hoopedia: ArenaLine; home: ArenaLine; standings: ArenaLine }
+export interface ArenaGame {
+  game_id: string; game_date: string; home: string; away: string; home_score: number; away_score: number; winner: string;
+  picks: Record<string, { home: boolean; prob: number } | null>; hoopedia: number | null;
+}
+export interface AiArena {
+  season: string | null; models: { id: string; name: string }[];
+  boards: { season: ArenaBoard; last7: ArenaBoard }; spend: { day: string; usd: number }[]; games: ArenaGame[];
+}
+export interface ArenaPick { model: string; name: string; winner: string | null; home_win_prob: number | null; reason: string | null; abstained: boolean; predicted_at: string }
+export const useAiArena = () => useQuery({ queryKey: ["ai-arena"], queryFn: () => get<AiArena>("/api/ai-arena") });
+export const useAiPicks = (gameId: string | undefined) =>
+  useQuery({ queryKey: ["ai-picks", gameId], enabled: !!gameId,
+    queryFn: () => get<{ game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });

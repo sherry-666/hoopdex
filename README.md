@@ -172,6 +172,21 @@ which are set on the service itself), start command `python -m ballstats snapsho
 A game has a single row, updated by every run until it is final, so what stays is the last snapshot before the game. `/api/predict` reads the latest snapshot of a game back (finished
 or not) instead of recomputing, and falls back to a live computation when the game has none.
 
+### AI prediction arena (fifth cron)
+
+`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 9 language models through OpenRouter to pick each of today's games
+(US Eastern). Every model gets the same brief: both teams' records, last 10, home / road records, back-to-back and the injury
+report (not Hoopedia's own prediction), and answers with JSON only (`winner`, `home_win_prob`, `reason`); an unparseable answer
+is retried once, then stored as an abstention. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
+pick after tipoff and any edit. `/api/ai-arena` grades them like `/api/record` (hit rate, Brier; an abstention is a miss and a
+50% guess) next to Hoopedia's model, always-home, the better record and the AI consensus (average probability); the page is
+`/predict/ai`, and each game page lists the models' picks.
+
+Service `ai-cron`, `20 * * * *` (`railway.ai.json`): every hour, after the schedule cron has refreshed the injury report, it
+acts only once the day's first game is at most 2 hours away. Variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`,
+`OPENROUTER_API_KEY`, optional `AI_ARENA_DAILY_CAP_USD` (default 1): when a call would go over the day's cap it stops and logs
+it in `live.ai_run_log`. Test run on finished games, storing nothing: `python -m ballstats ai-predict --backtest 2026-12-17 --limit 3`.
+
 ### Nightly nba stats update (second cron)
 
 `python -m ballstats daily-update` is the Railway-side version of the local routine: it collects the current

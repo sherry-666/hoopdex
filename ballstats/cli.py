@@ -1,5 +1,6 @@
 import argparse
 import datetime as dt
+import json
 import logging
 import sys
 
@@ -262,6 +263,26 @@ def cmd_snapshot(args) -> int:
     return 0
 
 
+def cmd_ai_predict(args) -> int:
+    from ballstats import ai_arena
+
+    conn = db.connect()
+    if args.backtest:   # reads only: no schema change, nothing stored
+        out = ai_arena.backtest(conn, dt.date.fromisoformat(args.backtest), args.limit,
+                                args.models.split(",") if args.models else None)
+        if args.out:
+            with open(args.out, "w") as f:
+                json.dump(out, f, indent=2, default=str, ensure_ascii=False)
+        print(json.dumps({k: v for k, v in out.items() if k not in ("briefs", "answers")}, indent=2, ensure_ascii=False))
+        for a in out["answers"]:
+            pick = "abstained: " + str(a["error"]) if a["abstained"] else f'{a["winner"]} {a["home_win_prob"]:.2f} {a["reason"]}'
+            print(f'{a["matchup"]:12} {a["final"]:8} {a["model"]:32} {"OK " if a["correct"] else "-- "} ${a["cost_usd"]:.5f}  {pick}')
+        return 0
+    db.init_schema(conn)
+    print("ai-predict:", ai_arena.run(conn, force=args.force))
+    return 0
+
+
 def cmd_daily_update(args) -> int:
     """The nightly nba stats refresh: collect the season so far, then rebuild what is derived from it.
 
@@ -333,6 +354,13 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input (the noon cron job)")
 
+    ai_p = sub.add_parser("ai-predict", help="AI arena: language models pick today's games through OpenRouter (the hourly ai cron job)")
+    ai_p.add_argument("--force", action="store_true", help="pick now, however far off the first tipoff is")
+    ai_p.add_argument("--backtest", metavar="DATE", help="test run on that day's finished games; stores nothing")
+    ai_p.add_argument("--limit", type=int, help="with --backtest: at most this many games")
+    ai_p.add_argument("--models", help="with --backtest: comma-separated OpenRouter model ids (default: all)")
+    ai_p.add_argument("--out", help="with --backtest: write the full result (briefs, answers) to this JSON file")
+
     daily_p = sub.add_parser("daily-update", help="nba stats refresh of the current season, then roles / ratings / teams (the nightly job)")
     daily_p.add_argument("--season", default=current_season())
     daily_p.add_argument("--reference", help="role model season (default: the previous season)")
@@ -365,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_snapshot(args)
     if args.command == "live-update":
         return cmd_live_update(args)
+    if args.command == "ai-predict":
+        return cmd_ai_predict(args)
     if args.command == "teams":
         return cmd_teams(args)
     if args.command == "daily-update":
