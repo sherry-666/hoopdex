@@ -4,7 +4,7 @@ import { FeaturedGame, useFeaturedGame, useScores, HallRow, useCareerTop, useDef
 import { Failed, Loading, PlayerCard } from "../components/comic";
 import { useLang, usePageTitle } from "../i18n";
 
-import { Game } from "../components/Predictions";
+import { Game, PredictionSummary } from "../components/Predictions";
 
 function TodayGame({ game }: { game: FeaturedGame }) {
   const live = useScores().data?.[game.game_id];
@@ -104,6 +104,8 @@ export default function Home() {
       </section>
       {game && <TodayGame key={game.game_id} game={game} />}
       </div>
+
+      <PredictionSummary />
 
       <div style={{ display: "grid", gap: 24, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))" }}>
         {ISSUES.map((i) => (

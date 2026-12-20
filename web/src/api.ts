@@ -352,3 +352,9 @@ export const useFeaturedGame = (day: string) => useQuery({
   queryKey: ["featured-game", day], queryFn: () => get<FeaturedGame | null>("/api/featured-game"),
   refetchInterval: 600_000, retry: false,
 });
+
+type PredictionSummary = Pick<PredictionRecord, "all" | "last7"> & Pick<AiArena, "models" | "boards">;
+export const usePredictionSummary = () => useQuery({
+  queryKey: ["prediction-summary"], refetchInterval: 300000,
+  queryFn: () => get<PredictionSummary>("/api/prediction-summary"),
+});

@@ -1,7 +1,7 @@
 import { PagedGames } from "./PagedGames";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, useAiPicks, useArenaRecord } from "../api";
+import { ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
@@ -471,5 +471,59 @@ export function ModelRecord() {
         </>
       )}
     </>
+  );
+}
+
+export function PredictionSummary() {
+  const { lang, t } = useLang();
+  const zh = lang === "zh";
+  const [period, setPeriod] = useState<Period>("season");
+  const { data } = usePredictionSummary();
+  if (!data) return null;
+  const board = data.boards[period];
+  const ranked = data.models.map(model => ({ ...model, line: board.models[model.id] }))
+    .sort((a, b) => (b.line.hit_rate ?? -1) - (a.line.hit_rate ?? -1)
+      || (a.line.brier ?? 9) - (b.line.brier ?? 9));
+  return (
+    <section className="hp-summary">
+      <div className="panel hp-accuracy">
+        <h2>{zh ? "Hoopedia 预测命中率" : "Hoopedia accuracy"}</h2>
+        <div className="hp-totals">
+          {(["all", "last7"] as const).map(key => {
+            const { games, correct } = data[key];
+            return (
+              <div key={key}>
+                <span>{key === "all" ? (zh ? "累计" : "All time") : t("近 7 天")}</span>
+                <b>{games ? pct(correct / games) : "—"}</b>
+                <small>{t("{c} / {n} 场命中", { c: correct, n: games })}</small>
+              </div>
+            );
+          })}
+        </div>
+        <Link className="caption" to="/predict/record">{t("预测战绩")} →</Link>
+      </div>
+      <div className="panel hp-leaders hp-table">
+        <div className="panel-head">
+          <h2>{zh ? "AI 预测排行榜" : "AI leaderboard"}</h2>
+          <PeriodSwitch value={period} set={setPeriod} />
+        </div>
+        <ol>
+          {ranked.map(({ id, name, line }) => {
+            const rank = ranked.findIndex(r => r.line.hit_rate === line.hit_rate) + 1;
+            return (
+              <li key={id}>
+                <span className="hp-place">{line.games ? "#"+rank : "—"}</span>
+                <strong><Icon id={id} />{name}</strong>
+                <Rate line={line} />
+              </li>
+            );
+          })}
+        </ol>
+        <div className="hp-consensus">
+          <b>{t("AI 合议")}　<Rate line={board.consensus} /></b>
+          <small>{zh ? "同命中率并列，按 Brier 从低到高排列" : "Ties share rank, lower Brier shown first"}</small>
+        </div>
+      </div>
+    </section>
   );
 }

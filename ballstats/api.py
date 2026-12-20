@@ -652,6 +652,20 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
                          "hoopedia": hoop.get(g["game_id"])} for g in (rows if common or full else rows[:60])]}
 
 
+@lru_cache(maxsize=2)
+def _prediction_summary(bucket: int) -> dict:
+    """Reuse the record page's scoring without shipping individual games to the home page."""
+    stats = record()
+    arena = ai_arena_board(full=True)
+    return {"all": stats["all"], "last7": stats["last7"],
+            "models": arena["models"], "boards": arena["boards"]}
+
+
+@app.get("/api/prediction-summary")
+def prediction_summary() -> dict:
+    return _prediction_summary(int(time.time() // 300))
+
+
 @app.get("/api/ai-arena/game/{game_id}")
 def ai_arena_game(game_id: str) -> dict:
     """Every model's pick and reason for one game, with the AI consensus (the average home win probability)."""
