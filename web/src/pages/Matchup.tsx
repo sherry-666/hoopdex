@@ -136,10 +136,15 @@ function Market({ away, home, p }: { away: string; home: string; p: GamePredicti
   const { t, lang } = useLang();
   const q = useMarket(away, home, p.date);
   const m = q.data;
-  if (!m || m.current == null) return null;
-  const done = m.closed || m.current < 0.02 || m.current > 0.98;
+  if (q.isError && !m) return <section className="panel">{t("Polymarket 暂时无法加载。")}</section>;
+  if (!m) return null;
+  const done = m.closed;
   const shown = done ? m.pregame : m.current;      // a settled market sits at 0 / 100%: show where it stood at tipoff
-  if (shown == null) return null;
+  if (shown == null) return (
+    <section className="panel">
+      {t("市场胜率暂不可用。")} <a href={m.url} target="_blank" rel="noreferrer">Polymarket ↗</a>
+    </section>
+  );
   const homeFav = shown >= 0.5, fav = homeFav ? home : away, win = homeFav ? shown : 1 - shown;
   const gap = (homeFav ? shown : 1 - shown) - (homeFav ? p.home_win : 1 - p.home_win);
   return (
@@ -150,14 +155,14 @@ function Market({ away, home, p }: { away: string; home: string; p: GamePredicti
         <div>
           <div className="num" style={{ fontSize: 32 }}>{teamName(fav, lang, true)} {Math.round(win * 100)}%</div>
           <div className="note">
-            {done ? t("开赛前的市场胜率") : t("市场当前胜率")} · {t("主队 {pct}%", { pct: Math.round((done ? m.pregame! : m.current) * 100) })}
+            {done ? t("开赛前的市场胜率") : t("市场当前胜率")} · {t("主队 {pct}%", { pct: Math.round(shown * 100) })}
             {Math.abs(gap) >= 0.005 && <> · {t("模型{dir}市场 {pts} 个百分点", { dir: gap > 0 ? t("低于") : t("高于"), pts: Math.abs(Math.round(gap * 100)) })}</>}
           </div>
         </div>
       </div>
-      <MarketChart history={m.history} start={m.start} model={p.home_win} home={home} away={away} />
+      {m.history.length >= 2 && <MarketChart history={m.history} start={m.start} model={p.home_win} home={home} away={away} />}
       <p className="note" style={{ margin: "8px 0 0" }}>
-        {t("来自 Polymarket，成交价即胜率；线是主队胜率，红色虚线是模型。")} <a href={m.url} target="_blank" rel="noreferrer">Polymarket ↗</a>
+        {m.history.length >= 2 ? t("来自 Polymarket，成交价即胜率；线是主队胜率，红色虚线是模型。") : t("历史走势暂不可用。")} <a href={m.url} target="_blank" rel="noreferrer">Polymarket ↗</a>
       </p>
     </section>
   );

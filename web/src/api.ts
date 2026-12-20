@@ -291,26 +291,38 @@ export interface GameMarket {
   pregame: number | null; current: number | null; history: [number, number][];
 }
 async function polymarket<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`Polymarket ${res.status}`);
   return res.json() as Promise<T>;
 }
 /** The moneyline market of `nba-<away>-<home>-<ET game day>` (away team first); null when the game has none. */
-async function fetchMarket(away: string, home: string, date: string): Promise<GameMarket | null> {
+export async function fetchMarket(away: string, home: string, date: string): Promise<GameMarket | null> {
   const slug = `nba-${away.toLowerCase()}-${home.toLowerCase()}-${date}`;
   const events = await polymarket<any[]>(`https://gamma-api.polymarket.com/events?slug=${slug}`);
   const ev = events[0];
   const mk = ev?.markets.find((m: any) => m.sportsMarketType === "moneyline");
   if (!mk) return null;
-  const token: string = JSON.parse(mk.clobTokenIds)[1];   // the home team's share
-  const hist = (await polymarket<{ history: { t: number; p: number }[] }>(`https://clob.polymarket.com/prices-history?market=${token}&interval=max&fidelity=10`)).history;
-  const history = hist.map((h): [number, number] => [h.t, Math.round(h.p * 10000) / 10000]);
+  // Moneyline outcomes and tokens are in away/home order.
+  const quote = Number(JSON.parse(mk.outcomePrices || "[]")[1] ?? NaN);
+  let history: GameMarket["history"] = [];
+  try {
+    const token = JSON.parse(mk.clobTokenIds)[1];
+    const { data } = await polymarket<{ data: { timestamp: number; price: number }[] }>(
+      `https://data-api.polymarket.com/v2/prices-history?tokenId=${token}&interval=max&bucketSeconds=600`
+    );
+    history = data.filter(h => Number.isFinite(h.timestamp) && Number.isFinite(h.price) && h.price >= 0 && h.price <= 1)
+      .map((h): [number, number] => [h.timestamp, Math.round(h.price * 10000) / 10000])
+      .sort(([a], [b]) => a - b);
+  } catch {
+    // Gamma still provides a live quote when the history service is unavailable.
+  }
+  const current = quote >= 0 && quote <= 1 ? quote : history.at(-1)?.[1] ?? null;
   const iso: string = (mk.gameStartTime ?? ev.startTime).replace(" ", "T");
   const start = Math.floor(new Date(/[Zz]|[+-]\d\d(:\d\d)?$/.test(iso) ? iso.replace(/([+-]\d\d)$/, "$1:00") : `${iso}Z`).getTime() / 1000);
   const before = history.filter(([t]) => t <= start);
   return {
-    url: `https://polymarket.com/event/${slug}`, start, closed: !!ev.closed, volume: ev.volume ?? null,
-    pregame: before.length ? before[before.length - 1][1] : null, current: history.length ? history[history.length - 1][1] : null, history,
+    url: `https://polymarket.com/event/${slug}`, start, closed: !!(ev.closed || mk.closed || ev.ended), volume: ev.volume ?? null,
+    pregame: before.length ? before[before.length - 1][1] : null, current, history,
   };
 }
 export const useMarket = (away: string, home: string, date: string | undefined) =>
