@@ -426,7 +426,8 @@ def update_light(conn) -> dict:
     around today. Catch up missing boxes after a successful score refresh. Each part runs on
     its own, so one refused request does not stop the others; the run still fails at the end if any part did, so the
     failure shows in Railway."""
-    encoded = os.getenv("ESPN_RECOVERY_SNAPSHOT")
+    encoded = os.getenv("ESPN_RECOVERY_SNAPSHOT") or "".join(
+        os.getenv(f"ESPN_RECOVERY_PART_{i}", "") for i in range(20))
     if encoded:
         try:
             result = import_snapshot(conn, encoded, dt.datetime.now(EASTERN))

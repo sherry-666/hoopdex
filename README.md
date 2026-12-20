@@ -162,6 +162,7 @@ config-as-code for a service made from the CLI, so they are set on the service i
 ESPN can return 403 or 429. The last successful report stays in place and the next scheduled run tries again.
 For a one-time recovery, run `python -m scripts.espn_snapshot` where the public ESPN feeds are available.
 Set its single output line as `ESPN_RECOVERY_SNAPSHOT` on schedule-cron, run once and clear the variable.
+For hosts with small variable limits, split the string into consecutive chunks named `ESPN_RECOVERY_PART_0` through `ESPN_RECOVERY_PART_19` as needed. Clear all chunks after use.
 The import accepts only a newer snapshot from the same Eastern day under 30 minutes old. It never edits AI picks.
 The regular feed remains the default.
 
