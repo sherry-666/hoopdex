@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useCallback, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CAREER, Side, SIDE_LABEL, seriesColor, useRoleView, useSeason, useSeasons } from "../api";
 import { ClusterView, ProfileHeatmap, StyleMap } from "../components/charts";
 import { Failed, Loading } from "../components/comic";
@@ -21,6 +21,10 @@ export default function RolesLab() {
   const [pick, setPick] = useState<number | null>(null);
   const navigate = useNavigate();
   const view = useRoleView(season, side);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (view.data && hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash, view.data]);
   const onPick = useCallback((id: number | null) => setPick(id), []);
   const onOpen = useCallback((id: number) => navigate(`/players/${id}`), [navigate]);
 
@@ -95,12 +99,12 @@ export default function RolesLab() {
           )}
 
           <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-            <section className="panel">
+            <section id="map" className="panel">
               <span className="caption">{t("风格地图")}</span>
               <p className="note" style={{ margin: "8px 0" }}>{t("点的颜色是主原型，越淡越混合。两条轴没有含义，只看远近。")}</p>
               <StyleMap players={view.data.players} archetypes={view.data.archetypes} pick={pick} onPick={onPick} onOpen={onOpen} includeLow={early} />
             </section>
-            <section className="panel">
+            <section id="profile" className="panel">
               <span className="caption">{t("原型画像")}</span>
               <p className="note" style={{ margin: "8px 0" }}>{t("原型是最极端的纯粹打法，所以数值比大类更夸张。单位是相对联盟平均的标准差。")}</p>
               <ProfileHeatmap side={side} archetypes={view.data.archetypes} families={view.data.families} pick={pick} onPick={onPick} />

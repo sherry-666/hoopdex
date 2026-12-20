@@ -1,23 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { FeaturedGame, useFeaturedGame, useScores, HallRow, useCareerTop, useDefaultSeason, useHallOfFame, usePlayers } from "../api";
-import { Failed, Loading, PlayerCard } from "../components/comic";
+import { Link, useLocation } from "react-router-dom";
+import { LiveScore, ScheduledGame, useSchedule, useFeaturedGame, useScores, HallRow, useCareerTop, useDefaultSeason, useHallOfFame, usePlayers } from "../api";
+import { Failed, Loading, PlayerCard, TeamLogo, Portrait } from "../components/comic";
 import { useLang, usePageTitle } from "../i18n";
 
 import { Game, PredictionSummary } from "../components/Predictions";
 
-function TodayGame({ game }: { game: FeaturedGame }) {
-  const live = useScores().data?.[game.game_id];
-  return <Game g={game} live={live} stars={game.stars} />;
+function Slate({ games, scores }: { games: ScheduledGame[]; scores?: Record<string, LiveScore> }) {
+  const { lang, t } = useLang();
+  const zh = lang === "zh";
+  const priority = (g: ScheduledGame) => {
+    const state = scores?.[g.game_id]?.state;
+    return state === "in" ? 0 : state === "post" || g.completed ? 2 : 1;
+  };
+  const visible = [...games].sort((a,b) => priority(a) - priority(b)).slice(0, 5);
+  return <section className="panel slate">
+    <h2>{zh ? "今日赛程" : "Today’s games"} <small>{zh ? "当地时间" : "Local time"}</small></h2>
+    {visible.map(g => {
+      const live = scores?.[g.game_id];
+      const started = live && live.state !== "pre";
+      const score = started ? [live.away.score, live.home.score] : [g.away_score, g.home_score];
+      const status = started ? live.state === "post" ? t("已结束") : live.detail
+        : g.completed ? t("已结束") : new Date(g.tipoff).toLocaleTimeString(zh ? "zh-CN" : "en-US", {hour:"2-digit", minute:"2-digit"});
+      return <Link className="slate-row" key={g.game_id} to={g.has_snapshot ? "/predict/" + g.game_id : `/predict/${g.away_team}/${g.home_team}?date=${g.game_date}`}>
+        <span><TeamLogo team={g.away_team} size={24} />{g.away_team}</span>
+        <strong>{(started || g.completed) && score.every(n => n != null) ? score.join("–") : "@"}</strong>
+        <span><TeamLogo team={g.home_team} size={24} />{g.home_team}</span>
+        <small>{status}</small>
+      </Link>;
+    })}
+    <Link className="slate-all" to="/predict">{zh ? "全部赛程与预测" : "Full schedule & picks"} →</Link>
+  </section>;
 }
 
 const easternDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-
-const ISSUES = [
-  { to: "/roles", no: "#1", title: "定位实验室", line: "7 种进攻原型、4 种防守原型，看每名球员是哪几种的混合。", tone: "var(--pop-yellow)", ink: "var(--on-yellow)" },
-  { to: "/players", no: "#2", title: "球员名册", line: "每名球员一张卡：超能力、战力数值、风格构成。", tone: "var(--pop-blue)", ink: "var(--on-blue)" },
-  { to: "/predict", no: "#3", title: "比赛预测", line: "查看赛前胜率、AI 模型预测和历史战绩。", tone: "var(--pop-red)", ink: "var(--on-red)" },
-];
 
 // One row of cards: as many as fit the width (matches the auto-fill grid below).
 function OneRow({ children }: { children: React.ReactNode[] }) {
@@ -61,16 +77,22 @@ export default function Home() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
-  const featured = useFeaturedGame(day).data;
-  const game = featured?.game_date === day ? featured : null;
+  const feature = useFeaturedGame(day);
+  const schedule = useSchedule();
+  const games = (schedule.data ?? []).filter(g => g.game_date === day);
+  const featured = feature.data?.game_date === day ? feature.data : null;
+  const game = featured ?? games[0];
+  const scores = useScores().data;
+  const offDay = schedule.isSuccess && !game;
+  const { hash } = useLocation();
   const season = useDefaultSeason();
   const players = usePlayers(season);
   const careerTop = useCareerTop("career");
   const hof = useHallOfFame();
-  const navigate = useNavigate();
-  const { t } = useLang();
+  const { t, lang } = useLang();
+  const zh = lang === "zh";
   usePageTitle();
-  const [q, setQ] = useState("");
+
   // Regular players only: 500+ minutes, or early in a season 40% of the minutes leader's.
   const sections = useMemo(() => {
     const all = players.data ?? [];
@@ -87,40 +109,58 @@ export default function Home() {
     ];
   }, [players.data, careerTop.data, hof.data]);
 
+  const leaders = sections[2].list.slice(0, 2);
+  const stars = featured && [featured.away_team, featured.home_team].map(team => featured.stars[team]);
+  const spotlights = stars?.every(p => p != null) ? stars : leaders;
+  useEffect(() => {
+    if (hash === "#hall" && hof.data && !players.isLoading && !careerTop.isLoading && !schedule.isLoading && !feature.isLoading)
+      document.getElementById("hall")?.scrollIntoView();
+  }, [hash, hof.data, players.isLoading, careerTop.isLoading, schedule.isLoading, feature.isLoading]);
+
   return (
     <>
-      <div className={game ? "home-cover has-game" : "home-cover"}>
-      <section className="panel halftone" style={{ background: "var(--pop-yellow)", color: "var(--on-yellow)", borderColor: "#111", padding: "28px 24px" }}>
-        <h1 style={{ fontFamily: "var(--font-latin)", fontSize: "clamp(40px, 7vw, 76px)", lineHeight: 0.95, letterSpacing: 1.5, color: "var(--pop-red)", WebkitTextStroke: "2px #111", paintOrder: "stroke fill" }}>
-          KNOW THE GAME
-        </h1>
-        <p style={{ maxWidth: "60ch", margin: "12px 0 18px" }}>
-          {t("Hoopedia 用 2015-16 赛季以来的逐回合数据、追踪数据和战术类型，把每个人的打法拆成几种纯粹原型，再把最突出的那几项变成超能力。所有数字都能追到来源。")}
-        </p>
-        <form onSubmit={(e) => { e.preventDefault(); navigate(q ? `/players?q=${encodeURIComponent(q)}` : "/players"); }} className="row">
-          <input className="search" type="search" placeholder={t("找一位球员：Kawhi Leonard")} aria-label={t("搜索球员")} value={q} onChange={(e) => setQ(e.target.value)} />
-          <button type="submit" className="btn primary" style={{ background: "var(--pop-red)", color: "#fff", fontSize: 16, padding: "8px 18px" }}>{t("搜索")}</button>
-        </form>
+      <div className="front-heading">
+        <h1>{game ? (zh ? "今日焦点" : "Today’s spotlight") : (zh ? "球员专题" : "Player spotlight")}</h1>
+        <span>{new Date(day + "T12:00:00Z").toLocaleDateString(zh ? "zh-CN" : "en-US", {
+          timeZone: "America/New_York", month: "short", day: "numeric", weekday: "short"
+        })} · ET</span>
+      </div>
+      {game ? <div className="front-cover">
+        <Game key={game.game_id} g={game} live={scores?.[game.game_id]} stars={featured?.stars} />
+        {games.length ? <Slate games={games} scores={scores} /> : <Link className="panel" to="/predict">{t("比赛预测")} →</Link>}
+      </div> : schedule.isLoading || feature.isLoading ? <Loading what="比赛预测" /> :
+        <section className="panel halftone offday">
+          <div>
+            <h2>KNOW THE GAME</h2>
+            <p>{t("Hoopedia 用 2015-16 赛季以来的逐回合数据、追踪数据和战术类型，把每个人的打法拆成几种纯粹原型，再把最突出的那几项变成超能力。所有数字都能追到来源。")}</p>
+            <Link to="/roles">{t("定位实验室")} →</Link>
+          </div>
+          {leaders.map(p => <Link key={p.player_id} to={"/players/" + p.player_id}>
+            <Portrait id={p.player_id} name={p.name} size={145} />{p.name}</Link>)}
+        </section>}
+      {schedule.error && <Failed error={schedule.error} />}
+      <section>
+        <div className="front-heading">
+          <h2>{zh ? "探索球员" : "Explore players"}</h2>
+          <Link to="/rankings">{t("排名")} →</Link>
+        </div>
+        <div className="front-links">
+          {offDay ? <>
+            <Link to="/#hall">{t("名人堂")} →</Link>
+            <Link to="/teams">{t("球队体系")} →</Link>
+          </> : spotlights.map(p => <Link key={p.player_id} to={"/players/" + p.player_id}>
+            <div className="front-thumb"><Portrait id={p.player_id} name={p.name} size={56} /></div>
+            <span>{p.name}<small>{p.ovr != null && "OVR " + p.ovr}</small></span>
+          </Link>)}
+          <Link className="halftone" to="/roles">{t("定位实验室")} →</Link>
+        </div>
       </section>
-      {game && <TodayGame key={game.game_id} game={game} />}
-      </div>
-
       <PredictionSummary />
-
-      <div style={{ display: "grid", gap: 24, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))" }}>
-        {ISSUES.map((i) => (
-          <Link key={i.to} to={i.to} className="panel" style={{ background: i.tone, color: i.ink, borderColor: "#111", textDecoration: "none" }}>
-            <div style={{ fontFamily: "var(--font-latin)", fontSize: 40, lineHeight: 1 }}>{i.no}</div>
-            <h2 style={{ fontSize: "var(--size-h2)" }}>{t(i.title)}</h2>
-            <p style={{ margin: "6px 0 0" }}>{t(i.line)}</p>
-          </Link>
-        ))}
-      </div>
 
       {players.isLoading && <Loading what="球员" />}
       {players.error && <Failed error={players.error} />}
       {sections.map((sec) => (
-        <section key={sec.title}>
+        <section key={sec.title} id={sec.title === "名人堂" ? "hall" : undefined}>
           <h2 style={{ fontSize: "var(--size-h2)", marginBottom: 14 }}>
             {t(sec.title)} <span className="note">{t(sec.note, { season: season ?? "" })}</span>
           </h2>

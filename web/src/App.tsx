@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useLang } from "./i18n";
+import Navigation from "./components/Navigation";
 import Home from "./pages/Home";
 import RolesLab from "./pages/RolesLab";
 import Roster from "./pages/Roster";
@@ -38,27 +39,13 @@ function useTheme(): [Theme, () => void] {
 export default function App() {
   const location = useLocation();
   const [theme, toggle] = useTheme();
-  const { t, lang, setLang } = useLang();
+  const { t } = useLang();
+  useEffect(() => {
+    if (!location.hash) window.scrollTo(0, 0);
+  }, [location.pathname, location.hash]);
   return (
     <>
-      <header className="masthead">
-        <NavLink to="/" className="logo">HOOPEDIA!</NavLink>
-        <nav className="nav" aria-label={t("主导航")}>
-          <NavLink to="/" end>{t("首页")}</NavLink>
-          <NavLink to="/roles">{t("定位实验室")}</NavLink>
-          <NavLink to="/players">{t("球员名册")}</NavLink>
-          <NavLink to="/teams">{t("球队体系")}</NavLink>
-          <NavLink to="/rankings">{t("排名")}</NavLink>
-          <NavLink to="/predict">{t("比赛预测")}</NavLink>
-        </nav>
-        <div className="row masthead-tools">
-          <div className="lang-switch" role="group" aria-label="语言 / Language">
-            <button type="button" aria-pressed={lang === "zh"} onClick={() => setLang("zh")}>中文</button>
-            <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
-          </div>
-          <button type="button" className="theme-toggle" onClick={toggle}>{theme === "dark" ? t("日间版") : t("夜间版")}</button>
-        </div>
-      </header>
+      <Navigation dark={theme === "dark"} toggle={toggle} />
       <main className="page">
         <Routes>
           <Route path="/" element={<Home />} />
