@@ -51,6 +51,7 @@ class Model:
     price_in: float         # USD per million tokens, from the model's OpenRouter page (Dec 19, 2026); used only
     price_out: float        # when a response carries no cost, and to reserve budget before a call
     reasoning: tuple = (("effort", REASONING_EFFORT),)   # OpenRouter reasoning settings for this model
+    supports_temperature: bool = True
 
 
 MODELS = (
@@ -65,6 +66,8 @@ MODELS = (
     # (test runs Dec 19): it answers without thinking, in its non-reasoning mode.
     Model("moonshotai/kimi-k2.6", "Kimi K2.6", 0.57, 2.40, (("enabled", False),)),
     Model("meta-llama/llama-4-maverick", "Llama 4 Maverick", 0.35, 1.00),
+    Model("openai/gpt-6.2-sol", "GPT-6.2 Sol", 2.00, 10.00, supports_temperature=False),
+    Model("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", 2.00, 10.00, supports_temperature=False),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
 RESERVE_TOKENS = (2500, 2000)   # (in, out) tokens reserved per call against the cap before it is made
@@ -275,7 +278,8 @@ def _call(model: Model, prompt: str, key: str) -> tuple[str, dict, str | None]:
     res = requests.post(OPENROUTER_URL, timeout=TIMEOUT_S, headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
         "HTTP-Referer": "https://hoopedia.xyz", "X-Title": "Hoopedia AI arena"}, json={
-        "model": model.id, "temperature": TEMPERATURE, "max_tokens": MAX_TOKENS,
+        "model": model.id, "max_tokens": MAX_TOKENS,
+        **({"temperature": TEMPERATURE} if model.supports_temperature else {}),
         "reasoning": dict(model.reasoning), "usage": {"include": True},
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]})
     body = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}

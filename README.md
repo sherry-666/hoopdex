@@ -174,13 +174,13 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 
 ### AI prediction arena (fifth cron)
 
-`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 9 language models through OpenRouter to pick each of today's games
+`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 11 language models through OpenRouter to pick each of today's games
 (US Eastern). Every model gets the same brief: both teams' records, last 10, home / road records, back-to-back and the injury
 report, plus each rotation player's per-game numbers, both teams' offensive and defensive rating and pace, and this season's head-to-head games (not Hoopedia's own prediction, ratings or matchup tables), and answers with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
 is retried once, then stored as an abstention. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
 pick after tipoff and any edit. `/api/ai-arena` grades them like `/api/record` (hit rate, Brier; an abstention is a miss and a
 50% guess) next to Hoopedia's model, always-home, the better record and the AI consensus (average probability); the page is
-`/predict/ai`, and each game page lists the models' picks.
+`/predict/record`, and each game page lists the models' picks.
 
 Service `ai-cron`, `20 * * * *` (`railway.ai.json`): every hour, after the schedule cron has refreshed the injury report, it
 acts only once the day's first game is at most 2 hours away. Variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`,
