@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -68,6 +69,12 @@ MODELS = (
     Model("meta-llama/llama-4-maverick", "Llama 4 Maverick", 0.35, 1.00),
     Model("openai/gpt-6.2-sol", "GPT-6.2 Sol", 2.00, 10.00, supports_temperature=False),
     Model("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", 2.00, 10.00, supports_temperature=False),
+    Model("mistralai/mistral-5-flash", "Mistral 5 Flash", 0.084, 0.24, supports_temperature=False),
+    Model("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash", 0.034, 0.60),
+    Model("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50),
+    Model("nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B", 0, 0),
+    Model("google/gemma-4-31b-it:free", "Gemma 4 31B", 0, 0, (("enabled", False),)),
+    Model("prime-intellect/intellect-4:free", "INTELLECT 4", 0, 0),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
 RESERVE_TOKENS = (3500, 2000)   # (in, out) tokens reserved per call against the cap before it is made
@@ -219,10 +226,18 @@ class Budget:
     def __init__(self, spent: float, cap: float):
         self.spent, self.cap, self.reserved, self.lock = spent, cap, 0.0, threading.Lock()
         self.stopped = False
+        self.free_lock = threading.Lock()
+        self.next_free = 0.0
+
+    def wait_free(self):
+        # Free variants share OpenRouter's 20 requests/minute, including retries.
+        with self.free_lock:
+            time.sleep(max(0, self.next_free - time.monotonic()))
+            self.next_free = time.monotonic() + 3.1
 
     def reserve(self, amount: float) -> bool:
         with self.lock:
-            if self.spent + self.reserved + amount > self.cap:
+            if amount and self.spent + self.reserved + amount > self.cap:
                 self.stopped = True
                 return False
             self.reserved += amount
@@ -242,7 +257,7 @@ def _cost(model: Model, usage: dict) -> float:
 
 def _call(model: Model, prompt: str, key: str) -> tuple[str, dict, str | None]:
     """One request: (reply text, usage with cost, model that answered)."""
-    res = requests.post(OPENROUTER_URL, timeout=TIMEOUT_S, headers={
+    res = requests.post(OPENROUTER_URL, timeout=45 if model.id.endswith(":free") else TIMEOUT_S, headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
         "HTTP-Referer": "https://hoopedia.xyz", "X-Title": "Hoopedia AI arena"}, json={
         "model": model.id, "max_tokens": MAX_TOKENS,
@@ -267,7 +282,10 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
     out = {"model": model.id, "attempts": 0, "cost_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0,
            "served_model": None, "abstained": True, "error": None, "winner": None, "home_win_prob": None, "reason": None}
     reserve = (RESERVE_TOKENS[0] * model.price_in + RESERVE_TOKENS[1] * model.price_out) / 1e6
+    out["unavailable"] = True
     for attempt in (1, 2):
+        if model.id.endswith(":free"):
+            budget.wait_free()
         if not budget.reserve(reserve):
             if attempt == 1:
                 return None
@@ -277,6 +295,7 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
         try:
             out["attempts"] = attempt
             text, usage, served = _call(model, prompt, key)
+            out["unavailable"] = False
             cost = _cost(model, usage)
             out["prompt_tokens"] += usage.get("prompt_tokens") or 0
             out["completion_tokens"] += usage.get("completion_tokens") or 0
@@ -306,8 +325,10 @@ def ask_all(jobs: list[tuple[Model, dict, str]], key: str, budget: Budget) -> li
     def one(job):
         model, game, prompt = job
         return game, ask(model, game, prompt, key, budget)
-    with ThreadPoolExecutor(max_workers=len(MODELS)) as pool:
-        return [(g, a) for g, a in pool.map(one, jobs) if a is not None]
+    # Waiting on the free tier must not consume workers for paid models.
+    with ThreadPoolExecutor(max_workers=14) as paid, ThreadPoolExecutor(max_workers=6) as free:
+        futures = [(free if job[0].id.endswith(":free") else paid).submit(one, job) for job in jobs]
+        return [(g, a) for g, a in (f.result() for f in futures) if a is not None]
 
 
 # ---------------------------------------------------------------- the daily run
@@ -363,7 +384,12 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
     start_spent = budget.spent
     answers = ask_all(jobs, key, budget)
     stored, rejected = 0, []
+    unavailable = []
     for g, a in answers:
+        if a["unavailable"]:
+            # Leave it missing for the next pre-tipoff run. No scored abstention for API failures.
+            unavailable.append(f"{g['game_id']} {a['model']}: {a['error']}")
+            continue
         try:
             conn.execute(
                 "INSERT INTO live.ai_prediction (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
@@ -379,13 +405,13 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
     stopped = f"daily cap ${DAILY_CAP_USD:g} reached; {len(jobs) - len(answers)} calls not made" if budget.stopped else None
     if stopped:
         log.warning("ai arena: %s (spent today $%.4f)", stopped, budget.spent)
-    abstained = [f"{g['game_id']} {a['model']}: {a['error']}" for g, a in answers if a["abstained"]]
+    abstained = [f"{g['game_id']} {a['model']}: {a['error']}" for g, a in answers if a["abstained"] and not a["unavailable"]]
     conn.execute("INSERT INTO live.ai_run_log (game_day, games, calls, spent_usd, day_spent_usd, stopped, detail)"
                  " VALUES (%s, %s, %s, %s, %s, %s, %s)",
                  (day, len({g["game_id"] for g, _ in answers}), sum(a["attempts"] for _, a in answers), spent,
-                  round(budget.spent, 6), stopped, Jsonb({"stored": stored, "rejected": rejected, "abstained": abstained})))
+                  round(budget.spent, 6), stopped, Jsonb({"stored": stored, "rejected": rejected, "unavailable": unavailable, "abstained": abstained})))
     return {**result, "games": len({g["game_id"] for g, _ in answers}), "calls": sum(a["attempts"] for _, a in answers),
-            "stored": stored, "abstained": len(abstained), "rejected": len(rejected), "spent_usd": spent,
+            "stored": stored, "unavailable": len(unavailable), "abstained": len(abstained), "rejected": len(rejected), "spent_usd": spent,
             "day_spent_usd": round(budget.spent, 6), "stopped": stopped}
 
 
@@ -416,11 +442,11 @@ def backtest(conn, day: dt.date, limit: int | None = None, models: list[str] | N
                      "brier": round(((a["home_win_prob"] if not a["abstained"] else 0.5) - (winner == g["home"])) ** 2, 4)})
     by_model = {}
     for m in chosen:
-        mine = [r for r in rows if r["model"] == m.id]
+        mine = [r for r in rows if r["model"] == m.id and not r["unavailable"]]
         by_model[m.id] = {"name": m.name, "games": len(mine), "correct": sum(r["correct"] for r in mine),
                           "abstained": sum(r["abstained"] for r in mine),
                           "brier": round(sum(r["brier"] for r in mine) / len(mine), 4) if mine else None,
-                          "cost_usd": round(sum(r["cost_usd"] for r in mine), 6)}
+                          "cost_usd": round(sum(r["cost_usd"] for r in rows if r["model"] == m.id), 6)}
     consensus = []
     for g in games:
         ps = [r["home_win_prob"] for r in rows if r["game_id"] == g["game_id"] and not r["abstained"]]

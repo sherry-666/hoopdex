@@ -174,7 +174,7 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 
 ### AI prediction arena (fifth cron)
 
-`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 11 language models through OpenRouter to pick each of today's games
+`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 17 language models through OpenRouter to pick each of today's games
 (US Eastern). Every model gets the same v3 brief. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
@@ -183,7 +183,9 @@ estimated on/off margins per 48 from plus/minus and minutes in games played. Pro
 starts in the last five team games, excluding out, suspended and doubtful players. Tracked scorer/defender pairs
 require at least five partial possessions in a season, using the prior season and pregame current-season snapshots
 when available. Hoopedia ratings and picks are excluded. Models answer with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
-is retried once, then stored as an abstention. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
+is retried once, then stored as an abstention. If no response is available after retries, the failure goes
+to the run log and is excluded from grading. The next hourly run can retry before tipoff. The three free
+variants share a 3.1-second request interval including retries, with no paid fallback. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
 pick after tipoff and any edit. `/api/ai-arena` grades them like `/api/record` (hit rate, Brier; an abstention is a miss and a
 50% guess) next to Hoopedia's model, always-home, the better record and the AI consensus (average probability); the page is
 `/predict/record`, and each game page lists the models' picks.

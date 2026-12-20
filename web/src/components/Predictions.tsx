@@ -8,6 +8,9 @@ import { TeamLogo, Loading, Failed } from "./comic";
 import "./predictions.css";
 
 const icons: Record<string, string> = {
+  mistralai: "mistral-color",
+  nvidia: "nvidia-color",
+  "prime-intellect": "intellect",
   deepseek: "deepseek-color",
   qwen: "qwen-color",
   anthropic: "claude-color",
@@ -19,6 +22,10 @@ const icons: Record<string, string> = {
   "meta-llama": "meta-color",
 };
 const variants: Record<string, string> = {
+  "deepseek/deepseek-v4-pro-0813": "P",
+  "deepseek/deepseek-v4.1-flash-1214": "F",
+  "google/gemini-3.8-flash": "F",
+  "google/gemini-4-hydrogen": "H",
   "openai/gpt-6-luna": "L",
   "openai/gpt-6.2-sol": "S",
   "anthropic/claude-haiku-5.5": "H",
@@ -26,7 +33,7 @@ const variants: Record<string, string> = {
 };
 const pct = (n: number) => (n * 100).toFixed(1) + "%";
 function Icon({ id }: { id: string }) {
-  const file = icons[id.split("/")[0]];
+  const file = id.startsWith("google/gemma-") ? "gemma-color" : icons[id.split("/")[0]];
   return file ? (
     <img alt="" src={`/models/${file}.svg`} />
   ) : (
@@ -417,7 +424,7 @@ export function ModelRecord() {
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
           <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
           <p>{t("每天第一场比赛开赛前，{n} 个大模型拿到同一份资料（战绩、赛程强度与休息、近 10 场攻防效率、打法、球员近 5 场表现、在场与下场分差、缺阵战绩、预计首发、伤病、交手和可用的历史对位数据），各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。", { n: data.models.length })}</p>
-          <p>{zh?"AI 合议取有效预测的主队胜率平均值。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
+          <p>{zh?"AI 合议取有效预测的主队胜率平均值。接口不可用时不计分。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. API failures are excluded. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
           {data.spend.length>0 && <small>{t("近几天 API 花费：")}{data.spend.map(s=>`${s.day.slice(5)} $${s.usd.toFixed(3)}`).join(" · ")}</small>}
         </details>
       </section>
