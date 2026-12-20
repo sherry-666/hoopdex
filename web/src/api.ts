@@ -341,7 +341,7 @@ export const useAiPicks = (gameId: string | undefined) =>
   useQuery({ queryKey: ["ai-picks", gameId], enabled: !!gameId,
     queryFn: () => get<{ game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });
 
-export const useArenaRecord = (common = true) => useQuery({
-  queryKey: ["ai-arena", common ? "common" : "all"], refetchInterval: 300000,
-  queryFn: () => get<AiArena>(common ? "/api/ai-arena?common=true" : "/api/ai-arena?full=true"),
+export const useArenaRecord = () => useQuery({
+  queryKey: ["ai-arena", "all"], refetchInterval: 300000,
+  queryFn: () => get<AiArena>("/api/ai-arena?full=true"),
 });

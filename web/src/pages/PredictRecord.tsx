@@ -1,3 +1,4 @@
+import { PagedGames } from "../components/PagedGames";
 import { ModelRecord } from "../components/Predictions";
 import { Link } from "react-router-dom";
 import { RecordGame, useRecord } from "../api";
@@ -104,12 +105,21 @@ export default function PredictRecord() {
               </tbody>
             </table>
           </section>
-          {[...days.entries()].map(([d, gs]) => (
-            <section key={d} style={{ display: "grid", gap: 10 }}>
-              <h2>{dayLabel(d)} <small>{t("{c} / {n} 场命中", { c: gs.filter((g) => g.correct).length, n: gs.length })}</small></h2>
-              {gs.map((g) => <Row key={g.game_id} g={g} />)}
-            </section>
-          ))}
+          <PagedGames games={rec.data.games} size={10}>
+            {visible => visible.map((g, i) => {
+              const day = days.get(g.game_date)!;
+              return (
+                <div key={g.game_id}>
+                  {visible[i - 1]?.game_date !== g.game_date && (
+                    <h2 style={{ margin: "12px 0 8px" }}>{dayLabel(g.game_date)} <small>
+                      {t("{c} / {n} 场命中", { c: day.filter(x => x.correct).length, n: day.length })}
+                    </small></h2>
+                  )}
+                  <Row g={g} />
+                </div>
+              );
+            })}
+          </PagedGames>
         </>
       )}
     </>

@@ -327,3 +327,30 @@
     display: none;
   }
 }
+
+.hp-paged {
+  display: grid;
+  gap: 8px;
+  scroll-margin-top: 120px;
+}
+.hp-pages {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.hp-pages button, .hp-pages select {
+  border: 2px solid var(--ink);
+  padding: 6px 10px;
+  background: var(--panel);
+  cursor: pointer;
+  font-weight: 700;
+}
+.hp-pages button:enabled:hover {
+  background: var(--pop-yellow);
+  color: var(--on-yellow);
+}
+.hp-pages button:disabled {
+  opacity: .45;
+  cursor: default;
+}

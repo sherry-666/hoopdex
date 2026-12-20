@@ -1,3 +1,4 @@
+import { PagedGames } from "./PagedGames";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArenaGame, ArenaLine, GamePrediction, Vote, useAiPicks, useArenaRecord } from "../api";
@@ -272,8 +273,8 @@ export function PickTable({ p }: { p: GamePrediction }) {
       })}
       <small>
         {zh
-          ? "蓝色为客队，红色为主队。合议取有效预测的主队胜率平均值。命中率只统计共同完赛场次。"
-          : "Blue = away, red = home. Consensus averages valid home probabilities. Accuracy uses shared final games."}
+          ? "蓝色为客队，红色为主队。合议取有效预测的主队胜率平均值。命中率按各模型有记录的完赛场次计算。"
+          : "Blue = away, red = home. Consensus averages valid home probabilities. Accuracy uses each model’s recorded finals."}
       </small>
     </section>
   );
@@ -282,12 +283,10 @@ export function PickTable({ p }: { p: GamePrediction }) {
 export function ModelRecord() {
   const { lang, t } = useLang(),
     zh = lang === "zh";
-  const [common, setCommon] = useState(true);
-  const arena = useArenaRecord(common);
+  const arena = useArenaRecord();
   const [period, set] = useState<Period>("season");
   const [model, select] = useState("hoopedia"),
-    [match, choose] = useState(""),
-    [limit, more] = useState(6);
+    [match, choose] = useState("");
   if (arena.error) return <Failed error={arena.error} />;
   const data = arena.data;
   if (!data) return <Loading what={t("预测战绩")} />;
@@ -325,17 +324,8 @@ export function ModelRecord() {
           </h2>
           <PeriodSwitch
             value={period}
-            set={(x) => {
-              set(x);
-              more(6);
-            }}
+            set={set}
           />
-        </div>
-        <div className="seg">
-          {[true,false].map(shared => <button key={String(shared)} aria-pressed={common===shared}
-            onClick={()=>{setCommon(shared);more(6);choose("")}}>
-            {shared ? (zh?"共同场次":"Shared games") : (zh?"全部 AI 场次":"All AI games")}
-          </button>)}
         </div>
         {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
         <div className="hp-row hp-rank">
@@ -369,9 +359,7 @@ export function ModelRecord() {
           </div>
         ))}
         {games.length>0 && <p>{t("按战绩押（胜率高的一方）")} <Rate line={b.standings}/> · {t("永远猜主队")} <Rate line={b.home}/></p>}
-        <p className="note">{common
-          ? zh ? "仅比较所有模型均有记录、Hoopedia 有快照且 AI 合议有效的比赛。" : "Only games with all model entries, a Hoopedia snapshot and a valid consensus count."
-          : zh ? "统计有 AI 记录的比赛，每个模型只计算自己有记录的场次。" : "Includes games with AI entries. Each model is scored on its own entries."}</p>
+        <p className="note">{zh ? "统计有 AI 记录的比赛，每个模型只计算自己有记录的场次。" : "Includes games with AI entries. Each model is scored on its own entries."}</p>
         <details>
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
           <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
@@ -417,10 +405,7 @@ export function ModelRecord() {
               <select
                 aria-label={zh ? "选择模型" : "Model"}
                 value={model}
-                onChange={(e) => {
-                  select(e.target.value);
-                  more(6);
-                }}
+                onChange={e => select(e.target.value)}
               >
                 {rows.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -429,16 +414,13 @@ export function ModelRecord() {
                 ))}
               </select>
             </div>
-            {games.slice(0, limit).map((g) => (
-              <Link className="hp-game" key={g.game_id} to={`/predict/${g.game_id}`}>
-                {score(g)} <small>{tally(g)}</small> {verdict(g, model)}
-              </Link>
-            ))}
-            {limit < games.length && (
-              <button className="caption" onClick={() => more(limit + 10)}>
-                {zh ? "查看更多" : "Show more"}
-              </button>
-            )}
+            <PagedGames key={period + model} games={games} size={6}>
+              {visible => visible.map(g => (
+                <Link className="hp-game" key={g.game_id} to={`/predict/${g.game_id}`}>
+                  {score(g)} <small>{tally(g)}</small> {verdict(g, model)}
+                </Link>
+              ))}
+            </PagedGames>
           </section>
         </>
       )}
