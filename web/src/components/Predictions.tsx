@@ -111,18 +111,25 @@ interface HeroProps extends Duo {
   winner?: string;
 }
 function PlayerPoster({ star, team, color }: { star: FeaturedStars[string]; team: string; color: string }) {
-  const [failed, setFailed] = useState(0);
-  const photo = star?.headshot || failed > 0;
+  const [failed, setFailed] = useState(false);
   return (
     <div className="hp-poster">
-      {star && (failed === 2 ? (
-        <div className="hp-player hp-initials">{star.name.split(" ").slice(0, 2).map(n => n[0]).join("")}</div>
+      {star && (star.jersey || failed ? (
+        <div className="hp-player hp-jersey" style={{ backgroundColor: color }} aria-hidden="true">
+          <svg viewBox="0 0 100 120">
+            <path d="M15 12 36 5Q50 29 64 5L85 12Q80 37 95 45L91 113H9L5 45Q20 37 15 12Z"
+              fill="#171922" stroke="#111" strokeWidth="4" />
+            <path d="M19 13Q24 37 9 46M81 13Q76 37 91 46M32 8Q50 38 68 8M10 98H90M10 105H90"
+              stroke={color} strokeWidth="4" fill="none" />
+            <text x="50" y="46" fill={color} textAnchor="middle" fontSize="18">{team}</text>
+            <text x="50" y="87" fill="white" textAnchor="middle" fontSize="46">
+              {star.name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join("")}
+            </text>
+          </svg>
+        </div>
       ) : (
-        <img className={photo ? "hp-player hp-photo" : "hp-player"}
-          src={photo ? `https://cdn.nba.com/headshots/nba/latest/1040x760/${star.player_id}.png` : `/portraits/${star.player_id}.webp`}
-          alt={star.name} referrerPolicy="no-referrer"
-          style={photo ? { backgroundColor: color } : undefined}
-          onError={() => setFailed(photo ? 2 : 1)} />
+        <img className="hp-player" src={`/portraits/${star.player_id}.webp`}
+          alt={star.name} onError={() => setFailed(true)} />
       ))}
       <TeamLogo team={team} size={110} />
       {star && <span>{star.name}</span>}

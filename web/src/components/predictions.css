@@ -445,18 +445,15 @@
   letter-spacing: .7px;
   text-align: center;
 }
-.hp-photo, .hp-initials {
+.hp-jersey {
   width: 79%;
   background-image: radial-gradient(#1113 1px, transparent 1.4px), linear-gradient(155deg, #fff9, transparent 60%, #1116);
   background-size: 5px 5px, cover;
-  padding-top: 8%;
-}
-.hp-initials {
   display: grid;
   place-items: center;
-  background-color: #ffd23f;
-  font: 42px var(--font-latin);
+  font-family: var(--font-latin), sans-serif;
 }
+.hp-jersey svg { width: 86%; height: 86%; margin-bottom: 9%; }
 @media(max-width: 900px) {
   .home-cover.has-game { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .home-cover.has-game > section { padding: 16px !important; }

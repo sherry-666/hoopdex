@@ -59,4 +59,4 @@ def spotlight_player(players, portraits):
     for player in players:
         if (portraits / f"{player['player_id']}.webp").is_file():
             return player
-    return {**players[0], "headshot": True} if players else None
+    return {**players[0], "jersey": True} if players else None

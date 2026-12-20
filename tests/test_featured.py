@@ -34,7 +34,7 @@ class FeaturedGameTests(unittest.TestCase):
 
 
 class SpotlightPlayerTests(unittest.TestCase):
-    def test_card_then_headshot_then_empty_roster(self):
+    def test_card_then_jersey_then_empty_roster(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from ballstats.featured import spotlight_player
@@ -42,6 +42,6 @@ class SpotlightPlayerTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             portraits = Path(d)
             self.assertIsNone(spotlight_player([], portraits))
-            self.assertEqual(spotlight_player(players, portraits), {**players[0], "headshot": True})
+            self.assertEqual(spotlight_player(players, portraits), {**players[0], "jersey": True})
             (portraits / "2.webp").touch()
             self.assertEqual(spotlight_player(players, portraits), players[1])

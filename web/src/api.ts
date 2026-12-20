@@ -346,7 +346,7 @@ export const useArenaRecord = () => useQuery({
   queryFn: () => get<AiArena>("/api/ai-arena?full=true"),
 });
 
-export type FeaturedStars = Record<string, (GamePrediction["key_players"][string][number] & { headshot?: boolean }) | null>;
+export type FeaturedStars = Record<string, (GamePrediction["key_players"][string][number] & { jersey?: boolean }) | null>;
 export type FeaturedGame = ScheduledGame & { stars: FeaturedStars };
 export const useFeaturedGame = (day: string) => useQuery({
   queryKey: ["featured-game", day], queryFn: () => get<FeaturedGame | null>("/api/featured-game"),
