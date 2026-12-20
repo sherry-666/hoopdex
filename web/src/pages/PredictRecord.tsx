@@ -1,3 +1,4 @@
+import { ModelRecord } from "../components/Predictions";
 import { Link } from "react-router-dom";
 import { RecordGame, useRecord } from "../api";
 import { Failed, Loading, TeamLogo } from "../components/comic";
@@ -62,10 +63,11 @@ export default function PredictRecord() {
       ) : (
         <>
           <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-            <Tile label={t("命中率")} value={pct(rec.data.all.correct / rec.data.all.games, 1)} sub={t("{c} / {n} 场", { c: rec.data.all.correct, n: rec.data.all.games })} />
+            <Tile label={`Hoopedia · ${t("命中率")}`} value={pct(rec.data.all.correct / rec.data.all.games, 1)} sub={t("{c} / {n} 场", { c: rec.data.all.correct, n: rec.data.all.games })} />
             <Tile label={t("近 7 天")} value={rec.data.last7.games ? pct(rec.data.last7.correct / rec.data.last7.games, 1) : "–"} sub={t("{c} / {n} 场", { c: rec.data.last7.correct, n: rec.data.last7.games })} />
             <Tile label="Brier" value={rec.data.all.brier?.toFixed(3) ?? "–"} sub={t("越低越好；总猜 50% 是 0.250")} />
           </section>
+          <ModelRecord />
           <section className="panel" style={{ margin: 0 }}>
             <h2>{t("基准对比")}</h2>
             <p style={{ margin: "0 0 8px" }}><small>{t("同样这些比赛：永远选主队，或选赛前战绩排名更靠前的球队（胜率相同选主队）。")}</small></p>

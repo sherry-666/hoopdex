@@ -213,7 +213,10 @@ export const usePlayerHonors = (id: number) =>
 export const useTeamHonors = (team: string) =>
   useQuery({ queryKey: ["team-honors", team], queryFn: () => get<TeamHonors>(`/api/team/${team}/honors`) });
 
+export type Vote = Pick<ArenaPick, "model" | "name" | "winner" | "home_win_prob">;
 export interface ScheduledGame {
+  ai?: Vote[];
+  snap_win?: number | null;
   game_id: string; game_date: string; tipoff: string; home_team: string; away_team: string; season_type: number;
   completed: boolean; home_score: number | null; away_score: number | null;
   home_win?: number;   // predicted home win probability, games still to play only
@@ -221,7 +224,7 @@ export interface ScheduledGame {
   has_snapshot: boolean;   // a stored prediction exists, so the game has a /predict/<game_id> page
 }
 /** Games from yesterday through the next two days (yesterday's may still be running when the new day starts). */
-export const useSchedule = () => useQuery({ queryKey: ["schedule"], queryFn: () => get<ScheduledGame[]>("/api/schedule?days=3&back=1") });
+export const useSchedule = () => useQuery({ queryKey: ["schedule"], refetchInterval: 120000, queryFn: () => get<ScheduledGame[]>("/api/schedule?days=3&back=1") });
 
 export interface RecordGame {
   game_id: string; game_date: string; away: string; home: string; home_win: number; margin: number;
@@ -338,3 +341,8 @@ export const useAiArena = () => useQuery({ queryKey: ["ai-arena"], queryFn: () =
 export const useAiPicks = (gameId: string | undefined) =>
   useQuery({ queryKey: ["ai-picks", gameId], enabled: !!gameId,
     queryFn: () => get<{ game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });
+
+export const useCommonArena = () => useQuery({
+  queryKey: ["ai-arena", "common"], refetchInterval: 300000,
+  queryFn: () => get<AiArena>("/api/ai-arena?common=true"),
+});

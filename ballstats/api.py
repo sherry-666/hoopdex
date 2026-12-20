@@ -447,6 +447,15 @@ def schedule(days: int = 3, back: int = 0) -> list[dict]:
               (start, today + dt.timedelta(days=min(max(days, 1), 7))))
     ovr = {r["team"]: r["ovr"] for r in q("SELECT team, ovr FROM feat.team_profile"
                                           " WHERE season = (SELECT max(season) FROM feat.team_profile)")}
+    by_id = {g["game_id"]: g for g in games}
+    for g in games:
+        g["ai"] = []
+    for pick in q("SELECT game_id, model, winner, home_win_prob FROM live.ai_prediction"
+                  " WHERE game_id = ANY(%s) AND NOT abstained ORDER BY model", (list(by_id),)):
+        by_id[pick["game_id"]]["ai"].append({
+            "model": pick["model"], "name": ai_model.MODEL_NAMES.get(pick["model"], pick["model"]),
+            "winner": pick["winner"], "home_win_prob": float(pick["home_win_prob"]),
+        })
     for g in games:
         g["home_ovr"], g["away_ovr"] = ovr.get(g["home_team"]), ovr.get(g["away_team"])
     now = dt.datetime.now(dt.timezone.utc)
@@ -530,7 +539,7 @@ def _arena_line(rows: list[tuple[bool | None, float | None, bool]], brier: bool 
 
 
 @app.get("/api/ai-arena")
-def ai_arena_board() -> dict:
+def ai_arena_board(common: bool = False) -> dict:
     """Leaderboard of the language models' picks against the final scores, over the season and the last 7 days, with
     Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
     the same games."""
@@ -554,6 +563,16 @@ def ai_arena_board() -> dict:
     windows = {"season": [g for g in rows if g["season"] == season], "last7": [g for g in rows if g["game_date"] > recent]}
     models = ai_model.MODELS
 
+    # Keep the original arena available. The comparison view needs identical denominators.
+    # Explicit abstentions stay in the sample, missing submissions do not.
+    if common:
+        ids = {m.id for m in models}
+        rows = [g for g in windows["season"] if g["game_id"] in hoop and ids <= g["picks"].keys()]
+        for g in rows:
+            g["picks"] = {k: v for k, v in g["picks"].items() if k in ids}
+        rows = [g for g in rows if any(g["picks"].values())]
+        windows = {"season": rows, "last7": [g for g in rows if g["game_date"] > recent]}
+
     def board(gs: list[dict]) -> dict:
         won = lambda g: g["winner"] == g["home"]
         lines = {m.id: _arena_line([(*(g["picks"][m.id] or (None, None)), won(g)) for g in gs if m.id in g["picks"]])
@@ -575,7 +594,7 @@ def ai_arena_board() -> dict:
             "boards": {k: board(v) for k, v in windows.items()}, "spend": spend,
             "games": [{k: g[k] for k in ("game_id", "game_date", "home", "away", "home_score", "away_score", "winner")}
                       | {"picks": {m: (None if v is None else {"home": v[0], "prob": v[1]}) for m, v in g["picks"].items()},
-                         "hoopedia": hoop.get(g["game_id"])} for g in rows[:60]]}
+                         "hoopedia": hoop.get(g["game_id"])} for g in (rows if common else rows[:60])]}
 
 
 @app.get("/api/ai-arena/game/{game_id}")
@@ -863,7 +882,11 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         season = explicit or (season if season in played else played[0])
         page = seo.player(lang, season, bool(explicit), player(season, pid))
         return with_image(page, f"/portraits/{pid}.webp")
-    if path == "/predict":
+    if path == "/predict/record":
+        return seo.coming_soon(lang, path, "预测战绩", "Prediction record")
+    if path == "/predict/ai":
+        return seo.coming_soon(lang, path, "AI 预测擂台", "AI arena")
+    if path == "/predict" or re.fullmatch(r"/predict/(?:[0-9]+|[A-Z]{3}/[A-Z]{3})", path):
         return seo.coming_soon(lang, path, "比赛预测", "Prediction")
     return seo.not_found(lang, path)
 
