@@ -75,6 +75,9 @@ MODELS = (
     Model("nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B", 0, 0),
     Model("google/gemma-4-31b-it:free", "Gemma 4 31B", 0, 0, (("enabled", False),)),
     Model("prime-intellect/intellect-4:free", "INTELLECT 4", 0, 0),
+    Model("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 0.02475, 0.099),
+    Model("liquid/lfm-3-1.7b:free", "Liquid LFM 3 1.7B", 0, 0, (("enabled", True),)),
+    Model("minimax/minimax-m3.1-flash", "MiniMax M3.1 Flash", 0.15, 0.60),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
 RESERVE_TOKENS = (3500, 2000)   # (in, out) tokens reserved per call against the cap before it is made

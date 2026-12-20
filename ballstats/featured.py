@@ -52,3 +52,11 @@ def select(day, games, history, locked_id=None):
     if not today:
         return None
     return max(today, key=lambda g: (g["game_id"] == locked_id, score(g, history), g["game_id"]))
+
+
+def spotlight_player(players, portraits):
+    """Prefer a local illustrated card, then the top eligible player in snapshot order."""
+    for player in players:
+        if (portraits / f"{player['player_id']}.webp").is_file():
+            return player
+    return {**players[0], "headshot": True} if players else None

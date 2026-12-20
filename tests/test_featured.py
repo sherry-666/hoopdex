@@ -31,3 +31,17 @@ class FeaturedGameTests(unittest.TestCase):
         self.assertGreater(score(dict(game, players=stars), {}), score(game, {}))
         split = [{"winner": "DEN"}, {"winner": "LAL"}]
         self.assertGreater(score(dict(game, ai=split), {}), score(dict(game, ai=split[:1]), {}))
+
+
+class SpotlightPlayerTests(unittest.TestCase):
+    def test_card_then_headshot_then_empty_roster(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ballstats.featured import spotlight_player
+        players = [{"player_id": 1, "name": "A"}, {"player_id": 2, "name": "B"}]
+        with TemporaryDirectory() as d:
+            portraits = Path(d)
+            self.assertIsNone(spotlight_player([], portraits))
+            self.assertEqual(spotlight_player(players, portraits), {**players[0], "headshot": True})
+            (portraits / "2.webp").touch()
+            self.assertEqual(spotlight_player(players, portraits), players[1])

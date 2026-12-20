@@ -34,3 +34,20 @@ class ArenaCalls(unittest.TestCase):
         self.assertFalse(result["unavailable"])
         self.assertEqual(result["winner"], "CHA")
         self.assertEqual(result["cost_usd"], 0)
+
+    def test_all_models_use_same_brief_without_web_search(self):
+        self.assertEqual(len(arena.MODELS), len(arena.MODEL_NAMES))
+        with patch.object(arena.requests, "post") as post:
+            response = post.return_value
+            response.status_code = 200
+            response.headers = {"content-type": "application/json"}
+            response.json.return_value = {"choices": [{"message": {"content": "test"}}]}
+            for model in arena.MODELS:
+                arena._call(model, "same brief", "test")
+                payload = post.call_args.kwargs["json"]
+                self.assertEqual(payload["model"], model.id)
+                self.assertFalse(model.id.endswith(":online"))
+                self.assertFalse({"tools", "plugins", "web_search_options"} & payload.keys())
+                self.assertEqual(payload["messages"][-1]["content"], "same brief")
+                if model.id.endswith(":free"):
+                    self.assertEqual((model.price_in, model.price_out), (0, 0))

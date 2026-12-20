@@ -8,6 +8,9 @@ import { TeamLogo, Loading, Failed } from "./comic";
 import "./predictions.css";
 
 const icons: Record<string, string> = {
+  thinkingmachines: "inkling",
+  liquid: "liquid",
+  minimax: "minimax-color",
   mistralai: "mistral-color",
   nvidia: "nvidia-color",
   "prime-intellect": "intellect",
@@ -107,6 +110,26 @@ interface HeroProps extends Duo {
   ratings?: (number | null)[];
   winner?: string;
 }
+function PlayerPoster({ star, team, color }: { star: FeaturedStars[string]; team: string; color: string }) {
+  const [failed, setFailed] = useState(0);
+  const photo = star?.headshot || failed > 0;
+  return (
+    <div className="hp-poster">
+      {star && (failed === 2 ? (
+        <div className="hp-player hp-initials">{star.name.split(" ").slice(0, 2).map(n => n[0]).join("")}</div>
+      ) : (
+        <img className={photo ? "hp-player hp-photo" : "hp-player"}
+          src={photo ? `https://cdn.nba.com/headshots/nba/latest/1040x760/${star.player_id}.png` : `/portraits/${star.player_id}.webp`}
+          alt={star.name} referrerPolicy="no-referrer"
+          style={photo ? { backgroundColor: color } : undefined}
+          onError={() => setFailed(photo ? 2 : 1)} />
+      ))}
+      <TeamLogo team={team} size={110} />
+      {star && <span>{star.name}</span>}
+    </div>
+  );
+}
+
 export function GameHero({ stars, away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
   const { lang, t } = useLang();
   const [hint, setHint] = useState("");
@@ -150,12 +173,7 @@ export function GameHero({ stars, away, home, votes, probability, status, url, s
             const title = (
               <>
                 {stars ? (
-                  <div className="hp-poster">
-                    {star && <img className="hp-player" src={`/portraits/${star.player_id}.webp`} alt={star.name}
-                      onError={e => { e.currentTarget.hidden = true; }} />}
-                    <TeamLogo team={team} size={110} />
-                    {star && <span>{star.name}</span>}
-                  </div>
+                  <PlayerPoster key={star?.player_id} star={star ?? null} team={team} color={i ? r : l} />
                 ) : <TeamLogo team={team} size={96} />}
                 <strong>
                   {teamName(team, lang, true)} {ratings?.[i] != null && <small>{ratings[i]}</small>}
@@ -423,7 +441,7 @@ export function ModelRecord() {
         <details>
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
           <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
-          <p>{t("每天第一场比赛开赛前，{n} 个大模型拿到同一份资料（战绩、赛程强度与休息、近 10 场攻防效率、打法、球员近 5 场表现、在场与下场分差、缺阵战绩、预计首发、伤病、交手和可用的历史对位数据），各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。", { n: data.models.length })}</p>
+          <p>{t("每天第一场比赛开赛前，{n} 个大模型拿到同一份资料（战绩、赛程强度与休息、近 10 场攻防效率、打法、球员近 5 场表现、在场与下场分差、缺阵战绩、预计首发、伤病、交手和可用的历史对位数据），不联网搜索，各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。", { n: data.models.length })}</p>
           <p>{zh?"AI 合议取有效预测的主队胜率平均值。接口不可用时不计分。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. API failures are excluded. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
           {data.spend.length>0 && <small>{t("近几天 API 花费：")}{data.spend.map(s=>`${s.day.slice(5)} $${s.usd.toFixed(3)}`).join(" · ")}</small>}
         </details>

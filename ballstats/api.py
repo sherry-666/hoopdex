@@ -515,7 +515,7 @@ def _featured(day: dt.date, bucket: int) -> dict | None:
     portraits = WEB_DIST / "portraits"
     if not portraits.is_dir():
         portraits = WEB_DIST.parent / "public" / "portraits"
-    stars = {team: next((p for p in players if (portraits / f"{p['player_id']}.webp").is_file()), None)
+    stars = {team: featured.spotlight_player(players, portraits)
              for team, players in game["players"].items()}
     return {**game, "stars": stars}
 
