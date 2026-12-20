@@ -138,7 +138,7 @@ REMOTE_DATABASE_URL="$(railway variables --service Postgres --json | jq -r '"pos
 ### Daily update (cron)
 
 `python -m ballstats live-update [--days 3]` pulls finished games' box scores and the current injury report
-from ESPN's public feeds (which, unlike stats.nba.com, answer cloud IPs) into the `live` schema
+from ESPN's public feeds into the `live` schema
 (`live.player_game`, `live.injury`, `live.standing`; `ballstats/live.py`). Players are matched to NBA ids by name; names it
 cannot match (mostly rookies not in the data yet) are logged and skipped. The player page shows the injury
 as a banner (current season only) and the last 10 games. It also keeps the conference standings per season (1996-97 on; past seasons are fetched once, the current one every run),
@@ -156,10 +156,14 @@ daily: after the last games end in the US, and again before the evening tip-offs
 ### Hourly schedule update (third cron)
 
 `python -m ballstats schedule-update` is the light part of `live-update`: schedule and scores, the injury report and the
-standings (about 7 s, no box scores, no team ratings). Service `schedule-cron`, same repo, `0 * * * *`, start command
+standings. After a successful scoreboard refresh it checks for missed finals and collects up to 16 missing boxes from the last 45 days. Service `schedule-cron`, same repo, `0 * * * *`, start command
 `python -m ballstats schedule-update` (`railway.schedule.json` has the same settings; Railway no longer reads
 config-as-code for a service made from the CLI, so they are set on the service itself), `DATABASE_URL=${{Postgres.DATABASE_URL}}`.
-It keeps the game predictions on `/predict` current: tonight's scores and injury changes show up within the hour.
+ESPN can return 403 or 429. The last successful report stays in place and the next scheduled run tries again.
+For a one-time recovery, run `python -m scripts.espn_snapshot` where the public ESPN feeds are available.
+Set its single output line as `ESPN_RECOVERY_SNAPSHOT` on schedule-cron, run once and clear the variable.
+The import accepts only a newer snapshot from the same Eastern day under 30 minutes old. It never edits AI picks.
+The regular feed remains the default.
 
 ### Hourly prediction snapshot (fourth cron)
 
@@ -175,14 +179,14 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each of today's games
-(US Eastern). Every model gets the same v4 brief without web search. It includes season and recent records, home/away splits,
+(US Eastern). Every model gets the same v5 brief without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
 estimated on/off margins per 48 from plus/minus and minutes in games played. Projected starters use recency-weighted
 starts in the last five team games, excluding out, suspended and doubtful players. Tracked scorer/defender pairs
 require at least five partial possessions in a season, using the prior season and pregame current-season snapshots
-when available. V4 adds game volatility, minutes in the past week, DNP margin and teammate workload splits.
+when available. V5 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
 Cached NBA data can supply shot zones for and against, Q4 and clutch margins, comebacks, offensive play mix,
 individual defender samples, shot creation, five-man units and historical role pairs. Dated events must precede
 game day. Tracking and lineup snapshots must precede the first tipoff and be at most 14 days old.

@@ -127,6 +127,13 @@ def team_stats(conn, season, team, day, injuries):
     keys = [c.name for c in cur.description]
     rows = [dict(zip(keys, row)) for row in cur]
     stats = rotation(rows, injuries)
+    dates = [r["game_date"] for r in rows if r["mine"]]
+    stats["last_box"] = max(dates).isoformat() if dates else None
+    stats["missing_boxes"] = conn.execute("""
+        SELECT count(*) FROM live.game g WHERE g.season=%s AND g.season_type=2 AND g.team=%s
+          AND g.completed AND g.game_date < %s AND NOT EXISTS (
+              SELECT 1 FROM live.player_game b WHERE b.game_id=g.game_id AND b.team=g.team)
+        """, (season, team, day)).fetchone()[0]
     stats["context"] = arena_context.box_context(rows, stats["rotation"], day)
     return {**schedule(conn, season, team, day), **stats}
 

@@ -1,11 +1,16 @@
 """Daily refresh of what changes between model runs: finished games and the injury report.
 
-Both come from ESPN's public JSON, which answers cloud IPs (stats.nba.com does not), so this runs
+Both come from ESPN's public JSON. Access can be intermittent, so this runs
 as a Railway cron job. Players are matched to NBA ids by name. Ratings, roles and the other `feat`
 tables are not touched; they still come from the local collection + `roles` / `ratings` pipeline.
 """
 
+import base64
+import binascii
 import datetime as dt
+import gzip
+import json
+import os
 import logging
 import re
 import time
@@ -82,10 +87,10 @@ def parse_ts(s: str | None) -> dt.datetime | None:
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
-def update_injuries(conn, index: dict[str, int]) -> tuple[int, list[str]]:
+def update_injuries(conn, index: dict[str, int], *, report=None) -> tuple[int, list[str]]:
     """Replace the injury report with ESPN's current one."""
     rows, unmatched = [], []
-    for team in get_json("injuries")["injuries"]:
+    for team in (get_json("injuries")["injuries"] if report is None else report):
         for inj in team["injuries"]:
             ath, det = inj["athlete"], inj.get("details") or {}
             pid = index.get(norm(ath["displayName"]))
@@ -119,8 +124,9 @@ def to_int(s: str | None) -> int | None:
         return None
 
 
-def game_rows(event: dict, index: dict[str, int], unmatched: set[str]) -> list[tuple]:
-    summary = get_json("summary", event=event["id"])
+def game_rows(event: dict, index: dict[str, int], unmatched: set[str], summary=None) -> list[tuple]:
+    if summary is None:
+        summary = get_json("summary", event=event["id"])
     comp = summary["header"]["competitions"][0]
     date = parse_ts(comp["date"]).astimezone(EASTERN).date()
     teams = {c["team"]["id"]: c for c in comp["competitors"]}
@@ -171,14 +177,40 @@ def update_games(conn, index: dict[str, int], days: int) -> tuple[int, list[str]
             stype = event["season"]["type"]
             if stype < 2 or event["status"]["type"]["name"] != "STATUS_FINAL" or event["id"] in have:   # no preseason
                 continue
-            rows = [r + (stype,) for r in game_rows(event, index, unmatched)]
-            with conn.transaction(), conn.cursor() as cur:
-                cur.executemany(
-                    f"INSERT INTO live.player_game ({GAME_COLS}) VALUES ({', '.join(['%s'] * 29)})"
-                    " ON CONFLICT (player_id, game_id) DO NOTHING", rows)
-            n_games += 1
-            log.info("%s %s: %d player lines", day, event["shortName"], len(rows))
+            n_games += store_box(conn, event["id"], stype, index, unmatched)
     return n_games, sorted(unmatched)
+
+
+def store_box(conn, gid, stype, index, unmatched, summary=None):
+    """A partial response must not mark a game as collected."""
+    rows = [r + (stype,) for r in game_rows({"id": gid}, index, unmatched, summary)]
+    if any(sum(r[6] == home and r[11] is not None for r in rows) < 5 for home in (False, True)):
+        log.warning("Incomplete player data for %s, leaving it for the next run", gid)
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            f"INSERT INTO live.player_game ({GAME_COLS}) VALUES ({', '.join(['%s'] * 29)})"
+            " ON CONFLICT (player_id, game_id) DO NOTHING", rows)
+        return int(cur.rowcount > 0)
+
+
+def catch_up_boxes(conn, today):
+    """Recover missed games from the known schedule, including gaps beyond the daily window."""
+    missing = conn.execute("""
+        SELECT g.game_id, g.season_type FROM live.game g
+        WHERE g.home AND g.completed AND g.season_type IN (2,3)
+          AND g.game_date BETWEEN %s AND %s
+          AND NOT EXISTS (SELECT 1 FROM live.player_game p WHERE p.game_id=g.game_id)
+        ORDER BY g.game_date DESC, g.game_id LIMIT 16
+        """, (today - dt.timedelta(days=BACKFILL_DAYS), today)).fetchall()
+    if not missing:
+        return 0
+    index = player_index(conn)
+    unmatched = set()
+    count = sum(store_box(conn, gid, stype, index, unmatched) for gid, stype in missing)
+    if unmatched:
+        log.warning("Box recovery: %s unmatched player names", len(unmatched))
+    return count
 
 
 STANDINGS_V = 2          # bump to refetch stored seasons after changing how they are ranked
@@ -196,17 +228,17 @@ def fnum(v) -> float | None:
         return None
 
 
-def update_standings(conn) -> int:
+def update_standings(conn, *, standings=None) -> int:
     """The current season's standings, plus any past season not stored yet."""
     current = int(current_season()[:4]) + 1
-    conn.execute("DELETE FROM live.standing WHERE v IS NULL OR v < %s", (STANDINGS_V,))
-    have = {r[0] for r in conn.execute("SELECT DISTINCT season FROM live.standing")}
+    # Keep the last complete standings until their replacement is fetched successfully.
+    have = {r[0] for r in conn.execute("SELECT DISTINCT season FROM live.standing WHERE v >= %s", (STANDINGS_V,))}
     n = 0
     for end in range(STANDINGS_FROM, current + 1):
         season = season_label(end)
-        if end < current and season in have:
+        if end < current and (standings is not None or season in have):
             continue
-        data = get_standings(end)
+        data = get_standings(end) if standings is None else standings
         rows = []
         for child in data["children"]:
             conf = "East" if child["name"].startswith("East") else "West"
@@ -228,6 +260,8 @@ def update_standings(conn) -> int:
                              val("winPercent"), 0.0 if gb in (None, "-") else fnum(gb), disp("Home"), disp("Road"),
                              disp("vs. Conf."), disp("Last Ten Games"), disp("streak"), val("avgPointsFor"),
                              val("avgPointsAgainst"), disp("clincher") or None))
+        if end == current and len({r[1] for r in rows}) != 30:
+            raise RuntimeError("Incomplete current standings; keeping the previous snapshot")
         if not rows:
             continue
         with conn.transaction():
@@ -317,15 +351,26 @@ def refresh_teams(conn) -> bool:
 SCOREBOARD_DAYS = (-1, 0, 1)   # US Eastern days around today whose games the hourly run refreshes
 
 
-def update_scores(conn) -> int:
+def update_scores(conn, *, boards=None) -> int:
     """Tipoff, final flag and score of the games around today, from one scoreboard call per day, onto games already in
     live.game. The full schedule (60 team feeds) is refetched by the twice-daily live-update; asking for it every hour
     was 60 of the 62 requests this job made to ESPN."""
     today = dt.datetime.now(EASTERN).date()
     rows = []
-    for d in SCOREBOARD_DAYS:
-        day = today + dt.timedelta(days=d)
-        for e in get_json("scoreboard", dates=day.strftime("%Y%m%d")).get("events", []):
+    # Include unresolved past dates after a prolonged outage, newest first.
+    gaps = conn.execute("""
+        SELECT DISTINCT game_date FROM live.game WHERE home AND NOT completed
+          AND game_date BETWEEN %s AND %s AND season_type IN (2,3)
+        ORDER BY game_date DESC LIMIT 3
+        """, (today - dt.timedelta(days=BACKFILL_DAYS), today - dt.timedelta(days=2)))
+    offsets = [*SCOREBOARD_DAYS, *((row[0]-today).days for row in gaps)]
+    if boards is None:
+        boards = {}
+        for offset in offsets:
+            date = (today + dt.timedelta(days=offset)).strftime("%Y%m%d")
+            boards[date] = get_json("scoreboard", dates=date)["events"]
+    for events in boards.values():
+        for e in events:
             comp = e["competitions"][0]
             tipoff = dt.datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
             done = bool(comp["status"]["type"]["completed"])
@@ -340,14 +385,56 @@ def update_scores(conn) -> int:
         cur.executemany(
             "UPDATE live.game SET tipoff = %s, game_date = %s, completed = %s, team_score = %s, opp_score = %s,"
             " updated_at = now() WHERE game_id = %s AND team = %s", rows)
-    return len(rows)
+        return cur.rowcount
+
+
+def import_snapshot(conn, encoded, now):
+    """Apply an operator-provided snapshot only once and only while fresh."""
+    raw = json.loads(gzip.decompress(base64.b64decode(encoded, validate=True)))
+    at = dt.datetime.fromisoformat(raw["at"])
+    if not dt.timedelta() <= now - at < dt.timedelta(minutes=30) or at.date() != now.date():
+        log.warning("Ignoring expired ESPN snapshot")
+        return None
+    with conn.transaction():
+        conn.execute("LOCK TABLE live.injury, live.standing, live.game IN SHARE ROW EXCLUSIVE MODE")
+        newest = conn.execute("""SELECT greatest((SELECT max(updated_at) FROM live.injury),
+                                (SELECT max(updated_at) FROM live.standing),
+                                (SELECT max(updated_at) FROM live.game))""").fetchone()[0]
+        if newest and newest >= at:
+            return None
+        index = player_index(conn)
+        count, missing = update_injuries(conn, index, report=raw["injuries"])
+        standings = update_standings(conn, standings=raw["standings"])
+        scores = update_scores(conn, boards=raw["boards"])
+        # The offline fetch time is the freshness boundary, not the import time.
+        for table in ("injury", "standing", "game"):
+            conn.execute(f"UPDATE live.{table} SET updated_at=%s WHERE updated_at=now()", (at,))
+        boxes = 0
+        unmatched = set(missing)
+        for gid, summary in raw["summaries"].items():
+            game = conn.execute("""SELECT season_type FROM live.game WHERE home AND completed AND game_id=%s
+                AND season_type IN (2,3) AND NOT EXISTS (SELECT 1 FROM live.player_game WHERE game_id=%s)""",
+                (gid, gid)).fetchone()
+            if game:
+                boxes += store_box(conn, gid, game[0], index, unmatched, summary)
+        return dict(snapshot=at.isoformat(), injuries=count, standings=standings, scores=scores,
+                    boxes_recovered=boxes, unmatched=len(unmatched))
 
 
 def update_light(conn) -> dict:
     """The part of update() that changes within a day and is cheap: injury report, standings, scores of the games
-    around today. Leaves box scores, the full schedule and the team ratings to the twice-daily run. Each part runs on
+    around today. Catch up missing boxes after a successful score refresh. Each part runs on
     its own, so one refused request does not stop the others; the run still fails at the end if any part did, so the
     failure shows in Railway."""
+    encoded = os.getenv("ESPN_RECOVERY_SNAPSHOT")
+    if encoded:
+        try:
+            result = import_snapshot(conn, encoded, dt.datetime.now(EASTERN))
+        except (binascii.Error, ValueError, KeyError, TypeError, gzip.BadGzipFile, EOFError):
+            log.warning("Invalid ESPN snapshot, using regular sync")
+        else:
+            if result is not None:
+                return result
     out: dict = {}
     failed: dict[str, str] = {}
     missed: list[str] = []
@@ -364,6 +451,11 @@ def update_light(conn) -> dict:
         except Exception as e:
             log.error("%s not updated, keeping the stored data: %s", name, e)
             failed[name] = str(e)
+    if "scores" in out:
+        try:
+            out["boxes_recovered"] = catch_up_boxes(conn, dt.datetime.now(EASTERN).date())
+        except Exception as e:
+            failed["boxes"] = str(e)
     if missed:
         log.warning("%d injury names without an NBA id: %s", len(set(missed)), ", ".join(sorted(set(missed))[:20]))
     if failed:
