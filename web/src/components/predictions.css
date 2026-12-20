@@ -331,7 +331,7 @@
 .hp-paged {
   display: grid;
   gap: 8px;
-  scroll-margin-top: 120px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .hp-pages {
   display: flex;
@@ -353,4 +353,18 @@
 .hp-pages button:disabled {
   opacity: .45;
   cursor: default;
+}
+
+.hp-pages select {
+  min-width: 0;
+  text-align: center;
+}
+.hp-pages button {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .hp-pages button, .hp-pages select {
+    padding: 8px 5px;
+    font-size: 13px;
+  }
 }

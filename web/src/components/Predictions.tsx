@@ -414,7 +414,7 @@ export function ModelRecord() {
                 ))}
               </select>
             </div>
-            <PagedGames key={period + model} games={games} size={6}>
+            <PagedGames key={period} games={games}>
               {visible => visible.map(g => (
                 <Link className="hp-game" key={g.game_id} to={`/predict/${g.game_id}`}>
                   {score(g)} <small>{tally(g)}</small> {verdict(g, model)}

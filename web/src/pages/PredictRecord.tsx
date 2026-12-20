@@ -45,12 +45,6 @@ export default function PredictRecord() {
   const { t, lang } = useLang();
   usePageTitle(t("预测战绩"));
   const rec = useRecord();
-  const days = new Map<string, RecordGame[]>();
-  for (const g of rec.data?.games ?? []) days.set(g.game_date, [...(days.get(g.game_date) ?? []), g]);
-  const dayLabel = (iso: string) => {
-    const [y, m, d] = iso.split("-").map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", { month: "long", day: "numeric", weekday: "long" });
-  };
   return (
     <>
       <section className="panel halftone" style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}>
@@ -105,20 +99,15 @@ export default function PredictRecord() {
               </tbody>
             </table>
           </section>
-          <PagedGames games={rec.data.games} size={10}>
-            {visible => visible.map((g, i) => {
-              const day = days.get(g.game_date)!;
-              return (
-                <div key={g.game_id}>
-                  {visible[i - 1]?.game_date !== g.game_date && (
-                    <h2 style={{ margin: "12px 0 8px" }}>{dayLabel(g.game_date)} <small>
-                      {t("{c} / {n} 场命中", { c: day.filter(x => x.correct).length, n: day.length })}
-                    </small></h2>
-                  )}
-                  <Row g={g} />
-                </div>
-              );
-            })}
+          <PagedGames games={rec.data.games}>
+            {day => (
+              <>
+                <h2 style={{ textAlign: "center" }}>
+                  {t("{c} / {n} 场命中", { c: day.filter(g => g.correct).length, n: day.length })}
+                </h2>
+                {day.map(g => <Row key={g.game_id} g={g} />)}
+              </>
+            )}
           </PagedGames>
         </>
       )}

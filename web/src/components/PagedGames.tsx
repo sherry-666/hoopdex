@@ -1,37 +1,34 @@
-import { ReactNode, useRef, useState } from "react";
+import { ReactNode, useState } from "react";
 import { useLang } from "../i18n";
 
-export function PagedGames<T>({ games, size, children }: {
+export function PagedGames<T extends { game_date: string }>({ games, children }: {
   games: T[];
-  size: number;
   children: (visible: T[]) => ReactNode;
 }) {
-  const { lang } = useLang();
-  const zh = lang === "zh";
-  const top = useRef<HTMLDivElement>(null);
-  const [requested, setPage] = useState(1);
-  const pages = Math.ceil(games.length / size);
-  const page = Math.min(requested, pages);
-  if (!games.length) return null;
-  function go(next: number) {
-    setPage(next);
-    requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start" }));
-  }
-  const start = (page - 1) * size;
+  const zh = useLang().lang === "zh";
+  const [requested, setDate] = useState("");
+  // The API uses Eastern calendar dates. Keep them independent of the browser's time zone.
+  const dates = [...new Set(games.map(g => g.game_date))].sort().reverse();
+  if (!dates.length) return null;
+  const index = Math.max(0, dates.indexOf(requested));
+  const date = dates[index];
+  const format = new Intl.DateTimeFormat(zh ? "zh-CN" : "en-US", {
+    year: "numeric", month: "short", day: "numeric", weekday: "short", timeZone: "UTC",
+  });
   return (
-    <div ref={top} className="hp-paged">
-      {children(games.slice(start, start + size))}
-      {pages > 1 && (
-        <nav className="hp-pages" aria-label={zh ? "比赛分页" : "Game pages"}>
-          <button disabled={page === 1} onClick={() => go(page - 1)}>{zh ? "上一页" : "Prev"}</button>
-          <select aria-label={zh ? "跳转到页" : "Go to page"} value={page} onChange={e => go(Number(e.target.value))}>
-            {Array.from({ length: pages }, (_, i) => (
-              <option key={i} value={i + 1}>{i + 1} / {pages}</option>
-            ))}
-          </select>
-          <button disabled={page === pages} onClick={() => go(page + 1)}>{zh ? "下一页" : "Next"}</button>
-        </nav>
-      )}
+    <div className="hp-paged">
+      <nav className="hp-pages" aria-label={zh ? "按比赛日翻页" : "Browse game days"}>
+        <button disabled={index === dates.length - 1} onClick={() => setDate(dates[index + 1])}>
+          {zh ? "前一天" : "Prev"}
+        </button>
+        <select aria-label={zh ? "选择比赛日" : "Game date"} value={date} onChange={e => setDate(e.target.value)}>
+          {dates.map(d => <option key={d} value={d}>{format.format(new Date(d))}</option>)}
+        </select>
+        <button disabled={index === 0} onClick={() => setDate(dates[index - 1])}>
+          {zh ? "后一天" : "Next"}
+        </button>
+      </nav>
+      {children(games.filter(g => g.game_date === date))}
     </div>
   );
 }
