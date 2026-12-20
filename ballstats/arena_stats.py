@@ -1,0 +1,155 @@
+"""Pregame features. Keep all cutoffs relative to game day, including for historical simulations."""
+from collections import Counter, defaultdict
+from statistics import mean
+
+from ballstats import live
+
+
+def pct(a, b):
+    return round(100 * a / b, 1) if b else None
+
+
+def totals(rows):
+    return Counter({k: sum(r[k] or 0 for r in rows)
+                    for k in "pts fgm fga fg3a fta ast oreb dreb tov".split()})
+
+
+def possessions(t):
+    return t["fga"] + .44 * t["fta"] - t["oreb"] + t["tov"]
+
+
+def efficiency(boxes):
+    if not boxes:
+        return {}
+    a, b = (sum(group, Counter()) for group in zip(*boxes))
+    n = len(boxes)
+    off, defense = possessions(a), possessions(b)
+    if not off or not defense:
+        return {}
+    return dict(games=n, pts_for=round(a["pts"]/n, 1), pts_against=round(b["pts"]/n, 1),
+                off_rating=pct(a["pts"], off), def_rating=pct(b["pts"], defense),
+                net=round(100*(a["pts"]/off - b["pts"]/defense), 1), pace=round((off+defense)/(2*n), 1),
+                ts=pct(a["pts"], 2*(a["fga"]+.44*a["fta"])), oreb=pct(a["oreb"], a["oreb"]+b["dreb"]),
+                tov=pct(a["tov"], a["fga"]+.44*a["fta"]+a["tov"]),
+                three=pct(a["fg3a"], a["fga"]), ft=pct(a["fta"], a["fga"]), assisted=pct(a["ast"], a["fgm"]),
+                opp_three=pct(b["fg3a"], b["fga"]))
+
+
+def schedule(conn, season, team, day):
+    # Count each previous opponent once per meeting. Remove games vs this team from its record.
+    rest, load, sos = conn.execute("""
+        WITH games AS (
+          SELECT game_date, season_type, opp FROM live.game
+          WHERE season=%s AND team=%s AND completed AND game_date < %s
+        ), opponents AS (
+          SELECT team, avg((team_score > opp_score)::int) AS wp FROM live.game
+          WHERE season=%s AND season_type=2 AND completed AND game_date < %s AND opp <> %s
+          GROUP BY team
+        )
+        SELECT %s::date - max(game_date) - 1, count(*) FILTER (WHERE game_date >= %s::date - 7),
+               avg(wp) FILTER (WHERE season_type=2)
+        FROM games LEFT JOIN opponents ON games.opp=opponents.team
+        """, (season, team, day, season, day, team, day, day)).fetchone()
+    return dict(rest=rest, games7=load, sos=round(float(sos)*100, 1) if sos is not None else None)
+
+
+def rotation(rows, injuries):
+    """Rows ordered by date. DNPs count only when explicitly listed, avoiding pre-trade games."""
+    games, players = defaultdict(list), defaultdict(list)
+    for r in rows:
+        games[r["game_id"]].append(r)
+        if r["mine"]:
+            players[r["player_id"]].append(r)
+    statuses = {live.norm(i["name"]): i["status"] for i in injuries}
+    boxes, margins = [], {}
+    for gid, group in games.items():
+        own = [r for r in group if r["mine"]]
+        other = [r for r in group if not r["mine"]]
+        if own and other:
+            boxes.append((totals(own), totals(other)))
+        # Sum of player minutes approximates five times elapsed game time, including overtime.
+        minutes = sum(r["min"] or 0 for r in own)
+        length = 48 + 5 * max(0, round((minutes/5 - 48)/5))
+        if abs(minutes-5*length) <= 10:
+            margins[gid] = length
+
+    recent = list(games)[-5:]
+    candidates, lines = [], []
+    for pid, history in players.items():
+        played = [r for r in history if (r["min"] or 0) > 0]
+        if not played:
+            continue
+        name = played[-1]["name"] or "?"
+        status = statuses.get(live.norm(name))
+        latest = [r for r in played if r["game_id"] in recent]
+        if latest and name != "?" and (status or "").lower() not in {"out", "suspended", "doubtful"}:
+            starts = sum(recent.index(r["game_id"])+1 for r in latest if r["started"])
+            candidates.append((starts, sum(r["min"] for r in latest), name, status))
+        if len(played) < 3:
+            continue
+        last = played[-5:]
+        avg = lambda sample, k: round(mean(r[k] or 0 for r in sample), 1)
+        t = totals(played)
+        line = dict(player_id=pid, name=name, status=status, gp=len(played),
+                    **{k: avg(played, k) for k in ("min", "pts", "reb", "ast", "stl", "blk", "fg3a")},
+                    fg_pct=pct(t["fgm"], t["fga"]), fg3_pct=pct(sum(r["fg3m"] or 0 for r in played), t["fg3a"]),
+                    ts=pct(t["pts"], 2*(t["fga"]+.44*t["fta"])),
+                    last5=[len(last), *[avg(last, k) for k in ("min", "pts", "reb", "ast")]])
+        eligible = [r for r in played if r["game_id"] in margins and r["plus_minus"] is not None
+                    and r["team_score"] is not None and r["opp_score"] is not None]
+        on = sum(r["min"] for r in eligible)
+        off = sum(margins[r["game_id"]] for r in eligible) - on
+        if on and off > 0:
+            pm = sum(r["plus_minus"] for r in eligible)
+            diff = sum(r["team_score"]-r["opp_score"] for r in eligible)
+            line["on_off"] = [round(48*pm/on, 1), round(48*(diff-pm)/off, 1), on, off]
+        dnp = [r for r in history if r["dnp_reason"] and r["team_score"] is not None and r["opp_score"] is not None]
+        if dnp:
+            wins = sum(r["team_score"] > r["opp_score"] for r in dnp)
+            line["without"] = f"{wins}-{len(dnp)-wins}"
+        lines.append(line)
+    starters = [name + (f" [{status}]" if status else "") for _, _, name, status in sorted(candidates, reverse=True)[:5]]
+    return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters,
+                rotation=sorted(lines, key=lambda p: (-p["min"], p["player_id"]))[:8])
+
+
+def team_stats(conn, season, team, day, injuries):
+    cur = conn.execute("""
+        SELECT g.game_id, g.team=%(team)s AS mine, g.player_id, coalesce(p.name,
+            (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,
+            g.started, g.dnp_reason, g.min, g.pts, g.reb, g.ast, g.stl, g.blk, g.fga, g.fgm, g.fg3a, g.fg3m,
+            g.fta, g.oreb, g.dreb, g.tov, g.plus_minus, g.team_score, g.opp_score
+        FROM live.player_game g LEFT JOIN core.player p USING (player_id)
+        WHERE g.season=%(season)s AND g.season_type=2 AND g.game_date < %(day)s
+          AND (g.team=%(team)s OR g.opp=%(team)s)
+        ORDER BY g.game_date, g.game_id, g.player_id
+        """, dict(team=team, season=season, day=day))
+    keys = [c.name for c in cur.description]
+    return {**schedule(conn, season, team, day), **rotation((dict(zip(keys, row)) for row in cur), injuries)}
+
+
+def matchups(conn, season, day, home, away):
+    """Tracked pairs from available NBA snapshots, never use a later current-season aggregate."""
+    if not home or not away or not conn.execute("SELECT to_regclass('raw.raw_response')").fetchone()[0]:
+        return []
+    sides = [{p["player_id"]: p["name"] for p in side} for side in (home, away)]
+    year = int(season[:4])
+    previous = f"{year-1}-{year%100:02d}"
+    data = conn.execute("""
+        SELECT params->>'season', body FROM raw.raw_response WHERE endpoint='LeagueSeasonMatchups'
+        AND status='ok' AND (params->>'season'=%s OR (params->>'season'=%s
+             AND (fetched_at AT TIME ZONE 'America/New_York')::date < %s))
+        AND params->>'off_player_id_nullable'=ANY(%s)
+        """, (previous, season, day, [str(i) for side in sides for i in side]))
+    pairs = defaultdict(Counter)
+    for label, body in data:
+        for rs in (body or {}).get("resultSets") or []:
+            for row in rs.get("rowSet", []):
+                r = dict(zip(rs["headers"], row))
+                o, d = r.get("OFF_PLAYER_ID"), r.get("DEF_PLAYER_ID")
+                for offense, defense in (sides, sides[::-1]):
+                    if o in offense and d in defense and r.get("PARTIAL_POSS") and r.get("PLAYER_PTS") is not None:
+                        pairs[label, offense[o], defense[d]].update(poss=r["PARTIAL_POSS"], pts=r["PLAYER_PTS"])
+    return [[*key, round(v["poss"], 1), v["pts"]] for key, v in
+            sorted(pairs.items(), key=lambda item: (item[0][0], item[1]["poss"], item[0]), reverse=True)
+            if v["poss"] >= 5][:6]

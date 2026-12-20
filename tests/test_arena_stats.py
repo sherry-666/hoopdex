@@ -1,0 +1,52 @@
+import datetime as dt
+import unittest
+from unittest.mock import Mock
+
+from ballstats import arena_stats as stats
+
+
+class ArenaStatsTests(unittest.TestCase):
+    def boxes(self):
+        for game in range(12):
+            for pid in range(1, 17):
+                yield dict(game_id=str(game), player_id=pid, mine=pid<=8, name=f"Player {pid}",
+                           started=pid<=5, min=30, pts=game, reb=5, ast=3, stl=1, blk=1,
+                           fga=10, fgm=5, fg3a=4, fg3m=2, fta=0, oreb=1, dreb=4, tov=1,
+                           plus_minus=5, team_score=100, opp_score=98, dnp_reason=None)
+
+    def test_form_and_estimated_starters(self):
+        t = stats.rotation(self.boxes(), [{"name": "Player 1", "status": "Out"}])
+        self.assertEqual(t["efficiency"]["games"], 12)
+        self.assertEqual(t["last10_eff"]["games"], 10)
+        self.assertEqual(t["last10_eff"]["off_rating"], 65)
+        self.assertEqual(t["efficiency"]["oreb"], 20)
+        self.assertEqual(t["efficiency"]["ts"], 27.5)
+        self.assertEqual(t["efficiency"]["three"], 40)
+        self.assertEqual(len(t["projected"]), 5)
+        self.assertNotIn("Player 1", t["projected"])
+        p = t["rotation"][0]
+        self.assertEqual(p["last5"], [5, 30, 9, 5, 3])
+        self.assertEqual(p["on_off"], [8, -8, 360, 216])
+
+    def test_dnp_requires_explicit_listing(self):
+        rows = list(self.boxes())
+        rows[16].update(min=None, dnp_reason="injured")
+        t = stats.rotation(rows[1:], [])
+        self.assertEqual(t["rotation"][0]["without"], "1-0")
+        self.assertNotIn("without", t["rotation"][1])
+
+    def test_no_data(self):
+        t = stats.rotation([], [])
+        for key in ("rotation", "projected", "efficiency", "last10_eff"):
+            self.assertFalse(t[key])
+
+    def test_matchup_direction_and_sample(self):
+        conn = Mock()
+        table = Mock()
+        table.fetchone.return_value = ("raw.raw_response",)
+        data = {"resultSets": [{"headers": ["OFF_PLAYER_ID", "DEF_PLAYER_ID", "PARTIAL_POSS", "PLAYER_PTS"],
+                                "rowSet": [[1, 2, 8, 10], [2, 1, 3, 4], [1, 3, 20, 30]]}]}
+        conn.execute.side_effect = [table, [("2025-26", data)]]
+        pairs = stats.matchups(conn, "2026-27", dt.date(2026, 12, 20),
+                               [dict(player_id=1, name="A")], [dict(player_id=2, name="B")])
+        self.assertEqual(pairs, [["2025-26", "A", "B", 8, 10]])

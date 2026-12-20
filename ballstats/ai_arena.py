@@ -2,7 +2,7 @@
 
 Every model gets the same brief per game (both teams' records, last 10, home / road records, back-to-back, offensive and
 defensive rating and pace, the rotation's per-game numbers, this season's head-to-head games, the injury report; not
-Hoopedia's own prediction nor its ratings, roles or matchup tables) and answers with JSON only:
+Hoopedia's own prediction nor its ratings or roles) and answers with JSON only:
     {"winner": "<team abbreviation>", "home_win_prob": 0..1, "reason": "<2-3 sentences naming the key matchups>"}
 An unparseable answer is retried once, then stored as an abstention. Picks go to live.ai_prediction, one row per game
 and model, written before tipoff and never changed (sql/014_ai_arena.sql enforces both). They are graded in the API
@@ -29,12 +29,12 @@ import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import live
+from ballstats import arena_stats, live
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v2"   # v2: key players, team efficiency and pace, head-to-head; 2-3 sentence reason
+PROMPT_VERSION = "v3"
 LEAD_HOURS = 2.0            # start picking once the day's first game is this close
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -70,7 +70,7 @@ MODELS = (
     Model("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", 2.00, 10.00, supports_temperature=False),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
-RESERVE_TOKENS = (2500, 2000)   # (in, out) tokens reserved per call against the cap before it is made
+RESERVE_TOKENS = (3500, 2000)   # (in, out) tokens reserved per call against the cap before it is made
 
 FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
 ALIASES = {**live.TEAM_ABBR, "PHO": "PHX", "BRK": "BKN", "NOR": "NOP", "CHO": "CHA"}
@@ -103,52 +103,6 @@ def _team_facts(conn, season: str, team: str, day: dt.date) -> dict:
             "streak": streak, "back_to_back": played_yesterday}
 
 
-NUM_PLAYERS = 8      # the rotation shown per team: most minutes per game among players with MIN_GAMES games
-MIN_GAMES = 3
-
-
-def _team_efficiency(conn, season: str, team: str, day: dt.date) -> dict:
-    """Offensive and defensive rating (points per 100 possessions) and pace from the box scores of the team's
-    regular-season games before `day`; possessions = FGA + 0.44 FTA - OREB + TOV, from each side's own totals."""
-    row = conn.execute(
-        """
-        WITH g AS (
-            SELECT game_id, team = %(t)s AS mine, sum(pts) AS pts,
-                   sum(fga) + 0.44 * sum(fta) - sum(oreb) + sum(tov) AS poss
-            FROM live.player_game
-            WHERE season = %(s)s AND season_type = 2 AND game_date < %(d)s
-              AND game_id IN (SELECT game_id FROM live.player_game WHERE season = %(s)s AND team = %(t)s AND game_date < %(d)s)
-              AND (team = %(t)s OR opp = %(t)s)
-            GROUP BY game_id, team = %(t)s)
-        SELECT count(*) FILTER (WHERE mine), sum(pts) FILTER (WHERE mine), sum(poss) FILTER (WHERE mine),
-               sum(pts) FILTER (WHERE NOT mine), sum(poss) FILTER (WHERE NOT mine)
-        FROM g
-        """, {"t": team, "s": season, "d": day}).fetchone()
-    games, pf, pos, pa, opp_pos = row
-    if not games or not pos or not opp_pos:
-        return {}
-    return {"games": games, "pts_for": round(float(pf) / games, 1), "pts_against": round(float(pa) / games, 1),
-            "off_rating": round(100 * float(pf) / float(pos), 1), "def_rating": round(100 * float(pa) / float(opp_pos), 1),
-            "pace": round(float(pos + opp_pos) / 2 / games, 1)}
-
-
-def _rotation(conn, season: str, team: str, day: dt.date) -> list[dict]:
-    """The team's main players this season before `day`, by minutes per game: per-game box numbers."""
-    rows = conn.execute(
-        """
-        SELECT coalesce(max(p.name), (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id = g.player_id)), count(*) AS gp, avg(g.min), avg(g.pts), avg(g.reb), avg(g.ast), avg(g.stl), avg(g.blk),
-               sum(g.fgm)::float / nullif(sum(g.fga), 0), sum(g.fg3m)::float / nullif(sum(g.fg3a), 0), avg(g.fg3a),
-               bool_or(g.started)
-        FROM live.player_game g LEFT JOIN core.player p ON p.player_id = g.player_id
-        WHERE g.season = %s AND g.season_type = 2 AND g.team = %s AND g.game_date < %s AND g.min > 0
-        GROUP BY g.player_id HAVING count(*) >= %s ORDER BY avg(g.min) DESC LIMIT %s
-        """, (season, team, day, MIN_GAMES, NUM_PLAYERS)).fetchall()
-    r1 = lambda v: None if v is None else round(float(v), 1)
-    return [{"name": n or "?", "gp": gp, "min": r1(mn), "pts": r1(pts), "reb": r1(reb), "ast": r1(ast), "stl": r1(stl),
-             "blk": r1(blk), "fg_pct": None if fg is None else round(100 * fg), "fg3_pct": None if f3 is None else round(100 * f3),
-             "fg3a": r1(f3a)} for n, gp, mn, pts, reb, ast, stl, blk, fg, f3, f3a, _ in rows]
-
-
 def _head_to_head(conn, season: str, home: str, away: str, day: dt.date) -> list[dict]:
     return [{"date": d.isoformat(), "at": h, "score": f"{t} {ts}-{os_} {o}"}
             for d, h, t, o, ts, os_ in conn.execute(
@@ -174,47 +128,60 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False) -> dict:
     day, season = game["game_date"], game["season"]
     inj = (lambda t: _injuries_snapshot(conn, game["game_id"], t)) if injuries_from_snapshot else (lambda t: _injuries_now(conn, t))
     def side(t: str) -> dict:
-        injuries, rotation = inj(t), _rotation(conn, season, t, day)
-        status = {live.norm(i["name"]): i["status"] for i in injuries}
-        for p in rotation:
-            p["status"] = status.get(live.norm(p["name"]))
-        return {**_team_facts(conn, season, t, day), "efficiency": _team_efficiency(conn, season, t, day),
-                "rotation": rotation, "injuries": injuries}
-    return {"date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
-            "playoffs": game["season_type"] == 3, "home": side(game["home"]), "away": side(game["away"]),
+        injuries = inj(t)
+        return {**_team_facts(conn, season, t, day), "injuries": injuries,
+                **arena_stats.team_stats(conn, season, t, day, injuries)}
+    home, away = side(game["home"]), side(game["away"])
+    return {"prompt_version": PROMPT_VERSION,
+            "matchups": arena_stats.matchups(conn, season, day, home["rotation"], away["rotation"]),
+            "date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
+            "playoffs": game["season_type"] == 3, "home": home, "away": away,
             "head_to_head": _head_to_head(conn, season, game["home"], game["away"], day)}
 
 
 def render_prompt(b: dict) -> str:
-    def players(t: dict) -> str:
-        if not t.get("rotation"):
-            return "    (no box scores yet)"
-        pct = lambda v: "-" if v is None else f"{v}%"
-        return "\n".join(f"    {p['name']}{' [' + p['status'] + ']' if p.get('status') else ''}: {p['gp']} g, {p['min']} min, {p['pts']} pts, {p['reb']} reb, {p['ast']} ast,"
-                         f" {p['stl']} stl, {p['blk']} blk, FG {pct(p['fg_pct'])}, 3P {pct(p['fg3_pct'])} on {p['fg3a']} att"
-                         for p in t["rotation"])
+    def values(items):
+        return "/".join("-" if x is None else str(x) for x in items)
 
-    def side(label: str, t: dict) -> str:
+    def fields(row, keys):
+        return values(row[k] for k in keys.split())
+
+    def side(label, t):
         injuries = "; ".join(f"{i['name']} ({i['status']}" + (f", expected back {i['return_date']}" if i.get("return_date") else "")
                              + (f": {i['note']}" if i.get("note") else "") + ")" for i in t["injuries"]) or "none reported"
-        e = t.get("efficiency") or {}
-        eff = (f"  Per game: {e['pts_for']} scored, {e['pts_against']} allowed; offensive rating {e['off_rating']},"
-               f" defensive rating {e['def_rating']} (points per 100 possessions), pace {e['pace']}\n") if e else ""
-        return (f"{label}: {t['name']} ({t['team']})\n"
-                f"  Season record: {t['record']} (home {t['home_record']}, road {t['road_record']})\n"
-                f"  Last 10 games: {t['last10']}; streak: {t['streak'] or '-'}\n"
-                f"  Played yesterday (back-to-back): {'yes' if t['back_to_back'] else 'no'}\n"
-                f"{eff}"
-                f"  Main players this season (per game, by minutes):\n{players(t)}\n"
-                f"  Injury report: {injuries}")
+        lines = [f"{label}: {t['name']} ({t['team']})",
+                 f"Season {t['record']} (home {t['home_record']}, road {t['road_record']}); last 10 {t['last10']}; "
+                 f"streak {t['streak'] or '-'}; back-to-back {'yes' if t['back_to_back'] else 'no'}",
+                 "Rest days/games in past 7 days/SOS (mean opponent win%, excluding games vs this team): "
+                 + fields(t, "rest games7 sos")]
+        e = t["efficiency"]
+        if e:
+            lines.append("Season PPG/allowed/pace: " + fields(e, "pts_for pts_against pace"))
+            lines.append("Style (%): TS/OREB/TOV/3PA per FGA/FTA per FGA/assisted FGM/opp 3PA per FGA: "
+                         + fields(e, "ts oreb tov three ft assisted opp_three"))
+            for period, stats in (("Season", e), ("Last 10", t["last10_eff"])):
+                if stats:
+                    lines.append(period + " games/ORtg/DRtg/net per 100: " + fields(stats, "games off_rating def_rating net"))
+        lines.append("Projected starters (estimated from last 5 team games, unconfirmed): " + (", ".join(t["projected"]) or "-"))
+        for p in t["rotation"]:
+            name = p["name"] + (f" [{p['status']}]" if p["status"] else "")
+            lines.append(name + ": " + fields(p, "gp min pts reb ast stl blk fg_pct fg3_pct fg3a ts")
+                         + " | " + values(p["last5"]) + " | " + values(p.get("on_off", [None]))
+                         + " | " + p.get("without", "-"))
+        lines.append("Injury report: " + injuries)
+        return "\n".join(lines)
+
     h, a = b["home"]["team"], b["away"]["team"]
-    h2h = "; ".join(f"{g['date']} at {g['at']}: {g['score']}" for g in b.get("head_to_head", [])) or "none yet"
+    h2h = "; ".join(f"{g['date']} at {g['at']}: {g['score']}" for g in b["head_to_head"]) or "none yet"
+    pairs = "; ".join(values(pair) for pair in b["matchups"]) or "unavailable"
     return (f"NBA {'playoff' if b['playoffs'] else 'regular-season'} game, {b['date']} (US Eastern), season {b['season']}.\n"
-            f"All numbers are from games before this one.\n\n"
-            f"{side('Away team', b['away'])}\n\n{side('Home team', b['home'])}\n\n"
-            f"Head-to-head this season: {h2h}\n\n"
-            f"Who wins? Weigh the key matchups (which players or units have the edge over the other side's, and how the "
-            f"injuries change that), team efficiency, form and schedule. Answer with exactly this JSON and nothing else:\n"
+            "Pregame stats. Team/player averages use regular season. Dash means unavailable. Player columns:\n"
+            "Season GP/MIN/PTS/REB/AST/STL/BLK/FG%/3P%/3PA/TS% | last 5 appearances GP/MIN/PTS/REB/AST | "
+            "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP.\n"
+            f"{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"
+            f"Head-to-head this season: {h2h}\nTracked season/scorer/defender/partial possessions/points: {pairs}\n"
+            "Treat small samples, historical assignments and on/off as descriptive only. "
+            "Who wins? Weigh key matchups, style, injuries, efficiency, form and schedule. Reply only with JSON:\n"
             f'{{"winner": "{h} or {a}", "home_win_prob": <probability from 0 to 1 that {h} wins>, '
             f'"reason": "<2-3 sentences naming the key matchups behind the pick>"}}')
 
@@ -374,13 +341,16 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
     open_games = [g for g in games if not g["completed"] and g["tipoff"] - now > dt.timedelta(minutes=CLOSE_MINUTES)]
     done = {(gid, m) for gid, m in conn.execute("SELECT game_id, model FROM live.ai_prediction WHERE game_date = %s", (day,))}
     jobs = []
+    versions = {}
     for g in open_games:
         missing = [m for m in MODELS if (g["game_id"], m.id) not in done]
         if not missing:
             continue
         conn.execute("INSERT INTO live.ai_brief (game_id, game_date, brief, prompt) VALUES (%s, %s, %s, %s)"
                      " ON CONFLICT (game_id) DO NOTHING", (g["game_id"], day, Jsonb(b := build_brief(conn, g)), render_prompt(b)))
-        prompt = conn.execute("SELECT prompt FROM live.ai_brief WHERE game_id = %s", (g["game_id"],)).fetchone()[0]
+        prompt, versions[g["game_id"]] = conn.execute(
+            "SELECT prompt, coalesce(brief->>'prompt_version', 'v2') FROM live.ai_brief WHERE game_id = %s",
+            (g["game_id"],)).fetchone()
         jobs += [(m, g, prompt) for m in missing]
     if not jobs:
         return {**result, "skipped": "every open game already picked"}
@@ -401,7 +371,7 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (g["game_id"], a["model"], day, g["tipoff"], g["home"], g["away"], a["winner"], a["home_win_prob"],
                  a["reason"], a["abstained"], a["error"], a["attempts"], a["prompt_tokens"], a["completion_tokens"],
-                 a["cost_usd"], a["served_model"], PROMPT_VERSION))
+                 a["cost_usd"], a["served_model"], versions[g["game_id"]]))
             stored += 1
         except Exception as e:   # tipped off while the models were thinking: the trigger refuses it, as it should
             rejected.append(f"{g['game_id']} {a['model']}: {str(e).splitlines()[0]}")
