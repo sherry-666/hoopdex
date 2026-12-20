@@ -455,7 +455,7 @@ def _schedule(today: dt.date, days: int, back: int, spotlight: bool = False) -> 
     by_id = {g["game_id"]: g for g in games}
     for g in games:
         g["ai"] = []
-    for pick in q("SELECT game_id, model, winner, home_win_prob FROM live.ai_prediction"
+    for pick in q("SELECT game_id, model, winner, home_win_prob FROM live.ai_current_picks"
                   " WHERE game_id = ANY(%s) AND NOT abstained ORDER BY model", (list(by_id),)):
         by_id[pick["game_id"]]["ai"].append({
             "model": pick["model"], "name": ai_model.MODEL_NAMES.get(pick["model"], pick["model"]),
@@ -597,7 +597,7 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     the same games."""
     picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.cost_usd, g.season, g.game_date,"
               " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score"
-              " FROM live.ai_prediction p JOIN live.game g ON g.game_id = p.game_id AND g.home"
+              " FROM live.ai_current_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
               " AND g.completed AND g.team_score IS NOT NULL")
     games: dict[str, dict] = {}
     for p in picks:
@@ -644,7 +644,7 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
                 "standings": _arena_line([(g["rank_pick_ok"] == won(g), None, won(g)) for g in gs], brier=False)}
 
     spend = q("SELECT (predicted_at AT TIME ZONE 'America/New_York')::date AS day, sum(cost_usd)::float AS usd"
-              " FROM live.ai_prediction GROUP BY 1 ORDER BY 1 DESC LIMIT 7")
+              " FROM live.ai_all_picks GROUP BY 1 ORDER BY 1 DESC LIMIT 7")
     return {"season": season, "models": [{"id": m.id, "name": m.name} for m in models],
             "boards": {k: board(v) for k, v in windows.items()}, "spend": spend,
             "games": [{k: g[k] for k in ("game_id", "game_date", "home", "away", "home_score", "away_score", "winner")}
@@ -669,7 +669,7 @@ def prediction_summary() -> dict:
 @app.get("/api/ai-arena/game/{game_id}")
 def ai_arena_game(game_id: str) -> dict:
     """Every model's pick and reason for one game, with the AI consensus (the average home win probability)."""
-    picks = q("SELECT model, winner, home_win_prob, reason, abstained, predicted_at FROM live.ai_prediction"
+    picks = q("SELECT model, winner, home_win_prob, reason, abstained, predicted_at, prompt_version FROM live.ai_current_picks"
               " WHERE game_id = %s", (game_id,))
     order = {m.id: i for i, m in enumerate(ai_model.MODELS)}
     picks.sort(key=lambda p: order.get(p["model"], 99))

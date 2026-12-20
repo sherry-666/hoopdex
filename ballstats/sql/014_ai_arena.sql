@@ -79,3 +79,23 @@ CREATE TRIGGER ai_prediction_no_update BEFORE UPDATE ON live.ai_prediction
 DROP TRIGGER IF EXISTS ai_brief_no_update ON live.ai_brief;
 CREATE TRIGGER ai_brief_no_update BEFORE UPDATE ON live.ai_brief
     FOR EACH ROW EXECUTE FUNCTION live.ai_no_update();
+
+-- A separately frozen pregame rerun. Originals remain immutable and available for audit.
+CREATE TABLE IF NOT EXISTS live.ai_rebrief (LIKE live.ai_brief INCLUDING ALL);
+CREATE TABLE IF NOT EXISTS live.ai_repick (LIKE live.ai_prediction INCLUDING ALL);
+DROP TRIGGER IF EXISTS ai_repick_before_tipoff ON live.ai_repick;
+CREATE TRIGGER ai_repick_before_tipoff BEFORE INSERT ON live.ai_repick
+    FOR EACH ROW EXECUTE FUNCTION live.ai_before_tipoff();
+DROP TRIGGER IF EXISTS ai_repick_no_update ON live.ai_repick;
+CREATE TRIGGER ai_repick_no_update BEFORE UPDATE ON live.ai_repick
+    FOR EACH ROW EXECUTE FUNCTION live.ai_no_update();
+DROP TRIGGER IF EXISTS ai_rebrief_no_update ON live.ai_rebrief;
+CREATE TRIGGER ai_rebrief_no_update BEFORE UPDATE ON live.ai_rebrief
+    FOR EACH ROW EXECUTE FUNCTION live.ai_no_update();
+
+CREATE OR REPLACE VIEW live.ai_all_picks AS
+    SELECT * FROM live.ai_prediction UNION ALL SELECT * FROM live.ai_repick;
+CREATE OR REPLACE VIEW live.ai_current_picks AS
+    SELECT p.* FROM live.ai_prediction p WHERE NOT EXISTS (
+        SELECT 1 FROM live.ai_repick r WHERE r.game_id=p.game_id AND r.model=p.model AND NOT r.abstained)
+    UNION ALL SELECT * FROM live.ai_repick WHERE NOT abstained;

@@ -175,14 +175,20 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each of today's games
-(US Eastern). Every model gets the same v3 brief without web search. It includes season and recent records, home/away splits,
+(US Eastern). Every model gets the same v4 brief without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
 estimated on/off margins per 48 from plus/minus and minutes in games played. Projected starters use recency-weighted
 starts in the last five team games, excluding out, suspended and doubtful players. Tracked scorer/defender pairs
 require at least five partial possessions in a season, using the prior season and pregame current-season snapshots
-when available. Hoopedia ratings and picks are excluded. Models answer with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
+when available. V4 adds game volatility, minutes in the past week, DNP margin and teammate workload splits.
+Cached NBA data can supply shot zones for and against, Q4 and clutch margins, comebacks, offensive play mix,
+individual defender samples, shot creation, five-man units and historical role pairs. Dated events must precede
+game day. Tracking and lineup snapshots must precede the first tipoff and be at most 14 days old.
+Set AI_ARENA_REFRESH_DAY to an Eastern YYYY-MM-DD to freeze a second brief and rerun open games only that day.
+AI_ARENA_REFRESH_CAP_USD optionally sets that day's total budget including originals. Live scoring prefers a
+successful repick per game and model, keeping original rows and counting both costs. Hoopedia ratings and picks are excluded. Models answer with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
 is retried once, then stored as an abstention. If no response is available after retries, the failure goes
 to the run log and is excluded from grading. The next hourly run can retry before tipoff. The four free
 variants share a 3.1-second request interval including retries, with no paid fallback. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a

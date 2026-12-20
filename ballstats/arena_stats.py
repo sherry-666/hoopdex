@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from statistics import mean
 
-from ballstats import live
+from ballstats import arena_context, live
 
 
 def pct(a, b):
@@ -115,7 +115,7 @@ def rotation(rows, injuries):
 
 def team_stats(conn, season, team, day, injuries):
     cur = conn.execute("""
-        SELECT g.game_id, g.team=%(team)s AS mine, g.player_id, coalesce(p.name,
+        SELECT g.game_id, g.game_date, g.team=%(team)s AS mine, g.player_id, coalesce(p.name,
             (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,
             g.started, g.dnp_reason, g.min, g.pts, g.reb, g.ast, g.stl, g.blk, g.fga, g.fgm, g.fg3a, g.fg3m,
             g.fta, g.oreb, g.dreb, g.tov, g.plus_minus, g.team_score, g.opp_score
@@ -125,7 +125,10 @@ def team_stats(conn, season, team, day, injuries):
         ORDER BY g.game_date, g.game_id, g.player_id
         """, dict(team=team, season=season, day=day))
     keys = [c.name for c in cur.description]
-    return {**schedule(conn, season, team, day), **rotation((dict(zip(keys, row)) for row in cur), injuries)}
+    rows = [dict(zip(keys, row)) for row in cur]
+    stats = rotation(rows, injuries)
+    stats["context"] = arena_context.box_context(rows, stats["rotation"], day)
+    return {**schedule(conn, season, team, day), **stats}
 
 
 def matchups(conn, season, day, home, away):

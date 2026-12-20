@@ -2,7 +2,7 @@
 
 Every model gets the same brief per game (both teams' records, last 10, home / road records, back-to-back, offensive and
 defensive rating and pace, the rotation's per-game numbers, this season's head-to-head games, the injury report; not
-Hoopedia's own prediction nor its ratings or roles) and answers with JSON only:
+Hoopedia's own prediction nor its ratings) and answers with JSON only:
     {"winner": "<team abbreviation>", "home_win_prob": 0..1, "reason": "<2-3 sentences naming the key matchups>"}
 An unparseable answer is retried once, then stored as an abstention. Picks go to live.ai_prediction, one row per game
 and model, written before tipoff and never changed (sql/014_ai_arena.sql enforces both). They are graded in the API
@@ -23,19 +23,20 @@ import os
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
 import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import arena_stats, live
+from ballstats import arena_context, arena_stats, live
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v4"
 LEAD_HOURS = 2.0            # start picking once the day's first game is this close
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -80,7 +81,7 @@ MODELS = (
     Model("minimax/minimax-m3.1-flash", "MiniMax M3.1 Flash", 0.15, 0.60),
 )
 MODEL_NAMES = {m.id: m.name for m in MODELS}
-RESERVE_TOKENS = (3500, 2000)   # (in, out) tokens reserved per call against the cap before it is made
+RESERVE_TOKENS = (5000, 2000)   # (in, out) tokens reserved per call against the cap before it is made
 
 FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
 ALIASES = {**live.TEAM_ABBR, "PHO": "PHX", "BRK": "BKN", "NOR": "NOP", "CHO": "CHA"}
@@ -134,7 +135,19 @@ def _injuries_snapshot(conn, game_id: str, team: str) -> list[dict]:
             for i in (row[0] if row else []) if i.get("team") == team]
 
 
-def build_brief(conn, game: dict, injuries_from_snapshot: bool = False) -> dict:
+def slate_context(conn, games):
+    if not games:
+        return {}
+    try:
+        with conn.transaction():
+            return arena_context.cached_context(conn, games[0]["season"], games[0]["game_date"],
+                                                {g[k] for g in games for k in ("home", "away")})
+    except Exception:
+        log.exception("Optional NBA context unavailable; continuing with pregame boxes")
+        return {}
+
+
+def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=None) -> dict:
     day, season = game["game_date"], game["season"]
     inj = (lambda t: _injuries_snapshot(conn, game["game_id"], t)) if injuries_from_snapshot else (lambda t: _injuries_now(conn, t))
     def side(t: str) -> dict:
@@ -142,7 +155,12 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False) -> dict:
         return {**_team_facts(conn, season, t, day), "injuries": injuries,
                 **arena_stats.team_stats(conn, season, t, day, injuries)}
     home, away = side(game["home"]), side(game["away"])
+    if context is None:
+        context = slate_context(conn, [game])
+    for team in (home, away):
+        team["context"].extend(context.get(team["team"], []))
     return {"prompt_version": PROMPT_VERSION,
+            "role_pairs": arena_context.role_pairs(conn, season, day, home["rotation"], away["rotation"]),
             "matchups": arena_stats.matchups(conn, season, day, home["rotation"], away["rotation"]),
             "date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
             "playoffs": game["season_type"] == 3, "home": home, "away": away,
@@ -172,12 +190,13 @@ def render_prompt(b: dict) -> str:
             for period, stats in (("Season", e), ("Last 10", t["last10_eff"])):
                 if stats:
                     lines.append(period + " games/ORtg/DRtg/net per 100: " + fields(stats, "games off_rating def_rating net"))
+        lines.extend(t.get("context", []))
         lines.append("Projected starters (estimated from last 5 team games, unconfirmed): " + (", ".join(t["projected"]) or "-"))
         for p in t["rotation"]:
             name = p["name"] + (f" [{p['status']}]" if p["status"] else "")
             lines.append(name + ": " + fields(p, "gp min pts reb ast stl blk fg_pct fg3_pct fg3a ts")
                          + " | " + values(p["last5"]) + " | " + values(p.get("on_off", [None]))
-                         + " | " + p.get("without", "-"))
+                         + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
         lines.append("Injury report: " + injuries)
         return "\n".join(lines)
 
@@ -187,10 +206,13 @@ def render_prompt(b: dict) -> str:
     return (f"NBA {'playoff' if b['playoffs'] else 'regular-season'} game, {b['date']} (US Eastern), season {b['season']}.\n"
             "Pregame stats. Team/player averages use regular season. Dash means unavailable. Player columns:\n"
             "Season GP/MIN/PTS/REB/AST/STL/BLK/FG%/3P%/3PA/TS% | last 5 appearances GP/MIN/PTS/REB/AST | "
-            "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP.\n"
+            "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP | appearances/minutes over previous 7 days.\n"
             f"{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"
             f"Head-to-head this season: {h2h}\nTracked season/scorer/defender/partial possessions/points: {pairs}\n"
-            "Treat small samples, historical assignments and on/off as descriptive only. "
+            + ("Historical role effects (pts/100 partial possessions above baseline, hypothetical pairs): "
+               + "; ".join(b["role_pairs"]) + "\n" if b.get("role_pairs") else "")
+            + "Compare each offense with opposite defense, including shot zones. Consider a win path for each team. "
+            "Treat DNP, workload, role effects, on/off and small samples as descriptive. Avoid double counting correlated stats. "
             "Who wins? Weigh key matchups, style, injuries, efficiency, form and schedule. Reply only with JSON:\n"
             f'{{"winner": "{h} or {a}", "home_win_prob": <probability from 0 to 1 that {h} wins>, '
             f'"reason": "<2-3 sentences naming the key matchups behind the pick>"}}')
@@ -323,15 +345,22 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
     return out
 
 
-def ask_all(jobs: list[tuple[Model, dict, str]], key: str, budget: Budget) -> list[tuple[dict, dict]]:
-    """Run (model, game, prompt) jobs, a few at a time; returns (game, answer) for every job that ran."""
+def ask_all(jobs, key, budget):
+    return list(iter_answers(jobs, key, budget))
+
+
+def iter_answers(jobs: list[tuple[Model, dict, str]], key: str, budget: Budget) -> Iterator[tuple[dict, dict]]:
+    """Yield results immediately so slower models cannot delay a pre-tipoff write."""
     def one(job):
         model, game, prompt = job
         return game, ask(model, game, prompt, key, budget)
     # Waiting on the free tier must not consume workers for paid models.
     with ThreadPoolExecutor(max_workers=14) as paid, ThreadPoolExecutor(max_workers=6) as free:
         futures = [(free if job[0].id.endswith(":free") else paid).submit(one, job) for job in jobs]
-        return [(g, a) for g, a in (f.result() for f in futures) if a is not None]
+        for f in as_completed(futures):
+            g, a = f.result()
+            if a is not None:
+                yield g, a
 
 
 # ---------------------------------------------------------------- the daily run
@@ -347,7 +376,7 @@ def day_spent(conn, day: dt.date) -> float:
     the stored picks' costs if those add up to more."""
     return float(conn.execute(
         "SELECT greatest((SELECT coalesce(sum(spent_usd), 0) FROM live.ai_run_log WHERE game_day = %s),"
-        " (SELECT coalesce(sum(cost_usd), 0) FROM live.ai_prediction"
+        " (SELECT coalesce(sum(cost_usd), 0) FROM live.ai_all_picks"
         "  WHERE (predicted_at AT TIME ZONE 'America/New_York')::date = %s))", (day, day)).fetchone()[0])
 
 
@@ -363,19 +392,31 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
     if not force and first - now > dt.timedelta(hours=LEAD_HOURS):
         return {**result, "skipped": f"first tipoff {first.isoformat()} is more than {LEAD_HOURS:g} h away"}
     open_games = [g for g in games if not g["completed"] and g["tipoff"] - now > dt.timedelta(minutes=CLOSE_MINUTES)]
-    done = {(gid, m) for gid, m in conn.execute("SELECT game_id, model FROM live.ai_prediction WHERE game_date = %s", (day,))}
+    # A dated opt-in can only refresh games that are still open today.
+    refresh = os.getenv("AI_ARENA_REFRESH_DAY") == day.isoformat()
+    picks = "live.ai_repick" if refresh else "live.ai_prediction"
+    briefs = "live.ai_rebrief" if refresh else "live.ai_brief"
+    done = set(conn.execute(f"SELECT game_id, model FROM {picks} WHERE game_date = %s", (day,)))
     jobs = []
     versions = {}
-    for g in open_games:
-        missing = [m for m in MODELS if (g["game_id"], m.id) not in done]
+    pending = [(g, [m for m in MODELS if (g["game_id"], m.id) not in done]) for g in open_games]
+    context = slate_context(conn, [g for g, missing in pending if missing])
+    for g, missing in pending:
         if not missing:
             continue
-        conn.execute("INSERT INTO live.ai_brief (game_id, game_date, brief, prompt) VALUES (%s, %s, %s, %s)"
-                     " ON CONFLICT (game_id) DO NOTHING", (g["game_id"], day, Jsonb(b := build_brief(conn, g)), render_prompt(b)))
-        prompt, versions[g["game_id"]] = conn.execute(
-            "SELECT prompt, coalesce(brief->>'prompt_version', 'v2') FROM live.ai_brief WHERE game_id = %s",
-            (g["game_id"],)).fetchone()
+        gid = g["game_id"]
+        query = f"SELECT prompt, coalesce(brief->>'prompt_version', 'v2') FROM {briefs} WHERE game_id = %s"
+        frozen = conn.execute(query, (gid,)).fetchone()
+        if not frozen:
+            b = build_brief(conn, g, context=context)
+            conn.execute(f"INSERT INTO {briefs} (game_id, game_date, brief, prompt) VALUES (%s, %s, %s, %s)"
+                         " ON CONFLICT (game_id) DO NOTHING", (gid, day, Jsonb(b), render_prompt(b)))
+            frozen = conn.execute(query, (gid,)).fetchone()
+        prompt, versions[gid] = frozen
         jobs += [(m, g, prompt) for m in missing]
+    if refresh:
+        # Spread a limited remaining budget across games, starting with cheaper models.
+        jobs.sort(key=lambda job: (job[0].price_in + job[0].price_out, job[0].id, job[1]["tipoff"]))
     if not jobs:
         return {**result, "skipped": "every open game already picked"}
     key = os.environ.get("OPENROUTER_API_KEY")
@@ -383,19 +424,22 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
         conn.execute("INSERT INTO live.ai_run_log (game_day, stopped) VALUES (%s, 'OPENROUTER_API_KEY is not set')", (day,))
         log.error("OPENROUTER_API_KEY is not set")
         return {**result, "stopped": "OPENROUTER_API_KEY is not set"}
-    budget = Budget(day_spent(conn, day), DAILY_CAP_USD)
+    cap = float(os.getenv("AI_ARENA_REFRESH_CAP_USD", str(DAILY_CAP_USD))) if refresh else DAILY_CAP_USD
+    budget = Budget(day_spent(conn, day), cap)
     start_spent = budget.spent
-    answers = ask_all(jobs, key, budget)
+    answers = iter_answers(jobs, key, budget)
+    recorded = []
     stored, rejected = 0, []
     unavailable = []
     for g, a in answers:
+        recorded.append((g, a))
         if a["unavailable"]:
             # Leave it missing for the next pre-tipoff run. No scored abstention for API failures.
             unavailable.append(f"{g['game_id']} {a['model']}: {a['error']}")
             continue
         try:
             conn.execute(
-                "INSERT INTO live.ai_prediction (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
+                f"INSERT INTO {picks} (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
                 " abstained, error, attempts, prompt_tokens, completion_tokens, cost_usd, served_model, prompt_version)"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (g["game_id"], a["model"], day, g["tipoff"], g["home"], g["away"], a["winner"], a["home_win_prob"],
@@ -404,8 +448,9 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
             stored += 1
         except Exception as e:   # tipped off while the models were thinking: the trigger refuses it, as it should
             rejected.append(f"{g['game_id']} {a['model']}: {str(e).splitlines()[0]}")
+    answers = recorded
     spent = round(budget.spent - start_spent, 6)
-    stopped = f"daily cap ${DAILY_CAP_USD:g} reached; {len(jobs) - len(answers)} calls not made" if budget.stopped else None
+    stopped = f"daily cap ${cap:g} reached; {len(jobs) - len(answers)} calls not made" if budget.stopped else None
     if stopped:
         log.warning("ai arena: %s (spent today $%.4f)", stopped, budget.spent)
     abstained = [f"{g['game_id']} {a['model']}: {a['error']}" for g, a in answers if a["abstained"] and not a["unavailable"]]
@@ -432,7 +477,8 @@ def backtest(conn, day: dt.date, limit: int | None = None, models: list[str] | N
     hoop = {gid: float(p) for gid, p in conn.execute(
         "SELECT game_id, home_win FROM live.prediction_snapshot WHERE game_date = %s", (day,))}
     chosen = [m for m in MODELS if not models or m.id in models]
-    briefs = {g["game_id"]: build_brief(conn, g, injuries_from_snapshot=True) for g in games}
+    context = slate_context(conn, games)
+    briefs = {g["game_id"]: build_brief(conn, g, injuries_from_snapshot=True, context=context) for g in games}
     jobs = [(m, g, render_prompt(briefs[g["game_id"]])) for g in games for m in chosen]
     budget = Budget(0.0, DAILY_CAP_USD)
     answers = ask_all(jobs, key, budget)
