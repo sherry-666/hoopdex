@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, powers, predict as game_model, roles, seo
-from ballstats import teams as team_model
+from ballstats import featured, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -436,7 +436,10 @@ def schedule(days: int = 3, back: int = 0) -> list[dict]:
     """Games from `back` days before today (US Eastern) through the next days - 1 days, one row per game, earliest
     tipoff first. Games still to play carry the model's home win probability (predict.py); a game that has tipped off
     (finished, running, or from an earlier day with the score not in yet) keeps the one it was snapshotted with."""
-    today = dt.datetime.now(live.EASTERN).date()
+    return _schedule(dt.datetime.now(live.EASTERN).date(), days, back)
+
+
+def _schedule(today: dt.date, days: int, back: int, spotlight: bool = False) -> list[dict]:
     start = today - dt.timedelta(days=min(max(back, 0), 3))
     games = q("SELECT game_id, game_date, tipoff, team AS home_team, opp AS away_team, season_type, completed,"
               " team_score AS home_score, opp_score AS away_score,"
@@ -445,6 +448,8 @@ def schedule(days: int = 3, back: int = 0) -> list[dict]:
               " FROM live.game"
               " WHERE home AND game_date >= %s AND game_date < %s ORDER BY tipoff, game_id",
               (start, today + dt.timedelta(days=min(max(days, 1), 7))))
+    if not games:
+        return []
     ovr = {r["team"]: r["ovr"] for r in q("SELECT team, ovr FROM feat.team_profile"
                                           " WHERE season = (SELECT max(season) FROM feat.team_profile)")}
     by_id = {g["game_id"]: g for g in games}
@@ -459,18 +464,65 @@ def schedule(days: int = 3, back: int = 0) -> list[dict]:
     for g in games:
         g["home_ovr"], g["away_ovr"] = ovr.get(g["home_team"]), ovr.get(g["away_team"])
     now = dt.datetime.now(dt.timezone.utc)
+    if spotlight:
+        for g in games:
+            g["players"] = {}
+        for row in q("SELECT game_id, prediction->'key_players' AS players FROM live.prediction_snapshot"
+                     " WHERE game_id = ANY(%s)", (list(by_id),)):
+            by_id[row["game_id"]]["players"] = row["players"] or {}
     for g in games:   # started or final: show the pre-game prediction, not a fresh one
-        if (g["completed"] or g["game_date"] < today or g["tipoff"] <= now) and g["snap_win"] is not None:
+        if (spotlight or g["completed"] or g["game_date"] < today or g["tipoff"] <= now) and g["snap_win"] is not None:
             g["home_win"] = g["snap_win"]
     todo = [g for g in games if not g["completed"] and "home_win" not in g]
+    if spotlight:
+        todo = [g for g in todo if g["tipoff"] > now]
+    if not todo:
+        return games
     try:
         with pool.connection() as conn:
             preds = game_model.predict_many(conn, [(g["away_team"], g["home_team"], g["game_date"]) for g in todo])
         for g, p in zip(todo, preds):
             g["home_win"] = p["home_win"]
+            if spotlight:
+                g["players"] = p["key_players"]
     except Exception:   # a missing rating must not take the schedule down
         pass
     return games
+
+
+# Lock only the fixture, never the score. A new process can reconstruct the choice from snapshots.
+_featured_lock: tuple[dt.date, str] | None = None
+
+
+@lru_cache(maxsize=2)
+def _featured(day: dt.date, bucket: int) -> dict | None:
+    global _featured_lock
+    games = _schedule(day, 1, 0, spotlight=True)
+    if not games:
+        return None
+    history = defaultdict(list)
+    for row in q("SELECT team, team_score > opp_score AS won FROM live.game"
+                 " WHERE completed AND team_score IS NOT NULL AND opp_score IS NOT NULL"
+                 " AND game_date < %s AND game_date >= %s AND season_type IN (2,3)"
+                 " ORDER BY game_date DESC, game_id DESC", (day, day - dt.timedelta(days=45))):
+        history[row["team"]].append(row["won"])
+    locked = _featured_lock
+    game = featured.select(day, games, history, locked[1] if locked and locked[0] == day else None)
+    if not game:
+        return None
+    if any(g["completed"] or g["tipoff"] <= dt.datetime.now(dt.timezone.utc) for g in games):
+        _featured_lock = (day, game["game_id"])
+    portraits = WEB_DIST / "portraits"
+    if not portraits.is_dir():
+        portraits = WEB_DIST.parent / "public" / "portraits"
+    stars = {team: next((p for p in players if (portraits / f"{p['player_id']}.webp").is_file()), None)
+             for team, players in game["players"].items()}
+    return {**game, "stars": stars}
+
+
+@app.get("/api/featured-game")
+def featured_game() -> dict | None:
+    return _featured(dt.datetime.now(live.EASTERN).date(), int(time.time() // 600))
 
 
 def _benchmarks(games: list[dict]) -> None:

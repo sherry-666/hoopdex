@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { LiveScore, ScheduledGame, useSchedule, useScores } from "../api";
+import { useSchedule, useScores } from "../api";
 import { Failed, Loading } from "../components/comic";
-import { GameHero } from "../components/Predictions";
+import { Game } from "../components/Predictions";
 import { useLang, usePageTitle } from "../i18n";
 
 /** "2026-10-28" as a weekday and date; parsed as a calendar date so the time zone cannot shift it. */
@@ -23,38 +23,6 @@ function nearbyDays(back: number, ahead: number): string[] {
     .map(Number);
   return Array.from({ length: back + 1 + ahead }, (_, i) =>
     new Date(Date.UTC(y, m - 1, d - back + i)).toISOString().slice(0, 10),
-  );
-}
-
-function Game({ g, live }: { g: ScheduledGame; live?: LiveScore }) {
-  const { t, lang } = useLang();
-  const time = new Date(g.tipoff).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const playing = live != null && live.state !== "pre"; // the scoreboard is fresher than the hourly schedule
-  const done = playing ? live.state === "post" : g.completed;
-  const awayScore = playing ? live.away.score : g.completed ? g.away_score : null;
-  const homeScore = playing ? live.home.score : g.completed ? g.home_score : null;
-  const status = done ? t("已结束") : playing ? live.detail : new Date(g.tipoff) < new Date() ? t("进行中") : time;
-  const winner =
-    done && homeScore != null && awayScore != null && homeScore !== awayScore
-      ? homeScore > awayScore
-        ? g.home_team
-        : g.away_team
-      : undefined;
-  return (
-    <GameHero
-      votes={g.ai ?? []}
-      away={g.away_team}
-      home={g.home_team}
-      probability={g.has_snapshot ? (g.snap_win ?? g.home_win) : playing || done ? undefined : g.home_win}
-      scores={[awayScore, homeScore]}
-      ratings={[g.away_ovr, g.home_ovr]}
-      winner={winner}
-      status={status + (g.season_type === 3 ? " · " + t("季后赛") : "")}
-      url={g.has_snapshot ? `/predict/${g.game_id}` : `/predict/${g.away_team}/${g.home_team}?date=${g.game_date}`}
-    />
   );
 }
 

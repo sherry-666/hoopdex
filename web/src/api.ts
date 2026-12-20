@@ -345,3 +345,10 @@ export const useArenaRecord = () => useQuery({
   queryKey: ["ai-arena", "all"], refetchInterval: 300000,
   queryFn: () => get<AiArena>("/api/ai-arena?full=true"),
 });
+
+export type FeaturedStars = Record<string, GamePrediction["key_players"][string][number] | null>;
+export type FeaturedGame = ScheduledGame & { stars: FeaturedStars };
+export const useFeaturedGame = (day: string) => useQuery({
+  queryKey: ["featured-game", day], queryFn: () => get<FeaturedGame | null>("/api/featured-game"),
+  refetchInterval: 600_000, retry: false,
+});

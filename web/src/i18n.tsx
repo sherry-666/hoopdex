@@ -56,7 +56,7 @@ const UI_EN: Record<string, string> = {
   "找一位球员：Kawhi Leonard": "Find a player: Kawhi Leonard", "搜索球员": "Search players", "搜索": "Search",
   "7 种进攻原型、4 种防守原型，看每名球员是哪几种的混合。": "7 offensive and 4 defensive archetypes. See which mix makes up each player.",
   "每名球员一张卡：超能力、战力数值、风格构成。": "One card per player: superpowers, power stats and style mix.",
-  "按上场球员算两队实力，给出胜率和分差。即将登场。": "Team strength from the players on the floor, with win probability and margin. Coming soon.",
+  "查看赛前胜率、AI 模型预测和历史战绩。": "Explore win probabilities, AI picks and prediction records.",
   "得分火力最猛的球员": "Top scorers", "（{season} · 每 36 分钟得分）": "({season} · points per 36)",
   "名人堂": "Hall of Fame", "冠军": "Titles", "全明星": "All-Star", "（荣誉与能力 · 生涯总评）": "(honors and ability · career rating)", "生涯最强球员": "Best players of all time", "（生涯总评）": "(career rating)", "赛季最佳球员": "Best players of the season", "（{season} · 总评）": "({season} · overall rating)",
   "赛季最佳进攻球员": "Best offensive players", "（{season} · 进攻评分）": "({season} · offense rating)",

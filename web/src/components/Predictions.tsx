@@ -1,7 +1,7 @@
 import { PagedGames } from "./PagedGames";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArenaGame, ArenaLine, GamePrediction, Vote, useAiPicks, useArenaRecord } from "../api";
+import { ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, useAiPicks, useArenaRecord } from "../api";
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
@@ -50,8 +50,42 @@ const palettes: Record<string, string> = {
   HOU: "#ff9d9d",
   NYK: "#ffc497",
 };
+export function Game({ g, live, stars }: { g: ScheduledGame; live?: LiveScore; stars?: FeaturedStars }) {
+  const { t, lang } = useLang();
+  const time = new Date(g.tipoff).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const playing = live != null && live.state !== "pre"; // the scoreboard is fresher than the hourly schedule
+  const done = playing ? live.state === "post" : g.completed;
+  const awayScore = playing ? live.away.score : g.completed ? g.away_score : null;
+  const homeScore = playing ? live.home.score : g.completed ? g.home_score : null;
+  const status = done ? t("已结束") : playing ? live.detail : new Date(g.tipoff) < new Date() ? t("进行中") : time;
+  const winner =
+    done && homeScore != null && awayScore != null && homeScore !== awayScore
+      ? homeScore > awayScore
+        ? g.home_team
+        : g.away_team
+      : undefined;
+  return (
+    <GameHero
+      stars={stars}
+      votes={g.ai ?? []}
+      away={g.away_team}
+      home={g.home_team}
+      probability={g.has_snapshot ? (g.snap_win ?? g.home_win) : playing || done ? undefined : g.home_win}
+      scores={[awayScore, homeScore]}
+      ratings={[g.away_ovr, g.home_ovr]}
+      winner={winner}
+      status={status + (g.season_type === 3 ? " · " + t("季后赛") : "")}
+      url={g.has_snapshot ? `/predict/${g.game_id}` : `/predict/${g.away_team}/${g.home_team}?date=${g.game_date}`}
+    />
+  );
+}
+
 type Duo = { away: string; home: string };
 interface HeroProps extends Duo {
+  stars?: FeaturedStars;
   votes: Vote[];
   probability?: number;
   status: string;
@@ -60,7 +94,7 @@ interface HeroProps extends Duo {
   ratings?: (number | null)[];
   winner?: string;
 }
-export function GameHero({ away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
+export function GameHero({ stars, away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
   const { lang, t } = useLang();
   const [hint, setHint] = useState("");
   const valid = votes.filter((v) => v.winner && v.home_win_prob != null);
@@ -73,7 +107,7 @@ export function GameHero({ away, home, votes, probability, status, url, scores, 
     return `${winner ? (winner === team ? "✓ " : "× ") : ""}${teamName(team, lang)} ${pct(Math.max(p, 1 - p))}`;
   };
   return (
-    <article className="panel hp-card">
+    <article className={stars ? "panel hp-card hp-feature" : "panel hp-card"}>
       {url && (
         <Link
           className="hp-open"
@@ -81,6 +115,10 @@ export function GameHero({ away, home, votes, probability, status, url, scores, 
           aria-label={`${teamName(away, lang, true)} @ ${teamName(home, lang, true)}`}
         />
       )}
+      {stars && <div className="hp-banner">
+        <h2>{lang === "zh" ? "焦点之战" : "Game of the Day"}</h2>
+        <span>{lang === "zh" ? "比赛详情" : "Game details"} →</span>
+      </div>}
       <div
         className="hp-arena"
         style={{
@@ -95,9 +133,17 @@ export function GameHero({ away, home, votes, probability, status, url, scores, 
         </div>
         <div className="hp-duel">
           {[away, home].map((team, i) => {
+            const star = stars?.[team];
             const title = (
               <>
-                <TeamLogo team={team} size={96} />
+                {stars ? (
+                  <div className="hp-poster">
+                    {star && <img className="hp-player" src={`/portraits/${star.player_id}.webp`} alt={star.name}
+                      onError={e => { e.currentTarget.hidden = true; }} />}
+                    <TeamLogo team={team} size={110} />
+                    {star && <span>{star.name}</span>}
+                  </div>
+                ) : <TeamLogo team={team} size={96} />}
                 <strong>
                   {teamName(team, lang, true)} {ratings?.[i] != null && <small>{ratings[i]}</small>}
                 </strong>

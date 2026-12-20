@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { HallRow, useCareerTop, useDefaultSeason, useHallOfFame, usePlayers } from "../api";
+import { FeaturedGame, useFeaturedGame, useScores, HallRow, useCareerTop, useDefaultSeason, useHallOfFame, usePlayers } from "../api";
 import { Failed, Loading, PlayerCard } from "../components/comic";
 import { useLang, usePageTitle } from "../i18n";
+
+import { Game } from "../components/Predictions";
+
+function TodayGame({ game }: { game: FeaturedGame }) {
+  const live = useScores().data?.[game.game_id];
+  return <Game g={game} live={live} stars={game.stars} />;
+}
+
+const easternDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
 const ISSUES = [
   { to: "/roles", no: "#1", title: "定位实验室", line: "7 种进攻原型、4 种防守原型，看每名球员是哪几种的混合。", tone: "var(--pop-yellow)", ink: "var(--on-yellow)" },
   { to: "/players", no: "#2", title: "球员名册", line: "每名球员一张卡：超能力、战力数值、风格构成。", tone: "var(--pop-blue)", ink: "var(--on-blue)" },
-  { to: "/predict", no: "#3", title: "比赛预测", line: "按上场球员算两队实力，给出胜率和分差。即将登场。", tone: "var(--pop-red)", ink: "var(--on-red)" },
+  { to: "/predict", no: "#3", title: "比赛预测", line: "查看赛前胜率、AI 模型预测和历史战绩。", tone: "var(--pop-red)", ink: "var(--on-red)" },
 ];
 
 // One row of cards: as many as fit the width (matches the auto-fill grid below).
@@ -42,6 +51,18 @@ function Honors({ p }: { p: HallRow }) {
 }
 
 export default function Home() {
+  const [day, setDay] = useState(easternDay);
+  useEffect(() => {
+    const refresh = () => setDay(easternDay());
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const featured = useFeaturedGame(day).data;
+  const game = featured?.game_date === day ? featured : null;
   const season = useDefaultSeason();
   const players = usePlayers(season);
   const careerTop = useCareerTop("career");
@@ -68,6 +89,7 @@ export default function Home() {
 
   return (
     <>
+      <div className={game ? "home-cover has-game" : "home-cover"}>
       <section className="panel halftone" style={{ background: "var(--pop-yellow)", color: "var(--on-yellow)", borderColor: "#111", padding: "28px 24px" }}>
         <h1 style={{ fontFamily: "var(--font-latin)", fontSize: "clamp(40px, 7vw, 76px)", lineHeight: 0.95, letterSpacing: 1.5, color: "var(--pop-red)", WebkitTextStroke: "2px #111", paintOrder: "stroke fill" }}>
           KNOW THE GAME
@@ -80,6 +102,8 @@ export default function Home() {
           <button type="submit" className="btn primary" style={{ background: "var(--pop-red)", color: "#fff", fontSize: 16, padding: "8px 18px" }}>{t("搜索")}</button>
         </form>
       </section>
+      {game && <TodayGame key={game.game_id} game={game} />}
+      </div>
 
       <div style={{ display: "grid", gap: 24, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))" }}>
         {ISSUES.map((i) => (
