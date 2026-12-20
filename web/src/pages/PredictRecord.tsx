@@ -55,7 +55,7 @@ export default function PredictRecord() {
       <section className="panel halftone" style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}>
         <h1 style={{ fontSize: "var(--size-h1)" }}>{t("预测战绩")}</h1>
         <p style={{ margin: "6px 0 0" }}>
-          {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link> · <Link to="/predict/ai" style={{ color: "inherit", fontWeight: 700 }}>{t("AI 预测擂台")} →</Link>
+          {lang === "zh" ? "查看 Hoopedia 和各 AI 模型的赛前预测与完赛结果。" : "Compare Hoopedia and AI picks with final scores."} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link>
         </p>
       </section>
       {rec.isLoading ? <Loading what={t("预测战绩")} /> : rec.error ? <Failed error={rec.error} /> : !rec.data || rec.data.all.games === 0 ? (
@@ -67,7 +67,12 @@ export default function PredictRecord() {
             <Tile label={t("近 7 天")} value={rec.data.last7.games ? pct(rec.data.last7.correct / rec.data.last7.games, 1) : "–"} sub={t("{c} / {n} 场", { c: rec.data.last7.correct, n: rec.data.last7.games })} />
             <Tile label="Brier" value={rec.data.all.brier?.toFixed(3) ?? "–"} sub={t("越低越好；总猜 50% 是 0.250")} />
           </section>
-          <ModelRecord />
+        </>
+      )}
+      <ModelRecord />
+      {rec.data && rec.data.all.games > 0 && (
+        <>
+          <h2>{lang === "zh" ? "Hoopedia 全部预测" : "All Hoopedia predictions"}</h2>
           <section className="panel" style={{ margin: 0 }}>
             <h2>{t("基准对比")}</h2>
             <p style={{ margin: "0 0 8px" }}><small>{t("同样这些比赛：永远选主队，或选赛前战绩排名更靠前的球队（胜率相同选主队）。")}</small></p>

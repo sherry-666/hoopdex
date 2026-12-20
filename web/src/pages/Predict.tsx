@@ -80,10 +80,6 @@ export default function Predict() {
             : "Tap a model under its pick to see its win probability."}{" "}
           <Link to="/predict/record" style={{ color: "inherit", fontWeight: 700 }}>
             {t("预测战绩")} →
-          </Link>{" "}
-          ·{" "}
-          <Link to="/predict/ai" style={{ color: "inherit", fontWeight: 700 }}>
-            {t("AI 预测擂台")} →
           </Link>
         </p>
       </section>

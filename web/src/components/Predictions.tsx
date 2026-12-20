@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArenaGame, ArenaLine, GamePrediction, Vote, useAiPicks, useCommonArena } from "../api";
+import { ArenaGame, ArenaLine, GamePrediction, Vote, useAiPicks, useArenaRecord } from "../api";
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
@@ -204,7 +204,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
     zh = lang === "zh";
   const [period, set] = useState<Period>("season");
   const ai = useAiPicks(p.game_id),
-    arena = useCommonArena();
+    arena = useArenaRecord();
   const board = arena.data?.boards[period];
   const game = arena.data?.games.find((g) => g.game_id === p.game_id);
   if (ai.error) return <Failed error={ai.error} />;
@@ -282,16 +282,17 @@ export function PickTable({ p }: { p: GamePrediction }) {
 export function ModelRecord() {
   const { lang, t } = useLang(),
     zh = lang === "zh";
-  const arena = useCommonArena();
+  const [common, setCommon] = useState(true);
+  const arena = useArenaRecord(common);
   const [period, set] = useState<Period>("season");
   const [model, select] = useState("hoopedia"),
     [match, choose] = useState(""),
     [limit, more] = useState(6);
   if (arena.error) return <Failed error={arena.error} />;
   const data = arena.data;
-  if (!data) return <Loading what={t("AI 预测擂台")} />;
+  if (!data) return <Loading what={t("预测战绩")} />;
   const b = data.boards[period],
-    games = data.games.slice(0, b.hoopedia.games);
+    games = data.games.slice(0, b.home.games);
   const rows = [
     { id: "hoopedia", name: "Hoopedia", line: b.hoopedia },
     { id: "consensus", name: t("AI 合议"), line: b.consensus },
@@ -300,6 +301,11 @@ export function ModelRecord() {
   const current = games.find((g) => g.game_id === match) ?? games[0];
   const score = (g: ArenaGame) =>
     `${g.game_date.slice(5)}　${teamName(g.away, lang)} ${g.away_score} – ${g.home_score} ${teamName(g.home, lang)}`;
+  function tally(g: ArenaGame) {
+    const picks = Object.values(g.picks);
+    const right = picks.filter(v => v && (v.home ? g.home : g.away) === g.winner).length;
+    return t("{c} / {n} 个模型猜对", { c: right, n: picks.length });
+  }
   function verdict(g: ArenaGame, id: string) {
     const v = gamePick(g, id);
     return v ? (
@@ -307,7 +313,7 @@ export function ModelRecord() {
         {teamName(v.team, lang)} {pct(v.prob)} {v.team === g.winner ? "✓" : "×"}
       </b>
     ) : (
-      <b>{t("弃权")}</b>
+      <b>{g.picks[id] === null ? t("弃权") : "—"}</b>
     );
   }
   return (
@@ -325,6 +331,13 @@ export function ModelRecord() {
             }}
           />
         </div>
+        <div className="seg">
+          {[true,false].map(shared => <button key={String(shared)} aria-pressed={common===shared}
+            onClick={()=>{setCommon(shared);more(6);choose("")}}>
+            {shared ? (zh?"共同场次":"Shared games") : (zh?"全部 AI 场次":"All AI games")}
+          </button>)}
+        </div>
+        {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
         <div className="hp-row hp-rank">
           <b>{zh ? "模型" : "Model"}</b>
           <b>{t("命中率")}</b>
@@ -337,10 +350,11 @@ export function ModelRecord() {
               <Icon id={r.id} />
               {r.name}
             </strong>
-            <Rate line={r.line} />
+            <div><Rate line={r.line} />{r.line.abstained>0 && <small> · {t("弃权 {n}",{n:r.line.abstained})}</small>}</div>
             <span>{r.line.brier?.toFixed(4) ?? "—"}</span>
             <span className="hp-form">
               {games
+                .filter(g => r.id==="hoopedia" ? g.hoopedia!=null : r.id==="consensus" ? gamePick(g,r.id)!=null : r.id in g.picks)
                 .slice(0, 10)
                 .reverse()
                 .map((g) => {
@@ -354,11 +368,17 @@ export function ModelRecord() {
             </span>
           </div>
         ))}
-        <small>
-          {zh
-            ? "仅统计所有模型都有记录且有 Hoopedia 快照和有效合议的已完赛比赛。弃权计未中，缺少记录的场次不计。Brier 越低越好。"
-            : "Only shared finals with a Hoopedia snapshot and a valid consensus count. Abstentions miss, missing records exclude the game. Lower Brier is better."}
-        </small>
+        {games.length>0 && <p>{t("按战绩押（胜率高的一方）")} <Rate line={b.standings}/> · {t("永远猜主队")} <Rate line={b.home}/></p>}
+        <p className="note">{common
+          ? zh ? "仅比较所有模型均有记录、Hoopedia 有快照且 AI 合议有效的比赛。" : "Only games with all model entries, a Hoopedia snapshot and a valid consensus count."
+          : zh ? "统计有 AI 记录的比赛，每个模型只计算自己有记录的场次。" : "Includes games with AI entries. Each model is scored on its own entries."}</p>
+        <details>
+          <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
+          <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
+          <p>{t("每天第一场比赛开赛前，9 个大模型拿到同一份资料（两队战绩、近 10 场、主客场、背靠背、攻防效率、主力球员数据、本季交手记录、伤病名单），各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。")}</p>
+          <p>{zh?"AI 合议取有效预测的主队胜率平均值。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
+          {data.spend.length>0 && <small>{t("近几天 API 花费：")}{data.spend.map(s=>`${s.day.slice(5)} $${s.usd.toFixed(3)}`).join(" · ")}</small>}
+        </details>
       </section>
       {current && (
         <>
@@ -377,6 +397,7 @@ export function ModelRecord() {
                 ))}
               </select>
             </div>
+            <p>{tally(current)}</p>
             <div className="hp-grid">
               {rows.map((r) => (
                 <div key={r.id}>
@@ -410,7 +431,7 @@ export function ModelRecord() {
             </div>
             {games.slice(0, limit).map((g) => (
               <Link className="hp-game" key={g.game_id} to={`/predict/${g.game_id}`}>
-                {score(g)} {verdict(g, model)}
+                {score(g)} <small>{tally(g)}</small> {verdict(g, model)}
               </Link>
             ))}
             {limit < games.length && (

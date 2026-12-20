@@ -337,12 +337,11 @@ export interface AiArena {
   boards: { season: ArenaBoard; last7: ArenaBoard }; spend: { day: string; usd: number }[]; games: ArenaGame[];
 }
 export interface ArenaPick { model: string; name: string; winner: string | null; home_win_prob: number | null; reason: string | null; abstained: boolean; predicted_at: string }
-export const useAiArena = () => useQuery({ queryKey: ["ai-arena"], queryFn: () => get<AiArena>("/api/ai-arena") });
 export const useAiPicks = (gameId: string | undefined) =>
   useQuery({ queryKey: ["ai-picks", gameId], enabled: !!gameId,
     queryFn: () => get<{ game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });
 
-export const useCommonArena = () => useQuery({
-  queryKey: ["ai-arena", "common"], refetchInterval: 300000,
-  queryFn: () => get<AiArena>("/api/ai-arena?common=true"),
+export const useArenaRecord = (common = true) => useQuery({
+  queryKey: ["ai-arena", common ? "common" : "all"], refetchInterval: 300000,
+  queryFn: () => get<AiArena>(common ? "/api/ai-arena?common=true" : "/api/ai-arena?full=true"),
 });

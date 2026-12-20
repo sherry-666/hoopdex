@@ -539,7 +539,7 @@ def _arena_line(rows: list[tuple[bool | None, float | None, bool]], brier: bool 
 
 
 @app.get("/api/ai-arena")
-def ai_arena_board(common: bool = False) -> dict:
+def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     """Leaderboard of the language models' picks against the final scores, over the season and the last 7 days, with
     Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
     the same games."""
@@ -563,8 +563,11 @@ def ai_arena_board(common: bool = False) -> dict:
     windows = {"season": [g for g in rows if g["season"] == season], "last7": [g for g in rows if g["game_date"] > recent]}
     models = ai_model.MODELS
 
-    # Keep the original arena available. The comparison view needs identical denominators.
+    # The unified record can compare shared games or all submissions this season.
     # Explicit abstentions stay in the sample, missing submissions do not.
+    if full:
+        rows = windows["season"]
+        windows["last7"] = [g for g in rows if g["game_date"] > recent]
     if common:
         ids = {m.id for m in models}
         rows = [g for g in windows["season"] if g["game_id"] in hoop and ids <= g["picks"].keys()]
@@ -594,7 +597,7 @@ def ai_arena_board(common: bool = False) -> dict:
             "boards": {k: board(v) for k, v in windows.items()}, "spend": spend,
             "games": [{k: g[k] for k in ("game_id", "game_date", "home", "away", "home_score", "away_score", "winner")}
                       | {"picks": {m: (None if v is None else {"home": v[0], "prob": v[1]}) for m, v in g["picks"].items()},
-                         "hoopedia": hoop.get(g["game_id"])} for g in (rows if common else rows[:60])]}
+                         "hoopedia": hoop.get(g["game_id"])} for g in (rows if common or full else rows[:60])]}
 
 
 @app.get("/api/ai-arena/game/{game_id}")
@@ -884,8 +887,6 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         return with_image(page, f"/portraits/{pid}.webp")
     if path == "/predict/record":
         return seo.coming_soon(lang, path, "预测战绩", "Prediction record")
-    if path == "/predict/ai":
-        return seo.coming_soon(lang, path, "AI 预测擂台", "AI arena")
     if path == "/predict" or re.fullmatch(r"/predict/(?:[0-9]+|[A-Z]{3}/[A-Z]{3})", path):
         return seo.coming_soon(lang, path, "比赛预测", "Prediction")
     return seo.not_found(lang, path)
@@ -920,6 +921,8 @@ if WEB_DIST.is_dir():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str, request: Request) -> Response:
+        if path.rstrip("/") == "predict/ai":
+            return RedirectResponse("/predict/record" + ("?" + request.url.query if request.url.query else ""), status_code=301)
         if path.startswith("api/"):
             raise HTTPException(404, "unknown API route")
         target = WEB_DIST / path
