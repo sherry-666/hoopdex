@@ -22,7 +22,6 @@ import logging
 import os
 import re
 import threading
-import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -73,14 +72,17 @@ MODELS = (
     Model("mistralai/mistral-5-flash", "Mistral 5 Flash", 0.084, 0.24, supports_temperature=False),
     Model("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash", 0.034, 0.60),
     Model("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50),
-    Model("nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B", 0, 0),
-    Model("google/gemma-4-31b-it:free", "Gemma 4 31B", 0, 0, (("enabled", False),)),
-    Model("prime-intellect/intellect-4:free", "INTELLECT 4", 0, 0),
     Model("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 0.02475, 0.099),
-    Model("liquid/lfm-3-1.7b:free", "Liquid LFM 3 1.7B", 0, 0, (("enabled", True),)),
     Model("minimax/minimax-m3.1-flash", "MiniMax M3.1 Flash", 0.15, 0.60),
 )
-MODEL_NAMES = {m.id: m.name for m in MODELS}
+# Historical picks keep their display names without joining new runs or rankings.
+MODEL_NAMES = {
+    **{m.id: m.name for m in MODELS},
+    "nvidia/nemotron-3-ultra-550b-a55b:free": "Nemotron 3 Ultra 550B",
+    "google/gemma-4-31b-it:free": "Gemma 4 31B",
+    "prime-intellect/intellect-4:free": "INTELLECT 4",
+    "liquid/lfm-3-1.7b:free": "Liquid LFM 3 1.7B",
+}
 RESERVE_TOKENS = (5000, 2000)   # (in, out) tokens reserved per call against the cap before it is made
 
 FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
@@ -269,14 +271,6 @@ class Budget:
     def __init__(self, spent: float, cap: float):
         self.spent, self.cap, self.reserved, self.lock = spent, cap, 0.0, threading.Lock()
         self.stopped = False
-        self.free_lock = threading.Lock()
-        self.next_free = 0.0
-
-    def wait_free(self):
-        # Free variants share OpenRouter's 20 requests/minute, including retries.
-        with self.free_lock:
-            time.sleep(max(0, self.next_free - time.monotonic()))
-            self.next_free = time.monotonic() + 3.1
 
     def reserve(self, amount: float) -> bool:
         with self.lock:
@@ -300,7 +294,7 @@ def _cost(model: Model, usage: dict) -> float:
 
 def _call(model: Model, prompt: str, key: str) -> tuple[str, dict, str | None]:
     """One request: (reply text, usage with cost, model that answered)."""
-    res = requests.post(OPENROUTER_URL, timeout=45 if model.id.endswith(":free") else TIMEOUT_S, headers={
+    res = requests.post(OPENROUTER_URL, timeout=TIMEOUT_S, headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
         "HTTP-Referer": "https://hoopedia.xyz", "X-Title": "Hoopedia AI arena"}, json={
         "model": model.id, "max_tokens": MAX_TOKENS,
@@ -327,8 +321,6 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
     reserve = (RESERVE_TOKENS[0] * model.price_in + RESERVE_TOKENS[1] * model.price_out) / 1e6
     out["unavailable"] = True
     for attempt in (1, 2):
-        if model.id.endswith(":free"):
-            budget.wait_free()
         if not budget.reserve(reserve):
             if attempt == 1:
                 return None
@@ -372,9 +364,8 @@ def iter_answers(jobs: list[tuple[Model, dict, str]], key: str, budget: Budget) 
     def one(job):
         model, game, prompt = job
         return game, ask(model, game, prompt, key, budget)
-    # Waiting on the free tier must not consume workers for paid models.
-    with ThreadPoolExecutor(max_workers=14) as paid, ThreadPoolExecutor(max_workers=6) as free:
-        futures = [(free if job[0].id.endswith(":free") else paid).submit(one, job) for job in jobs]
+    with ThreadPoolExecutor(max_workers=14) as pool:
+        futures = [pool.submit(one, job) for job in jobs]
         for f in as_completed(futures):
             g, a = f.result()
             if a is not None:
