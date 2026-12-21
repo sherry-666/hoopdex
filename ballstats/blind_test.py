@@ -95,6 +95,8 @@ def run(conn, day):
                 limit = 12000
                 if attempt == 0:
                     m = replace(m, reasoning=(('enabled', False),))
+            elif m.id.startswith('deepseek/') and 'finish_reason length' in done[k].get('error',''):
+                m = replace(m, reasoning=(('enabled', False),))
             elif m.id.startswith(('thinkingmachines/', 'deepseek/')):
                 limit = 8000
         reserve = (max(len(prompt),5000)*m.price_in + limit*m.price_out)/1e6
