@@ -102,19 +102,7 @@ def update_injuries(conn, index: dict[str, int], *, report=None) -> tuple[int, l
                          inj.get("shortComment"), inj.get("longComment"), parse_ts(inj.get("date"))))
     if not rows:
         raise RuntimeError("ESPN returned an empty injury report; keeping the old one")
-    with conn.transaction():
-        conn.execute("DELETE FROM live.injury")
-        with conn.cursor() as cur:
-            cur.executemany(
-                "INSERT INTO live.injury (espn_id, player_id, name, team, status, body_part, detail, side, return_date,"
-                " short_comment, long_comment, reported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                " ON CONFLICT (espn_id) DO NOTHING", rows)
-        conn.execute("""INSERT INTO live.injury_history
-                (observed_on,espn_id,player_id,status,body_part,detail)
-            SELECT (updated_at AT TIME ZONE 'America/New_York')::date,espn_id,player_id,status,body_part,detail
-            FROM live.injury WHERE player_id IS NOT NULL
-            ON CONFLICT (observed_on,espn_id) DO UPDATE SET player_id=excluded.player_id,
-                status=excluded.status,body_part=excluded.body_part,detail=excluded.detail""")
+    write_injuries(conn, rows)
     return len(rows), unmatched
 
 
@@ -167,6 +155,7 @@ def nba_report_rows(conn, index: dict[str, int], now: dt.datetime | None = None)
 
 
 def write_injuries(conn, rows: list[tuple]) -> None:
+    """Replace live.injury with these rows and record the day's observations in live.injury_history."""
     with conn.transaction():
         conn.execute("DELETE FROM live.injury")
         with conn.cursor() as cur:
@@ -174,6 +163,12 @@ def write_injuries(conn, rows: list[tuple]) -> None:
                 "INSERT INTO live.injury (espn_id, player_id, name, team, status, body_part, detail, side, return_date,"
                 " short_comment, long_comment, reported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (espn_id) DO NOTHING", rows)
+        conn.execute("""INSERT INTO live.injury_history
+                (observed_on,espn_id,player_id,status,body_part,detail)
+            SELECT (updated_at AT TIME ZONE 'America/New_York')::date,espn_id,player_id,status,body_part,detail
+            FROM live.injury WHERE player_id IS NOT NULL
+            ON CONFLICT (observed_on,espn_id) DO UPDATE SET player_id=excluded.player_id,
+                status=excluded.status,body_part=excluded.body_part,detail=excluded.detail""")
 
 
 def update_injuries_any(conn, index: dict[str, int]) -> tuple[int, list[str], str]:
@@ -468,6 +463,52 @@ def update_scores(conn, *, boards=None) -> int:
         return cur.rowcount
 
 
+def update_scores_nba(conn) -> int:
+    """update_scores from the NBA's own JSON (nba_scores.py), for when ESPN refuses: the games of yesterday, today and
+    tomorrow (US Eastern) and of any earlier day in the backfill window that still has an unfinished game. Matches stored
+    games by team, opponent and date; only moves a game to final, and writes a score only for a final game."""
+    from ballstats import nba_scores
+
+    today = dt.datetime.now(EASTERN).date()
+    days = {today + dt.timedelta(days=d) for d in SCOREBOARD_DAYS}
+    days |= {r[0] for r in conn.execute(
+        "SELECT DISTINCT game_date FROM live.game WHERE home AND NOT completed AND season_type IN (2,3)"
+        " AND game_date BETWEEN %s AND %s", (today - dt.timedelta(days=BACKFILL_DAYS), today))}
+    games, read = nba_scores.fetch_games(session, min(days), max(days))
+    rows = nba_scores.update_rows([g for g in games if g["date"] in days])
+    if not rows:
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE live.game SET tipoff = CASE WHEN completed THEN tipoff ELSE %s END, completed = completed OR %s,"
+            " team_score = CASE WHEN %s THEN %s ELSE team_score END, opp_score = CASE WHEN %s THEN %s ELSE opp_score END,"
+            " updated_at = now() WHERE team = %s AND opp = %s AND game_date = %s", rows)
+        n = cur.rowcount
+    log.info("scores from the NBA (%s): %d team games matched", ", ".join(read), n)
+    return n
+
+
+def schedule_or_nba_scores(conn) -> int:
+    """The full ESPN schedule; when ESPN refuses, at least the NBA's scores of the games around today."""
+    try:
+        return update_schedule(conn)
+    except Exception as e:
+        log.warning("ESPN schedule unavailable (%s); updating scores from the NBA instead", e)
+        return update_scores_nba(conn)
+
+
+def update_scores_any(conn) -> tuple[int, str]:
+    """ESPN's scoreboard; when ESPN refuses, the NBA's own. Returns (team games updated, source)."""
+    try:
+        return update_scores(conn), "espn"
+    except Exception as e:
+        log.warning("ESPN scores unavailable (%s); trying the NBA's own scoreboard", e)
+        n = update_scores_nba(conn)
+        if not n:
+            raise RuntimeError(f"ESPN refused and the NBA scoreboard matched no stored game") from e
+        return n, "nba"
+
+
 def import_snapshot(conn, encoded, now):
     """Apply an operator-provided snapshot only once and only while fresh."""
     raw = json.loads(gzip.decompress(base64.b64decode(encoded, validate=True)))
@@ -526,14 +567,19 @@ def update_light(conn) -> dict:
         out["injury_source"] = source
         return n
 
+    def scores():
+        n, source = update_scores_any(conn)
+        out["score_source"] = source
+        return n
+
     for name, step in (("injuries", injuries), ("standings", lambda: update_standings(conn)),
-                       ("scores", lambda: update_scores(conn))):
+                       ("scores", scores)):
         try:
             out[name] = step()
         except Exception as e:
             log.error("%s not updated, keeping the stored data: %s", name, e)
             failed[name] = str(e)
-    if "scores" in out:
+    if out.get("score_source") == "espn":   # box scores come from ESPN only; no point asking while it refuses
         try:
             out["boxes_recovered"] = catch_up_boxes(conn, dt.datetime.now(EASTERN).date())
         except Exception as e:
@@ -567,7 +613,7 @@ def update(conn, days: int = 3) -> dict:
     for name, step in (("games", with_names(lambda c, i: update_games(c, i, days))),
                        ("injuries", with_names(lambda c, i: update_injuries_any(c, i)[:2])),
                        ("standings", lambda: update_standings(conn)),
-                       ("schedule", lambda: update_schedule(conn))):
+                       ("schedule", lambda: schedule_or_nba_scores(conn))):
         try:
             out[name] = step()
         except Exception as e:
