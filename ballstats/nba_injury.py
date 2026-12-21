@@ -98,52 +98,50 @@ def _cells(line: list[dict], starts: dict[str, float]) -> dict[str, str]:
 
 def parse(pdf: bytes, team_names: dict[str, str]) -> tuple[list[dict], set[str]]:
     """Rows of the report as dicts (date, time, matchup, team (abbreviation), player ('First Last'), status, reason),
-    and the teams marked NOT YET SUBMITTED. team_names: full name -> abbreviation."""
+    and the teams marked NOT YET SUBMITTED. team_names: full name -> abbreviation.
+
+    Seen in the real report (Dec 2026): every row is one player line; a long reason wraps onto two or three lines set
+    around the player line (so half of it sits above), and date, time, matchup and team are printed once, on the first
+    row of their block. So each word below the header goes to the player line nearest to it, and blank cells repeat
+    the one above. A team that has not filed yet is a line with the team and NOT YET SUBMITTED and no player."""
     import pdfplumber
 
     rows: list[dict] = []
     pending: set[str] = set()
     cur = {"date": "", "time": "", "matchup": "", "team": ""}
-    starts: dict[str, float] | None = None
     with pdfplumber.open(io.BytesIO(pdf)) as doc:
         for page in doc.pages:
-            for line in _lines(page):
+            lines = _lines(page)
+            starts, body = None, []
+            for line in lines:
                 head = _header(line)
                 if head:
                     starts = head
+                elif starts is not None:
+                    text = " ".join(w["text"] for w in line)
+                    if not re.fullmatch(r"Page \d+ of \d+", text):
+                        body.append((line, _cells(line, starts)))
+            if starts is None:
+                continue
+            anchors = [i for i, (_, c) in enumerate(body) if c.get("player") and c.get("status", "").strip() in STATUSES]
+            pend = [i for i, (_, c) in enumerate(body)
+                    if "NOT YET SUBMITTED" in c.get("reason", "").upper() and not c.get("player")]
+            groups: dict[int, list[int]] = {i: [i] for i in anchors + pend}
+            for i, (line, _) in enumerate(body):
+                if i in groups or not groups:
                     continue
-                if starts is None:
-                    continue
-                text = " ".join(w["text"] for w in line)
-                if re.fullmatch(r"Page \d+ of \d+", text) or text.startswith("Injury Report:"):
-                    continue
-                c = _cells(line, starts)
-                for k in ("date", "time", "matchup"):
-                    if c.get(k):
-                        if k == "time" and not re.match(r"\d", c[k]) and cur[k]:   # "(ET)" wrapped under the time
-                            cur[k] += " " + c[k]
-                        else:
-                            cur[k] = c[k]
-                if c.get("team"):
-                    joined = f"{cur['team']} {c['team']}".strip()
-                    if cur["team"] not in team_names and any(n.startswith(joined) for n in team_names):
-                        cur["team"] = joined              # a long team name wrapped onto this line
-                    else:
-                        cur["team"] = c["team"]
-                status = c.get("status", "").strip()
-                player = c.get("player", "").strip()
-                reason = c.get("reason", "").strip()
-                if "NOT YET SUBMITTED" in text.upper():
+                y = line[0]["top"]
+                groups[min(groups, key=lambda j: abs(body[j][0][0]["top"] - y))].append(i)
+            for i in sorted(groups):
+                parts = [body[j][1] for j in sorted(groups[i])]
+                joined = {k: " ".join(c[k] for c in parts if c.get(k)).strip() for k in COLUMNS}
+                for k in ("date", "time", "matchup", "team"):
+                    if joined[k]:
+                        cur[k] = joined[k]
+                if i in pend:
                     pending.add(cur["team"])
                     continue
-                if player and status in STATUSES:
-                    rows.append({**cur, "player": player, "status": status, "reason": reason})
-                elif rows and player and not status and rows[-1]["player"].endswith(","):
-                    rows[-1]["player"] += " " + player   # "Last," / "First" wrapped
-                    if reason:
-                        rows[-1]["reason"] += " " + reason
-                elif rows and reason and not player and not status:
-                    rows[-1]["reason"] += " " + reason   # a long reason wrapped
+                rows.append({**cur, "player": joined["player"], "status": joined["status"], "reason": joined["reason"]})
     for r in rows:
         r["team"] = resolve_team(r["team"], r["matchup"], team_names)
         r["player"] = first_last(r["player"])
@@ -153,7 +151,7 @@ def parse(pdf: bytes, team_names: dict[str, str]) -> tuple[list[dict], set[str]]
 def resolve_team(name: str, matchup: str, team_names: dict[str, str]) -> str | None:
     if name in team_names:
         return team_names[name]
-    cands = [a for n, a in team_names.items() if n.startswith(name) or name.startswith(n)]
+    cands = [a for n, a in team_names.items() if name and (name in n or n in name)]   # a wrapped name: half of it
     in_game = [a for a in cands if a in re.split(r"[@ ]", matchup)]
     return (in_game or cands or [None])[0]
 
