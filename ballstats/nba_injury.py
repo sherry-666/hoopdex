@@ -26,7 +26,9 @@ EASTERN = ZoneInfo("America/New_York")
 URL = "https://ak-static.cms.nba.com/referee/injury/Injury-Report_{stamp}.pdf"
 LOOK_BACK_HOURS = 6
 STATUSES = {"Out", "Doubtful", "Questionable", "Probable", "Available"}
-NOT_INJURIES = ("G League",)   # two-way and assignment listings: not hurt, and not in ESPN's feed either
+NOT_INJURIES = ("gleague",)    # two-way and assignment listings (letters only): not hurt, and not in ESPN's feed either
+X_TOLERANCE = 1   # the published file has no space characters; words are told apart by the gap alone (pdfplumber's
+                  # default of 3 ran them together on Railway: "GLeague-OnAssignment")
 COLUMNS = ("date", "time", "matchup", "team", "player", "status", "reason")
 HEADER = {"Matchup": "matchup", "Team": "team", "Player": "player", "Current": "status", "Reason": "reason"}
 
@@ -60,7 +62,7 @@ def latest(session: requests.Session, now: dt.datetime | None = None) -> tuple[b
 
 
 def _lines(page) -> list[list[dict]]:
-    words = sorted(page.extract_words(keep_blank_chars=False, use_text_flow=False), key=lambda w: (round(w["top"]), w["x0"]))
+    words = sorted(page.extract_words(x_tolerance=X_TOLERANCE, keep_blank_chars=False, use_text_flow=False), key=lambda w: (round(w["top"]), w["x0"]))
     lines: list[list[dict]] = []
     for w in words:
         if lines and abs(lines[-1][0]["top"] - w["top"]) <= 2.5:
@@ -136,14 +138,14 @@ def parse(pdf: bytes, team_names: dict[str, str]) -> tuple[list[dict], set[str]]
                 text = " ".join(w["text"] for w in line)
                 if head:
                     starts = head
-                elif starts is not None and not re.fullmatch(r"Page ?\d+ ?of ?\d+", text) \
-                        and not re.match(r"Injury ?Report:", text):
+                elif starts is not None and not re.fullmatch(r"page\d+of\d+", _letters(text)) \
+                        and not _letters(text).startswith("injuryreport"):
                     body.append((line, _cells(line, starts)))
             if starts is None:
                 continue
             anchors = [i for i, (_, c) in enumerate(body) if c.get("player") and c.get("status", "").strip() in STATUSES]
             pend = [i for i, (_, c) in enumerate(body)
-                    if "NOT YET SUBMITTED" in c.get("reason", "").upper() and not c.get("player")]
+                    if "notyetsubmitted" in _letters(c.get("reason", "")) and not c.get("player")]
             groups: dict[int, list[int]] = {i: [i] for i in anchors + pend}
             for i, (line, _) in enumerate(body):
                 if i in groups or not groups:
@@ -208,3 +210,7 @@ def reason_parts(reason: str) -> tuple[str | None, str | None, str | None]:
 def synthetic_id(player_id: int | None, name: str) -> int:
     """live.injury's key is ESPN's record id; rows from the NBA report get a negative one."""
     return -(player_id or zlib.crc32(name.encode()))
+
+
+def is_not_injury(reason: str) -> bool:
+    return any(_letters(reason).startswith(x) for x in NOT_INJURIES)

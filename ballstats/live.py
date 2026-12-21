@@ -133,15 +133,16 @@ def nba_report_rows(conn, index: dict[str, int], now: dt.datetime | None = None)
     stored = conn.execute(
         "SELECT espn_id, player_id, name, team, status, body_part, detail, side, return_date, short_comment, long_comment,"
         " reported_at FROM live.injury").fetchall()
-    old = {norm(r[2]): r for r in stored}
+    old = {norm(r[2]).replace(" ", ""): r for r in stored}
+    by_letters = {k.replace(" ", ""): v for k, v in index.items()}   # the report's names may come out split or joined
     rows = [r for r in stored if r[3] not in covered]
     unmatched = []
     for e in entries:
         if e["team"] not in covered or e["matchup"] != first_game[e["team"]] or e["status"] == "Available" \
-                or any(e["reason"].startswith(x) for x in nba_injury.NOT_INJURIES):
+                or nba_injury.is_not_injury(e["reason"]):
             continue
-        key = norm(e["player"])
-        pid = index.get(key)
+        key = norm(e["player"]).replace(" ", "")
+        pid = by_letters.get(key)
         if pid is None:
             unmatched.append(e["player"])
         prev = old.get(key)
