@@ -180,14 +180,14 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each of today's games
-(US Eastern). Every model gets the same v5 brief without web search. It includes season and recent records, home/away splits,
+(US Eastern). Every model gets the same v6 brief without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
 estimated on/off margins per 48 from plus/minus and minutes in games played. Projected starters use recency-weighted
 starts in the last five team games, excluding out, suspended and doubtful players. Tracked scorer/defender pairs
 require at least five partial possessions in a season, using the prior season and pregame current-season snapshots
-when available. V5 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
+when available. V6 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
 Cached NBA data can supply shot zones for and against, Q4 and clutch margins, comebacks, offensive play mix,
 individual defender samples, shot creation, five-man units and historical role pairs. Dated events must precede
 game day. Tracking and lineup snapshots must precede the first tipoff and be at most 14 days old.
@@ -220,3 +220,23 @@ and `BALLSTATS_PROXY` if stats.nba.com blocks Railway's IPs.
 Comic portraits: drop `web/public/portraits/<player_id>.webp` (5:6 aspect, about 840x1008). Players without one show a placeholder.
 Superpowers come from `ballstats/powers.py`: a player's most extreme style stats (z >= 1 among 500+ minute players),
 graded S / A / B, each quoting the stat behind it.
+
+### V6 rotation profiles and blind replays
+
+Each new pregame brief freezes the same compact rotation profiles for named predictions and subsequent
+paired replays. Previously frozen briefs stay unchanged. Listed height, weight and approximate season age
+come from NBA bio snapshots. Tracking includes average offensive/defensive speeds and miles per game from
+SpeedDistance (current snapshots at most 14 days old and a separate prior season baseline). Only aggregates
+collected before tipoff qualify. Prior career numbers use completed seasons and prefer TOT over team stints.
+The scoring percentile uses the available career pool with 100+ regular-season games, rounded to the nearest ten.
+No total career points, awards or draft slot enter the prompt.
+
+Refresh the numeric NBA DraftCombineStats bundle with `python scripts/export_combine.py 2027` after a new
+combine. The initial export covers 2003–2026. A player's latest eligible test is used starting July 1 of
+that year. Standing/max jump touches are estimates (standing reach plus vertical). Agility times and mean
+speed are not measurements of lateral speed. Missing data stay unknown.
+
+Structured ESPN Out observations are retained by Eastern date in live.injury_history going forward.
+Older pregame snapshots supply partial Out counts. DNP dates and return minutes use recorded games only.
+Neither DNP nor a gap is proof of injury. Blind prompts exclude injury narrative and keep only allowlisted
+historical categories. No new paid API, web search or automatic blind replay is enabled.

@@ -30,12 +30,12 @@ import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import arena_context, arena_stats, live
+from ballstats import arena_context, arena_profiles, arena_stats, live
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v5"
+PROMPT_VERSION = "v6"
 LEAD_HOURS = 2.0            # start picking once the day's first game is this close
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -167,6 +167,14 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=
         stats = arena_stats.team_stats(conn, season, t, day, injuries)
         return {**facts, "injuries": injuries, **stats}
     home, away = side(game["home"]), side(game["away"])
+    players = home["rotation"] + away["rotation"]
+    try:
+        with conn.transaction():
+            profiles = arena_profiles.load(conn, players, season, day, game["tipoff"])
+        for player in players:
+            player["profile"] = profiles[player["player_id"]]
+    except Exception:
+        log.exception("Player profiles unavailable; using pregame boxes")
     if context is None:
         context = slate_context(conn, [game])
     for team in (home, away):
@@ -213,10 +221,14 @@ def render_prompt(b: dict) -> str:
             lines.append(name + ": " + fields(p, "gp min pts reb ast stl blk fg_pct fg3_pct fg3a ts")
                          + " | " + values(p["last5"]) + " | " + values(p.get("on_off", [None]))
                          + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
+            if p.get("profile"):
+                lines.append(arena_profiles.render(p["profile"]))
         lines.append("Injury report: " + injuries)
         return "\n".join(lines)
 
     h, a = b["home"]["team"], b["away"]["team"]
+    legend = (arena_profiles.LEGEND + "\n" if any(p.get("profile") for side_name in ("home", "away")
+                                                  for p in b[side_name]["rotation"]) else "")
     h2h = "; ".join(f"{g['date']} at {g['at']}: {g['score']}" for g in b["head_to_head"]) or "none yet"
     pairs = "; ".join(values(pair) for pair in b["matchups"]) or "unavailable"
     return (f"NBA {'playoff' if b['playoffs'] else 'regular-season'} game, {b['date']} (US Eastern), season {b['season']}.\n"
@@ -231,7 +243,7 @@ def render_prompt(b: dict) -> str:
             "Pregame stats. Team/player averages use regular season. Dash means unavailable. Player columns:\n"
             "Season GP/MIN/PTS/REB/AST/STL/BLK/FG%/3P%/3PA/TS% | last 5 appearances GP/MIN/PTS/REB/AST | "
             "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP | appearances/minutes over previous 7 days.\n"
-            f"{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"
+            f"{legend}{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"
             f"Head-to-head this season: {h2h}\nTracked season/scorer/defender/partial possessions/points: {pairs}\n"
             + ("Historical role effects (pts/100 partial possessions above baseline, hypothetical pairs): "
                + "; ".join(b["role_pairs"]) + "\n" if b.get("role_pairs") else "")

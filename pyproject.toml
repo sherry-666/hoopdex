@@ -20,4 +20,4 @@ build-backend = "setuptools.build_meta"
 include = ["ballstats*"]
 
 [tool.setuptools.package-data]
-ballstats = ["sql/*.sql", "role_names.json", "team_styles.json"]
+ballstats = ["sql/*.sql", "role_names.json", "team_styles.json", "combine.json"]

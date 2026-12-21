@@ -109,6 +109,12 @@ def update_injuries(conn, index: dict[str, int], *, report=None) -> tuple[int, l
                 "INSERT INTO live.injury (espn_id, player_id, name, team, status, body_part, detail, side, return_date,"
                 " short_comment, long_comment, reported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (espn_id) DO NOTHING", rows)
+        conn.execute("""INSERT INTO live.injury_history
+                (observed_on,espn_id,player_id,status,body_part,detail)
+            SELECT (updated_at AT TIME ZONE 'America/New_York')::date,espn_id,player_id,status,body_part,detail
+            FROM live.injury WHERE player_id IS NOT NULL
+            ON CONFLICT (observed_on,espn_id) DO UPDATE SET player_id=excluded.player_id,
+                status=excluded.status,body_part=excluded.body_part,detail=excluded.detail""")
     return len(rows), unmatched
 
 
