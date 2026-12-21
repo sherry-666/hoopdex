@@ -49,7 +49,7 @@ DAILY_CAP_USD = float(os.environ.get("AI_ARENA_DAILY_CAP_USD", "1.0"))
 class Model:
     id: str                 # OpenRouter model id
     name: str               # shown on the site
-    price_in: float         # USD per million tokens, from the model's OpenRouter page (Dec 19, 2026); used only
+    price_in: float         # USD per million tokens, from the model's OpenRouter page; used only
     price_out: float        # when a response carries no cost, and to reserve budget before a call
     reasoning: tuple = (("effort", REASONING_EFFORT),)   # OpenRouter reasoning settings for this model
     supports_temperature: bool = True
@@ -74,6 +74,10 @@ MODELS = (
     Model("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50),
     Model("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 0.02475, 0.099),
     Model("minimax/minimax-m3.1-flash", "MiniMax M3.1 Flash", 0.15, 0.60),
+    Model("baidu/ernie-5.5-flash-preview", "ERNIE 5.5 Flash Preview", 0.28, 1.13),
+    Model("tencent/hy4-flash", "Tencent Hy4 Flash", 0.07, 0.281),
+    Model("bytedance-seed/seed-2.0-mini", "Seed 2.0 Mini", 0.10, 0.40),
+    Model("nvidia/nemotron-3.5-lightning", "Nemotron 3.5 Lightning", 0.025, 0.10),
 )
 # Historical picks keep their display names without joining new runs or rankings.
 MODEL_NAMES = {

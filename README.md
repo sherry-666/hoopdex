@@ -195,8 +195,7 @@ Set AI_ARENA_REFRESH_DAY to an Eastern YYYY-MM-DD to freeze a second brief and r
 AI_ARENA_REFRESH_CAP_USD optionally sets that day's total budget including originals. Live scoring prefers a
 successful repick per game and model, keeping original rows and counting both costs. Hoopedia ratings and picks are excluded. Models answer with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
 is retried once, then stored as an abstention. If no response is available after retries, the failure goes
-to the run log and is excluded from grading. The next hourly run can retry before tipoff. The four free
-variants share a 3.1-second request interval including retries, with no paid fallback. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
+to the run log and is excluded from grading. The next hourly run can retry before tipoff. All active models use paid OpenRouter routes. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
 pick after tipoff and any edit. `/api/ai-arena` grades them like `/api/record` (hit rate, Brier; an abstention is a miss and a
 50% guess) next to Hoopedia's model, always-home, the better record and the AI consensus (average probability); the page is
 `/predict/record`, and each game page lists the models' picks.
