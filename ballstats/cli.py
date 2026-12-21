@@ -2,6 +2,7 @@ import argparse
 import datetime as dt
 import json
 import logging
+import os
 import sys
 
 from nba_api.stats.static import teams as nba_teams
@@ -267,6 +268,11 @@ def cmd_ai_predict(args) -> int:
     from ballstats import ai_arena
 
     conn = db.connect()
+    if (os.getenv("AI_BLIND_TEST_DAY") and not args.backtest
+            and os.getenv("AI_BLIND_TEST_UNTIL", "") > dt.datetime.now(dt.timezone.utc).isoformat()):
+        from ballstats import blind_test
+        blind_test.run(conn, dt.date.fromisoformat(os.environ["AI_BLIND_TEST_DAY"]))
+        return 0
     if args.backtest:   # reads only: no schema change, nothing stored
         out = ai_arena.backtest(conn, dt.date.fromisoformat(args.backtest), args.limit,
                                 args.models.split(",") if args.models else None)
