@@ -127,18 +127,18 @@ def parse(pdf: bytes, team_names: dict[str, str]) -> tuple[list[dict], set[str]]
     rows: list[dict] = []
     pending: set[str] = set()
     cur = {"date": "", "time": "", "matchup": "", "team": ""}
+    starts: dict[str, float] | None = None   # the header row is printed on the first page only
     with pdfplumber.open(io.BytesIO(pdf)) as doc:
         for page in doc.pages:
-            lines = _lines(page)
-            starts, body = None, []
-            for line in lines:
+            body = []
+            for line in _lines(page):
                 head = _header(line)
+                text = " ".join(w["text"] for w in line)
                 if head:
                     starts = head
-                elif starts is not None:
-                    text = " ".join(w["text"] for w in line)
-                    if not re.fullmatch(r"Page \d+ of \d+", text):
-                        body.append((line, _cells(line, starts)))
+                elif starts is not None and not re.fullmatch(r"Page ?\d+ ?of ?\d+", text) \
+                        and not re.match(r"Injury ?Report:", text):
+                    body.append((line, _cells(line, starts)))
             if starts is None:
                 continue
             anchors = [i for i, (_, c) in enumerate(body) if c.get("player") and c.get("status", "").strip() in STATUSES]
