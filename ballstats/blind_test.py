@@ -5,6 +5,7 @@ import random
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
+from dataclasses import replace
 
 from psycopg.types.json import Jsonb
 
@@ -85,15 +86,25 @@ def run(conn, day):
     key = os.environ['OPENROUTER_API_KEY']
     budget = arena.Budget(spent, CAP)
     # Reserve for the full output allowance and a generous input estimate per attempt.
-    def call(job):
+    def call(job, attempt):
         k,m,teams,prompt,mapping = job
-        reserve = (max(len(prompt),5000)*m.price_in + arena.MAX_TOKENS*m.price_out)/1e6
+        # Retry truncated responses without changing the facts, teams or selected model.
+        limit = arena.MAX_TOKENS
+        if k in done:
+            if m.id.startswith(('nvidia/', 'tencent/')):
+                limit = 12000
+                if attempt == 0:
+                    m = replace(m, reasoning=(('enabled', False),))
+            elif m.id.startswith(('thinkingmachines/', 'deepseek/')):
+                limit = 8000
+        reserve = (max(len(prompt),5000)*m.price_in + limit*m.price_out)/1e6
         if not budget.reserve(reserve):
             return None
         cost = 0
         result = dict(winner=None, prob=None, reason='', cost=done.get(k,{}).get('cost',0))
         try:
-            text,usage,_ = arena._call(m,prompt,key)
+            text,usage,_ = arena._call(m, prompt, key, max_tokens=limit,
+                                         json_mode=k in done and m.id.startswith("meta-llama/"))
             cost = arena._cost(m,usage)
             a = arena.parse_answer(text,**teams)
             if not a['reason']:
@@ -103,15 +114,15 @@ def run(conn, day):
         except Exception as exc:
             if len(exc.args)>1 and isinstance(exc.args[1],dict):
                 cost = arena._cost(m,exc.args[1])
-            result['error'] = type(exc).__name__ + (str(exc.args[0])[:90] if isinstance(exc, RuntimeError) else '')
+            result['error'] = type(exc).__name__ + (str(exc.args[0])[:90] if isinstance(exc, (RuntimeError, ValueError)) and exc.args else '')
         finally:
             budget.settle(reserve,cost)
         result['cost'] += cost
         return result
 
     with ThreadPoolExecutor(max_workers=12) as pool:
-        for _ in range(2):
-            pending = {pool.submit(call,job):job for job in jobs}
+        for attempt in range(2):
+            pending = {pool.submit(call,job,attempt):job for job in jobs}
             jobs = []
             for f in as_completed(pending):
                 job = pending[f]

@@ -296,12 +296,14 @@ def _cost(model: Model, usage: dict) -> float:
     return (usage.get("prompt_tokens", 0) * model.price_in + usage.get("completion_tokens", 0) * model.price_out) / 1e6
 
 
-def _call(model: Model, prompt: str, key: str) -> tuple[str, dict, str | None]:
+def _call(model: Model, prompt: str, key: str, *, max_tokens: int = MAX_TOKENS,
+          json_mode: bool = False) -> tuple[str, dict, str | None]:
     """One request: (reply text, usage with cost, model that answered)."""
     res = requests.post(OPENROUTER_URL, timeout=TIMEOUT_S, headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
         "HTTP-Referer": "https://hoopedia.xyz", "X-Title": "Hoopedia AI arena"}, json={
-        "model": model.id, "max_tokens": MAX_TOKENS,
+        "model": model.id, "max_tokens": max_tokens,
+        **({"response_format": {"type": "json_object"}} if json_mode else {}),
         **({"temperature": TEMPERATURE} if model.supports_temperature else {}),
         "reasoning": dict(model.reasoning), "usage": {"include": True},
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]})
