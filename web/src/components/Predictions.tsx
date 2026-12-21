@@ -285,6 +285,14 @@ function gamePick(g: ArenaGame, id: string) {
   const home = g.picks[id]?.home ?? p >= 0.5;
   return { team: home ? g.home : g.away, prob: home ? p : 1 - p };
 }
+function PendingFinals({ count }: { count?: number }) {
+  const { lang } = useLang();
+  if (!count) return null;
+  return <p className="caption">{lang === "zh"
+    ? `已按 ESPN 终场比分临时计入 ${count} 场，等待后台同步。`
+    : `Includes ${count} ESPN final(s) pending sync.`}</p>;
+}
+
 export function PickTable({ p }: { p: GamePrediction }) {
   const { lang, t } = useLang(),
     zh = lang === "zh";
@@ -314,6 +322,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
         <PeriodSwitch value={period} set={set} />
         <Link to="/predict/record">{t("预测战绩")} →</Link>
       </div>
+      <PendingFinals count={arena.data?.provisional} />
       <div className="hp-row">
         <b>{zh ? "模型" : "Model"}</b>
         <b>{zh ? "本场预测" : "Pick"}</b>
@@ -412,6 +421,7 @@ export function ModelRecord() {
             set={set}
           />
         </div>
+        <PendingFinals count={data.provisional} />
         {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
         <div className="hp-row hp-rank">
           <b>{zh ? "模型" : "Model"}</b>
@@ -546,6 +556,7 @@ export function PredictionSummary() {
           <h2>{zh ? "AI 预测排行榜" : "AI leaderboard"}</h2>
           <PeriodSwitch value={period} set={setPeriod} />
         </div>
+        <PendingFinals count={data.provisional} />
         <ol>
           {ranked.map(({ id, name, line }) => {
             const rank = ranked.findIndex(r => r.line.hit_rate === line.hit_rate) + 1;

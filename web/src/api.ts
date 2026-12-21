@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 
 export type Side = "offense" | "defense";
 export const SIDE_LABEL: Record<Side, string> = { offense: "进攻", defense: "防守" };
@@ -259,6 +259,7 @@ export const useCompare = (away: string, home: string, date: string | undefined)
   useQuery({ queryKey: ["compare", away, home, date], queryFn: () => get<TeamCompare>(`/api/compare/${away}/${home}?date=${date}`), enabled: !!date });
 /** One game on ESPN's scoreboard: pre = not started, in = playing, post = final. */
 export interface LiveScore {
+  final?: boolean;
   state: "pre" | "in" | "post"; detail: string; period: number;
   home: { team: string; score: number; periods: number[] }; away: { team: string; score: number; periods: number[] };
 }
@@ -269,21 +270,25 @@ const ESPN_ABBR: Record<string, string> = { NJ: "NJN", UTAH: "UTA", NO: "NOP", N
 export const useScores = () =>
   useQuery({
     queryKey: ["scores"], refetchInterval: 20_000, retry: false,
-    queryFn: async () => {
-      const res = await fetch("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard");
-      if (!res.ok) throw new Error(`ESPN ${res.status}`);
-      const out: Record<string, LiveScore> = {};
-      for (const e of (await res.json()).events ?? []) {
-        const side: Record<string, LiveScore["home"]> = {};
-        for (const c of e.competitions[0].competitors) {
-          const ab: string = c.team.abbreviation;
-          side[c.homeAway] = { team: ESPN_ABBR[ab] ?? ab, score: Number(c.score) || 0, periods: (c.linescores ?? []).map((p: { value: number }) => Math.round(p.value)) };
-        }
-        out[e.id] = { state: e.status.type.state, detail: e.status.type.shortDetail, period: e.status.period, home: side.home, away: side.away };
-      }
-      return out;
-    },
+    queryFn: () => fetchScores(),
   });
+
+async function fetchScores(day?: string) {
+  const res = await fetch("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" + (day ? "?dates=" + day.replaceAll("-", "") : ""));
+  if (!res.ok) throw new Error(`ESPN ${res.status}`);
+  const out: Record<string, LiveScore> = {};
+  for (const e of (await res.json()).events ?? []) {
+    const side: Record<string, LiveScore["home"]> = {};
+    for (const c of e.competitions[0].competitors) {
+      const ab: string = c.team.abbreviation;
+      side[c.homeAway] = { team: ESPN_ABBR[ab] ?? ab, score: Number(c.score) || 0, periods: (c.linescores ?? []).map((p: { value: number }) => Math.round(p.value)) };
+    }
+    out[e.id] = {
+      final: e.status.type.completed === true && e.status.type.name === "STATUS_FINAL",
+      state: e.status.type.state, detail: e.status.type.shortDetail, period: e.status.period, home: side.home, away: side.away };
+  }
+  return out;
+}
 
 /** Polymarket's home win probability for one game; history points are [unix seconds, probability]. */
 export interface GameMarket {
@@ -338,13 +343,15 @@ export interface FitItem { team: string; side: Side; effect: number; points: num
 export interface MatchupItem { team: string; effect: number; points: number; off: { name: string; type: string | null }; def: { name: string; type: string | null } }
 
 /* AI arena (ballstats/ai_arena.py): language models' picks through OpenRouter, graded against the final scores. */
-export interface ArenaLine { games: number; correct: number; hit_rate: number | null; abstained: number; brier: number | null }
+export interface ArenaLine { error_sum: number | null; games: number; correct: number; hit_rate: number | null; abstained: number; brier: number | null }
 export interface ArenaBoard { models: Record<string, ArenaLine>; consensus: ArenaLine; hoopedia: ArenaLine; home: ArenaLine; standings: ArenaLine }
 export interface ArenaGame {
   game_id: string; game_date: string; home: string; away: string; home_score: number; away_score: number; winner: string;
   picks: Record<string, { home: boolean; prob: number } | null>; hoopedia: number | null;
 }
+type PendingGame = Omit<ArenaGame, "winner" | "home_score" | "away_score"> & { rank_home: boolean };
 export interface AiArena {
+  pending?: PendingGame[]; provisional?: number;
   season: string | null; models: { id: string; name: string }[];
   boards: { season: ArenaBoard; last7: ArenaBoard }; spend: { day: string; usd: number }[]; games: ArenaGame[];
 }
@@ -353,10 +360,10 @@ export const useAiPicks = (gameId: string | undefined) =>
   useQuery({ queryKey: ["ai-picks", gameId], enabled: !!gameId,
     queryFn: () => get<{ game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });
 
-export const useArenaRecord = () => useQuery({
-  queryKey: ["ai-arena", "all"], refetchInterval: 300000,
+export const useArenaRecord = () => useFinals(useQuery({
+  queryKey: ["ai-arena", "all"], refetchInterval: 60_000,
   queryFn: () => get<AiArena>("/api/ai-arena?full=true"),
-});
+}));
 
 export type FeaturedStars = Record<string, (GamePrediction["key_players"][string][number] & { jersey?: boolean }) | null>;
 export type FeaturedGame = ScheduledGame & { stars: FeaturedStars };
@@ -365,8 +372,70 @@ export const useFeaturedGame = (day: string) => useQuery({
   refetchInterval: 600_000, retry: false,
 });
 
-type PredictionSummary = Pick<PredictionRecord, "all" | "last7"> & Pick<AiArena, "models" | "boards">;
-export const usePredictionSummary = () => useQuery({
-  queryKey: ["prediction-summary"], refetchInterval: 300000,
+type PredictionSummary = Pick<PredictionRecord, "all" | "last7"> & Pick<AiArena, "models" | "boards" | "pending" | "provisional">;
+export const usePredictionSummary = () => useFinals(useQuery({
+  queryKey: ["prediction-summary"], refetchInterval: 60_000,
   queryFn: () => get<PredictionSummary>("/api/prediction-summary"),
-});
+}));
+
+type WithBoards = Pick<AiArena, "boards" | "pending"> & { games?: ArenaGame[] };
+
+function useFinals<T extends WithBoards>(query: import("@tanstack/react-query").UseQueryResult<T>) {
+  const current = useScores();
+  // The undated scoreboard rolls over before a delayed import may have finished.
+  const missing = (query.data?.pending ?? []).filter(g => !current.data?.[g.game_id]);
+  const days = [...new Set(missing.map(g => g.game_date))];
+  const older = useQueries({ queries: days.map(day => ({
+    queryKey: ["scores", day], queryFn: () => fetchScores(day), retry: false,
+    refetchInterval: 60_000, staleTime: 50_000,
+  })) });
+  const scores = Object.assign({}, ...older.map(q => q.data), current.data);
+  return { ...query, data: query.data && withFinals(query.data, scores) };
+}
+
+// Mirror _arena_line on a copy. No score supplied by a browser is persisted.
+export function withFinals<T extends WithBoards>(base: T, scores: Record<string, LiveScore>) {
+  const seen = new Set(base.games?.map(g => g.game_id));
+  const finals: ArenaGame[] = [];
+  let boards = base.boards;
+  for (const g of base.pending ?? []) {
+    const s = scores[g.game_id];
+    if (seen.has(g.game_id) || !s?.final || s.state !== "post" ||
+        s.home?.team !== g.home || s.away?.team !== g.away) continue;
+    const h = s.home.score, a = s.away.score;
+    if (!Number.isInteger(h) || !Number.isInteger(a) || h <= 0 || a <= 0 || h === a) continue;
+    if (!finals.length) boards = structuredClone(base.boards);
+    seen.add(g.game_id);
+    const won = h > a;
+    finals.push({ ...g, home_score: h, away_score: a, winner: won ? g.home : g.away });
+    function add(line: ArenaLine, home: boolean | null, prob = 0.5) {
+      line.games++;
+      if (home === null) line.abstained++;
+      if (home === won) line.correct++;
+      line.hit_rate = +(line.correct / line.games).toFixed(4);
+      if (line.error_sum != null) {
+        line.error_sum += (prob - Number(won)) ** 2;
+        line.brier = +(line.error_sum / line.games).toFixed(4);
+      }
+    }
+    // Pending games are limited to this season and the last three game days.
+    for (const b of [boards.season, boards.last7]) {
+      const probs: number[] = [];
+      for (const [id, pick] of Object.entries(g.picks)) {
+        if (pick) probs.push(pick.prob);
+        if (b.models[id]) add(b.models[id], pick?.home ?? null, pick?.prob);
+      }
+      if (probs.length) {
+        const p = probs.reduce((x, y) => x + y) / probs.length;
+        add(b.consensus, p >= 0.5, p);
+      }
+      if (g.hoopedia != null) add(b.hoopedia, g.hoopedia >= 0.5, g.hoopedia);
+      add(b.home, true);
+      add(b.standings, g.rank_home);
+    }
+  }
+  if (!finals.length) return base;
+  const games = base.games && [...finals, ...base.games].sort((x, y) =>
+    y.game_date.localeCompare(x.game_date) || y.game_id.localeCompare(x.game_id));
+  return { ...base, boards, games, provisional: finals.length };
+}

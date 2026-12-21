@@ -541,8 +541,9 @@ def _benchmarks(games: list[dict]) -> None:
 
     for g in games:
         g["home_pick_ok"] = g["winner"] == g["home"]
-        g["rank_pick_ok"] = (g["winner"] == g["home"]) == (win_pct(g["season"], g["home"], g["game_date"])
-                                                         >= win_pct(g["season"], g["away"], g["game_date"]))
+        g["rank_home"] = (win_pct(g["season"], g["home"], g["game_date"])
+                          >= win_pct(g["season"], g["away"], g["game_date"]))
+        g["rank_pick_ok"] = g["home_pick_ok"] == g["rank_home"]
 
 
 @app.get("/api/record")
@@ -585,9 +586,10 @@ def _arena_line(rows: list[tuple[bool | None, float | None, bool]], brier: bool 
     abstention, which counts as a miss and as a 50% guess in the Brier score, so passing on hard games gains nothing."""
     n = len(rows)
     correct = sum(pick is not None and pick == won for pick, _, won in rows)
+    error = sum(((0.5 if p is None else p) - won) ** 2 for _, p, won in rows) if brier else None
     return {"games": n, "correct": correct, "hit_rate": round(correct / n, 4) if n else None,
             "abstained": sum(pick is None for pick, _, _ in rows),
-            "brier": round(sum(((0.5 if p is None else p) - won) ** 2 for _, p, won in rows) / n, 4) if n and brier else None}
+            "error_sum": error, "brier": round(error / n, 4) if n and error is not None else None}
 
 
 @app.get("/api/ai-arena")
@@ -595,15 +597,18 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     """Leaderboard of the language models' picks against the final scores, over the season and the last 7 days, with
     Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
     the same games."""
-    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.cost_usd, g.season, g.game_date,"
-              " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score"
+    today = dt.datetime.now(live.EASTERN).date()
+    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, g.season, g.game_date,"
+              " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score, g.completed"
               " FROM live.ai_current_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
-              " AND g.completed AND g.team_score IS NOT NULL")
+              " WHERE (g.completed AND g.team_score <> g.opp_score)"
+              " OR (%s AND NOT g.completed AND g.tipoff <= now() AND g.game_date BETWEEN %s AND %s)",
+              (full and not common, today - dt.timedelta(days=2), today))
     games: dict[str, dict] = {}
     for p in picks:
         g = games.setdefault(p["game_id"], {k: p[k] for k in ("game_id", "season", "game_date", "home", "away",
                                                                "home_score", "away_score")} | {"picks": {}})
-        g["winner"] = g["home"] if g["home_score"] > g["away_score"] else g["away"]
+        g["winner"] = (g["home"] if g["home_score"] > g["away_score"] else g["away"]) if p["completed"] else None
         # Hit rate goes by the team the model named, the Brier score by the probability it gave.
         g["picks"][p["model"]] = None if p["abstained"] else (p["winner"] == g["home"], float(p["home_win_prob"]))
     hoop = {r["game_id"]: float(r["home_win"]) for r in q(
@@ -611,6 +616,10 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     rows = sorted(games.values(), key=lambda g: (g["game_date"], g["game_id"]), reverse=True)
     _benchmarks(rows)
     season = max((g["season"] for g in rows), default=None)
+    # Keep ungraded picks outside official totals. The browser can match a public
+    # ESPN final while the scheduled database import is delayed.
+    pending = [g for g in rows if g["winner"] is None and g["season"] == season]
+    rows = [g for g in rows if g["winner"] is not None]
     recent = dt.datetime.now(live.EASTERN).date() - dt.timedelta(days=7)
     windows = {"season": [g for g in rows if g["season"] == season], "last7": [g for g in rows if g["game_date"] > recent]}
     models = ai_model.MODELS
@@ -645,11 +654,15 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
 
     spend = q("SELECT (predicted_at AT TIME ZONE 'America/New_York')::date AS day, sum(cost_usd)::float AS usd"
               " FROM live.ai_all_picks GROUP BY 1 ORDER BY 1 DESC LIMIT 7")
+    def public_game(g: dict) -> dict:
+        return {k: g[k] for k in ("game_id", "game_date", "home", "away", "home_score", "away_score", "winner", "rank_home")} | {
+            "picks": {m: (None if v is None else {"home": v[0], "prob": v[1]}) for m, v in g["picks"].items()},
+            "hoopedia": hoop.get(g["game_id"])}
+
     return {"season": season, "models": [{"id": m.id, "name": m.name} for m in models],
             "boards": {k: board(v) for k, v in windows.items()}, "spend": spend,
-            "games": [{k: g[k] for k in ("game_id", "game_date", "home", "away", "home_score", "away_score", "winner")}
-                      | {"picks": {m: (None if v is None else {"home": v[0], "prob": v[1]}) for m, v in g["picks"].items()},
-                         "hoopedia": hoop.get(g["game_id"])} for g in (rows if common or full else rows[:60])]}
+            "pending": [public_game(g) for g in pending],
+            "games": [public_game(g) for g in (rows if common or full else rows[:60])]}
 
 
 @lru_cache(maxsize=2)
@@ -658,12 +671,12 @@ def _prediction_summary(bucket: int) -> dict:
     stats = record()
     arena = ai_arena_board(full=True)
     return {"all": stats["all"], "last7": stats["last7"],
-            "models": arena["models"], "boards": arena["boards"]}
+            "models": arena["models"], "boards": arena["boards"], "pending": arena["pending"]}
 
 
 @app.get("/api/prediction-summary")
 def prediction_summary() -> dict:
-    return _prediction_summary(int(time.time() // 300))
+    return _prediction_summary(int(time.time() // 60))
 
 
 @app.get("/api/ai-arena/game/{game_id}")
