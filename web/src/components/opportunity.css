@@ -1,0 +1,21 @@
+.opp {font-variant-numeric:tabular-nums}
+.opp h2 {margin:0;font-size:var(--size-h2)}
+.opp-head,.opp-tabs,.opp fieldset {display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.opp-score {background:var(--pop-yellow);color:var(--on-yellow);font:36px var(--font-display);padding:5px 12px;border:2px solid var(--ink);box-shadow:3px 3px var(--ink)}
+.opp small {font:bold 13px system-ui}
+.opp-tabs {gap:4px;margin:10px 0}
+.opp-tabs button,.opp select {flex:1;cursor:pointer;border:2px solid var(--ink);color:var(--ink);background:var(--paper);font:inherit;font-size:14px;font-weight:700;padding:8px;white-space:nowrap}
+.opp-tabs button[aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.opp select {width:100%;margin-bottom:10px}
+.opp-table>div,.opp-line {display:grid;grid-template-columns:1.15fr 1fr 1fr 1fr;padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 20%, transparent);font-size:clamp(12px,3.4vw,16px);text-align:right;align-items:center}
+.opp-table>div:first-child,.rotation>div.opp-line {border-bottom:2px solid var(--ink)}
+.opp-table>div>:first-child,.opp-line>:first-child {text-align:left}
+.opp-table>div>:nth-child(2) {font-weight:800}
+.opp summary {cursor:pointer;font-weight:600}
+.opp fieldset {justify-content:flex-start;border:2px solid var(--ink);padding:8px;min-width:0;font-size:14px}
+.opp label {cursor:pointer;display:flex;align-items:center;gap:4px;padding:4px}
+.opp input {width:17px;height:17px;accent-color:var(--ink)}
+.opp-line {grid-template-columns:1fr auto 3.4em;gap:5px;min-height:44px}
+.rotation details[open] {padding:0 6px 10px;background:color-mix(in srgb,var(--pop-yellow) 17%, transparent)}
+.rotation .opp-head {margin:10px 0}
+.rotation[aria-busy=true] details {opacity:.55}

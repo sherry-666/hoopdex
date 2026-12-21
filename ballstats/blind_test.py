@@ -28,6 +28,10 @@ def prompts(brief):
                         if not line.startswith(('Five as of ', 'Defender play samples', 'Inside 6 ft defended by'))]
         names = [p['name'] for p in t['rotation'] + t['injuries']]
         names += [s.split(' [')[0] for s in t['projected']]
+        for r in t.get('opportunities', []):
+            names.append(r['name'])
+            if r['evidence']:
+                names.append(r['evidence']['name'])
         ids = {}
         for name in names:
             if not name or name == '?':

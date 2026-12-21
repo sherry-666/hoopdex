@@ -35,7 +35,7 @@ from ballstats import arena_context, arena_profiles, arena_stats, live
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v6"
+PROMPT_VERSION = "v7"
 LEAD_HOURS = 2.0            # start picking once the day's first game is this close
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -164,7 +164,7 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=
     def side(t: str) -> dict:
         injuries = inj(t)
         facts = _team_facts(conn, season, t, day)
-        stats = arena_stats.team_stats(conn, season, t, day, injuries)
+        stats = arena_stats.team_stats(conn, season, t, day, injuries, game["tipoff"])
         return {**facts, "injuries": injuries, **stats}
     home, away = side(game["home"]), side(game["away"])
     players = home["rotation"] + away["rotation"]
@@ -223,6 +223,16 @@ def render_prompt(b: dict) -> str:
                          + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
             if p.get("profile"):
                 lines.append(arena_profiles.render(p["profile"]))
+        if t.get("opportunities"):
+            lines.append("240-min scenario (uncertain players active). Recent team MPG to estimated MIN, "
+                         "role score /100 (50 neutral), projected PTS/AST/REB/STL/BLK. "
+                         "Consider replacement skills; small splits are descriptive, not causal.")
+            for r in t["opportunities"]:
+                line = f"{r['name']} {r['baseline']}->{r['min']} score {r['score'] if r['score'] is not None else '-'} " + fields(r["projected"], "pts ast reb stl blk")
+                m = r["evidence"]
+                if m:
+                    line += f"; without {m['name']} GP/MIN/PTS/AST/STL/BLK " + fields(m["out"], "n min pts ast stl blk")
+                lines.append(line)
         lines.append("Injury report: " + injuries)
         return "\n".join(lines)
 

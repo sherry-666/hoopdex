@@ -1,3 +1,4 @@
+import { Rotation } from "../components/Opportunity";
 import { MatchHero, PickTable } from "../components/Predictions";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useMarket, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
@@ -313,6 +314,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
 
       {pred.data && <Prediction p={pred.data} />}
       {pred.data && <Market away={away} home={home} p={pred.data} />}
+      {pred.data && <Rotation key={away+home+pred.data.date} p={pred.data} />}
 
 
       <section className="panel">

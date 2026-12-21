@@ -9,13 +9,13 @@ from ballstats import ai_arena, live
 
 
 class Freshness(unittest.TestCase):
-    def test_v6_separates_knowledge_and_facts(self):
+    def test_v7_separates_knowledge_and_facts(self):
         team = dict(name="Test", team="BOS", injuries=[], record="0-0", home_record="0-0", road_record="0-0",
                     last10="0-0", streak="", back_to_back=False, rest=None, games7=0, sos=None,
                     efficiency={}, projected=[], rotation=[], last_box="2026-12-17", missing_boxes=2)
         prompt = ai_arena.render_prompt(dict(home=team, away={**team, "team": "ATL"}, season="2026-27",
                     date="2026-12-20", playoffs=False, head_to_head=[], matchups=[]))
-        self.assertEqual(ai_arena.PROMPT_VERSION, "v6")
+        self.assertEqual(ai_arena.PROMPT_VERSION, "v7")
         for phrase in ("Use only this pregame brief", "from memory", "2026-12-17", "without player boxes 2",
                        "availability unconfirmed", "last synced (ET): unknown"):
             self.assertIn(phrase, prompt)

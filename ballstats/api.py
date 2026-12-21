@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, powers, predict as game_model, roles, seo
-from ballstats import athleticism, featured, teams as team_model
+from ballstats import athleticism, featured, opportunity, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -306,6 +306,40 @@ def injury_for(player_id: int) -> dict | None:
     rows = q("SELECT status, body_part, detail, side, return_date, short_comment, long_comment, reported_at, updated_at"
              " FROM live.injury WHERE player_id = %s ORDER BY reported_at DESC NULLS LAST LIMIT 1", (player_id,))
     return rows[0] if rows else None
+
+
+@app.get("/api/player/{player_id}/opportunity")
+def player_opportunity(player_id: int, season: str):
+    now = dt.datetime.now(live.EASTERN)
+    rows = q("""SELECT team FROM live.player_game WHERE player_id=%s AND season=%s
+                AND season_type=2 AND min>0 AND game_date<=%s ORDER BY game_date DESC LIMIT 1""",
+             (player_id, season, now.date()))
+    if not rows:
+        return None
+    team = rows[0]["team"]
+    with pool.connection() as conn:
+        roster = opportunity.load(conn, team, season, now.date()+dt.timedelta(days=1), now)
+    profile = roster.profile(player_id)
+    return dict(profile, team=team) if profile else None
+
+
+@app.get("/api/opportunity/{away}/{home}")
+def matchup_opportunity(away: str, home: str, date: dt.date, extra: str = ""):
+    ids = {int(x) for x in extra.split(",") if x.isdecimal() and len(x)<=12}
+    saved = q("""SELECT s.prediction,s.taken_at,g.tipoff FROM live.prediction_snapshot s
+                 JOIN live.game g ON g.game_id=s.game_id AND g.home
+                 WHERE s.home=%s AND s.away=%s AND s.game_date=%s""", (home,away,date))
+    if saved:
+        pred = saved[0]["prediction"]
+        cutoff = min(saved[0]["taken_at"], saved[0]["tipoff"])
+    else:
+        cutoff = dt.datetime.now(live.EASTERN)
+        if date < cutoff.date():
+            raise HTTPException(404, "Missing pregame snapshot")
+        pred = predict_game(away,home,date.isoformat())
+    with pool.connection() as conn:
+        return {team: opportunity.load(conn,team,pred["season"],date,cutoff).plan(
+            [i for i in pred["injuries"] if i["team"] == team], ids) for team in (away,home)}
 
 
 @app.get("/api/player/{player_id}/athleticism")

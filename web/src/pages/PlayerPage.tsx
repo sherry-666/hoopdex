@@ -1,3 +1,4 @@
+import { Opportunity } from "../components/Opportunity";
 import { Athleticism } from "../components/Athleticism";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -91,6 +92,7 @@ export default function PlayerPage() {
       <PlayerHonors id={id} />
 
       <RatingPanel rating={p.rating} career={p.career_rating} lines={career.data?.regular ?? []} season={season} />
+      <Opportunity key={"opp"+id+season} id={id} season={season} />
       <Athleticism key={id+"-"+season} season={season} id={id} />
 
       <section className="panel">

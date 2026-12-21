@@ -180,7 +180,7 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each of today's games
-(US Eastern). Every model gets the same v6 brief without web search. It includes season and recent records, home/away splits,
+(US Eastern). Every model gets the same v7 brief without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
@@ -263,3 +263,24 @@ compare with that player's best three 500-minute seasons per dimension up to the
 Aggregate these ratios with the same weights. It can exceed 100%. Daily snapshots enable 5/15/30
 appearance changes in the cumulative score when exact baselines exist. Return workload separately
 compares up to 20 earlier games with the first 5/15/30 appearances following a recorded absence.
+
+### V7 opportunity and rotation scenarios
+
+Only prior regular-season team boxes enter a matchup. Compare production per 36
+(PTS − 1.1 × (FGA + .44 FTA) + .42 REB + .75 AST + STL + .8 BLK − TOV)
+in higher-minute games, higher possession use, starts and teammate absences.
+For the first three splits, require 8 minutes and final margin within 20. At least
+six such appearances and two on each side of one comparison are required.
+Clip each difference to ±10, shrink by smaller sample n/(n+6), average available
+contrasts and map to 50 + 5 × difference. A recent DAI motor percentile contributes
+up to ±4. This heuristic describes role changes, not player quality or causal effects.
+
+The 240-minute scenario uses recent ten-game team shares, a floor for returning
+regulars, prior teammate splits, observed workload ceilings and opportunity scores.
+The first qualifying absent teammate by minutes supplies a shrunk per-minute
+projection. DNP splits include all nonappearances after the teammate first played.
+Trades, limited injury history and coaching changes can distort these estimates.
+Uncertain players default to active. Three potential beneficiaries enter new AI
+briefs including blind replays. Frozen picks and the numerical predictor are unchanged.
+Run python scripts/backtest_opportunity.py for a shadow adjustment using
+public saved predictions and reconstructed pregame plans, without model calls.

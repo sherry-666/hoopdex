@@ -1,8 +1,9 @@
 """Pregame features. Keep all cutoffs relative to game day, including for historical simulations."""
+import logging
 from collections import Counter, defaultdict
 from statistics import mean
 
-from ballstats import arena_context, live
+from ballstats import arena_context, live, opportunity
 
 
 def pct(a, b):
@@ -113,7 +114,7 @@ def rotation(rows, injuries):
                 rotation=sorted(lines, key=lambda p: (-p["min"], p["player_id"]))[:8])
 
 
-def team_stats(conn, season, team, day, injuries):
+def team_stats(conn, season, team, day, injuries, cutoff=None):
     cur = conn.execute("""
         SELECT g.game_id, g.game_date, g.team=%(team)s AS mine, g.player_id, coalesce(p.name,
             (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,
@@ -135,6 +136,16 @@ def team_stats(conn, season, team, day, injuries):
               SELECT 1 FROM live.player_game b WHERE b.game_id=g.game_id AND b.team=g.team)
         """, (season, team, day)).fetchone()[0]
     stats["context"] = arena_context.box_context(rows, stats["rotation"], day)
+    if injuries and cutoff:
+        try:
+            with conn.transaction():
+                own = [r for r in rows if r["mine"]]
+                motor = opportunity.motors(conn, own, season, cutoff)
+                plan = opportunity.Team(own, day, motor).plan(injuries)
+                if plan["out"]:
+                    stats["opportunities"] = sorted(plan["rows"], key=lambda r: r["min"]-r["baseline"]+6*r["shift"], reverse=True)[:3]
+        except Exception:
+            logging.exception("Optional rotation scenarios unavailable for %s", team)
     return {**schedule(conn, season, team, day), **stats}
 
 
