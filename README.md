@@ -240,3 +240,26 @@ Structured ESPN Out observations are retained by Eastern date in live.injury_his
 Older pregame snapshots supply partial Out counts. DNP dates and return minutes use recorded games only.
 Neither DNP nor a gap is proof of injury. Blind prompts exclude injury narrative and keep only allowlisted
 historical categories. No new paid API, web search or automatic blind replay is enabled.
+
+### Dynamic Athleticism Index (DAI v1)
+
+The NBA refresh builds daily readings in live.athleticism from existing regular-season data, starting
+with 2015–16 where available. The player page and frozen AI profiles use the same scores. No combine
+numbers or inferred diagnoses enter the score. A reading requires 10 games and 250 minutes. Each input
+is midranked against up to 60 same-season neighbors matched on height, usage, touches and offensive
+and defensive role families (at least 20 measured peers). Counts and distance adjust to a 100 pace.
+Each dimension needs two usable inputs. A full composite needs all five. The weighted composite is
+ranked within the season, and displayed points are shrunk toward 50 below 500 minutes.
+
+* Speed (20): average offensive and defensive movement.
+* Burst (20): drives per 36, rim shot share and dunk attempts per 36.
+* Vertical activity (15): blocks per 36, contested boards per rebound chance and dunk attempts per 36.
+* Agility (20): defensive movement, deflections and perimeter contests per 36.
+* Work rate (15): miles per game and per 36.
+
+These are proxies for observed play, affected by tactics and minutes. The weights are heuristic.
+For retention, divide each measurement by its season mean, cap at 3, average by dimension, then
+compare with that player's best three 500-minute seasons per dimension up to the selected season.
+Aggregate these ratios with the same weights. It can exceed 100%. Daily snapshots enable 5/15/30
+appearance changes in the cumulative score when exact baselines exist. Return workload separately
+compares up to 20 earlier games with the first 5/15/30 appearances following a recorded absence.

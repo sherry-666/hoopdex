@@ -439,3 +439,19 @@ export function withFinals<T extends WithBoards>(base: T, scores: Record<string,
     y.game_date.localeCompare(x.game_date) || y.game_id.localeCompare(x.game_id));
   return { ...base, boards, games, provisional: finals.length };
 }
+
+export type DaiDimension = 'speed' | 'burst' | 'vertical' | 'agility' | 'motor';
+export interface DaiPoint {
+  season: string; score: number | null; retention: number | null; games: number; minutes: number; date: string;
+  parts: Partial<Record<DaiDimension,number>>; retained: Partial<Record<DaiDimension,number>>;
+  changes?: Record<string,number>;
+}
+interface Athleticism {
+  history: DaiPoint[];
+  recovery: { out:string; before:number|null; baseline:number; returned:number; after:Record<string,number> } | null;
+}
+export const useAthleticism = (season:string,id:number) => useQuery({
+  queryKey: ["athleticism",season,id],
+  queryFn: () => get<Athleticism>(`/api/player/${id}/athleticism?season=${season}`),
+  staleTime: 300000,
+});

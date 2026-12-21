@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, powers, predict as game_model, roles, seo
-from ballstats import featured, teams as team_model
+from ballstats import athleticism, featured, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -55,6 +55,7 @@ def _open_pool() -> None:
         db.init_schema(conn, only="007_live.sql")
         db.init_schema(conn, only="013_player_up.sql")
         db.init_schema(conn, only="014_ai_arena.sql")
+        db.init_schema(conn, only="016_athleticism.sql")
 
 
 @app.on_event("shutdown")
@@ -305,6 +306,19 @@ def injury_for(player_id: int) -> dict | None:
     rows = q("SELECT status, body_part, detail, side, return_date, short_comment, long_comment, reported_at, updated_at"
              " FROM live.injury WHERE player_id = %s ORDER BY reported_at DESC NULLS LAST LIMIT 1", (player_id,))
     return rows[0] if rows else None
+
+
+@app.get("/api/player/{player_id}/athleticism")
+def player_athleticism(player_id: int, season: str) -> dict:
+    with pool.connection() as conn:
+        path = athleticism.series(conn, [player_id], season, dt.datetime.now(dt.timezone.utc))
+    rows = q("""SELECT g.game_date,g.min,EXISTS (
+        SELECT FROM live.prediction_snapshot p, jsonb_array_elements(p.injuries) i
+        WHERE p.game_id=g.game_id AND i->>'player_id'=%s AND i->>'status'='Out') AS listed
+        FROM live.player_game g WHERE g.player_id=%s AND g.season=%s AND g.season_type=2
+        ORDER BY g.game_date DESC""", (str(player_id),player_id,season))
+    return {"history": path.get(player_id, []),
+            "recovery": athleticism.recovery([(r["game_date"],r["min"],r["listed"]) for r in rows])}
 
 
 @app.get("/api/player/{player_id}/recent")

@@ -1,3 +1,4 @@
+import { Athleticism } from "../components/Athleticism";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -90,6 +91,7 @@ export default function PlayerPage() {
       <PlayerHonors id={id} />
 
       <RatingPanel rating={p.rating} career={p.career_rating} lines={career.data?.regular ?? []} season={season} />
+      <Athleticism key={id+"-"+season} season={season} id={id} />
 
       <section className="panel">
         <span className="caption">{t("战力数值")}</span>

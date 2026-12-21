@@ -7,6 +7,7 @@ import math
 import re
 
 from ballstats.collector import result_rows
+from ballstats import athleticism
 
 
 def number(x, scale=1, digits=1):
@@ -142,6 +143,8 @@ def load(conn, players, season, day, cutoff):
         ), ranked AS (
             SELECT player_id, percent_rank() OVER (ORDER BY ppg) AS pct FROM qualified
         ) SELECT player_id, round(pct*10)::int*10 FROM ranked WHERE player_id=ANY(%s)""", (season,ids)))
+    paths = athleticism.series(conn, ids, season, cutoff) if conn.execute(
+        "SELECT to_regclass('live.athleticism')").fetchone()[0] else {}
     result = {}
     for pid in ids:
         yr = season if (pid,season) in bios else prior
@@ -161,6 +164,13 @@ def load(conn, players, season, day, cutoff):
                            test=combine(pid,day), move=tracking.get((pid,season)), prev=tracking.get((pid,prior)),
                            career=production, avail=health, out=reports.get(pid),
                            major=major.get(pid) if major.get(pid) != reports.get(pid) else None)
+        path = paths.get(pid)
+        if path and path[-1]['season'] == season and path[-1]['score'] is not None:
+            import datetime as dt
+            point = path[-1]
+            if 0 <= (day-dt.date.fromisoformat(point['date'])).days <= 14:
+                result[pid]['dai'] = [point['score'], *[point['parts'][k] for k in athleticism.WEIGHTS],
+                                      point['retention'], point['changes'].get('5'), point['changes'].get('15')]
     return result
 
 
@@ -173,6 +183,9 @@ LEGEND = (
     "T combine years ago/span/reach/standing jump/max jump/estimated standing and max jump touches (cm)/"
     "lane agility/modified lane/three-quarter sprint (s)/hand length/width (cm)/fat%/barefoot cm/kg. "
     "Old tests are not current athleticism; no direct lateral speed. Consider age, role, sample and injury uncertainty. "
+    "D DAI activity index/pace of movement/burst/vertical activity/agility/work rate (0-100 vs similar players; "
+    "under 500 min shrunk to 50)/personal peak retention % (three best seasons per dimension)/"
+    "index change over 5/15 appearances. Proxies, not physical tests. Avoid double counting inputs. "
     "Do not identify anonymous players."
 )
 
@@ -182,6 +195,8 @@ def render(profile):
         row = profile.get(key)
         return '/'.join('-' if v is None else str(v) for v in row) if row and any(v is not None for v in row) else '-'
     keys = dict(B='body', C='career', M='move', P='prev', A='avail', O='out', T='test')
+    if profile.get('dai'):
+        keys['D'] = 'dai'
     if profile.get('major'):
         keys['H'] = 'major'
     return ' '.join(label+':'+series(key) for label,key in keys.items())
