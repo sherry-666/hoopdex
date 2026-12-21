@@ -71,17 +71,35 @@ def _lines(page) -> list[list[dict]]:
 
 
 def _header(line: list[dict]) -> dict[str, float] | None:
-    texts = [w["text"] for w in line]
-    if not {"Matchup", "Team", "Player", "Current", "Reason"} <= set(texts):
-        return None
+    """Column starts from the header row. Matched loosely (case, and words run together such as 'PlayerName'), since
+    the published file's text has not been checked from here."""
     starts: dict[str, float] = {}
-    games = [w for w in line if w["text"] == "Game"]
-    if len(games) >= 2:
-        starts["date"], starts["time"] = games[0]["x0"], games[1]["x0"]
+    games = []
     for w in line:
-        if w["text"] in HEADER and HEADER[w["text"]] not in starts:
-            starts[HEADER[w["text"]]] = w["x0"]
+        t = re.sub(r"[^a-z]", "", w["text"].lower())
+        if t.startswith("game"):
+            games.append(w["x0"])
+        for key, col in (("matchup", "matchup"), ("team", "team"), ("player", "player"), ("current", "status"),
+                         ("reason", "reason")):
+            if t.startswith(key) and col not in starts:
+                starts[col] = w["x0"]
+    if len(starts) < 5:
+        return None
+    if len(games) >= 2:
+        starts["date"], starts["time"] = games[0], games[1]
     return starts
+
+
+def describe(pdf: bytes, lines: int = 30) -> str:
+    """The first text lines of the first page with their x positions, for the log when parsing finds nothing."""
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        page = doc.pages[0]
+        out = [f"page {page.width:.0f}x{page.height:.0f}"]
+        for line in _lines(page)[:lines]:
+            out.append(f"{line[0]['top']:.0f}: " + " | ".join(f"{w['x0']:.0f}:{w['text']}" for w in line))
+    return "\n".join(out)
 
 
 def _cells(line: list[dict], starts: dict[str, float]) -> dict[str, str]:
@@ -148,20 +166,30 @@ def parse(pdf: bytes, team_names: dict[str, str]) -> tuple[list[dict], set[str]]
     return rows, {resolve_team(t, "", team_names) for t in pending}
 
 
+def _letters(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
 def resolve_team(name: str, matchup: str, team_names: dict[str, str]) -> str | None:
-    if name in team_names:
-        return team_names[name]
-    cands = [a for n, a in team_names.items() if name and (name in n or n in name)]   # a wrapped name: half of it
+    """Full team name -> abbreviation, compared on letters only (so 'NewYorkKnicks' or half of a wrapped name works)."""
+    key = _letters(name)
+    if not key:
+        return None
+    full = {_letters(n): a for n, a in team_names.items()}
+    if key in full:
+        return full[key]
+    cands = [a for n, a in full.items() if key in n or n in key]
     in_game = [a for a in cands if a in re.split(r"[@ ]", matchup)]
     return (in_game or cands or [None])[0]
 
 
 def first_last(name: str) -> str:
-    """'Jackson Jr., Jaren' -> 'Jaren Jackson Jr.'"""
+    """'Jackson Jr., Jaren' -> 'Jaren Jackson Jr.' (also 'JacksonJr.,Jaren')."""
     if "," not in name:
         return name
-    last, first = name.split(",", 1)
-    return f"{first.strip()} {last.strip()}"
+    last, first = (x.strip() for x in name.split(",", 1))
+    last = re.sub(r"(?<=[a-z])(Jr\.?|Sr\.?|II|III|IV)$", r" \1", last)
+    return f"{first} {last}"
 
 
 def reason_parts(reason: str) -> tuple[str | None, str | None, str | None]:

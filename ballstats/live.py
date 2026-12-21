@@ -122,6 +122,9 @@ def nba_report_rows(conn, index: dict[str, int], now: dt.datetime | None = None)
 
     pdf, published, url = nba_injury.latest(session, now)
     entries, pending = nba_injury.parse(pdf, nba_team_names())
+    if not any(e["team"] for e in entries):
+        log.error("NBA report %s gave no rows; its first lines:\n%s", url.rsplit("/", 1)[-1], nba_injury.describe(pdf))
+        raise RuntimeError(f"NBA report {url.rsplit('/', 1)[-1]} gave no rows; keeping the old list")
     first_game: dict[str, str] = {}
     for e in entries:
         if e["team"]:
