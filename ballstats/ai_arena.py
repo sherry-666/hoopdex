@@ -4,7 +4,10 @@ Every model gets the same brief per game (both teams' records, last 10, home / r
 defensive rating and pace, the rotation's per-game numbers, this season's head-to-head games, the injury report; not
 Hoopedia's own prediction nor its ratings) and answers with JSON only:
     {"winner": "<team abbreviation>", "home_win_prob": 0..1, "reason": "<2-3 sentences naming the key matchups>"}
-An unparseable answer is retried once, then stored as an abstention. Picks go to live.ai_prediction, one row per game
+An unusable answer is retried once; two unusable answers are stored as an abstention, which counts as a miss. Only the
+model's own failures abstain (no JSON, a winner or probability out of range, an empty reply): a provider error, a
+timeout or the daily cap leaves the pick missing instead, to be tried again next hour (at most MAX_FAILED_RUNS runs a
+day), and a missing pick is not graded (model_fault() also sorts the older stored abstentions for the leaderboard). Picks go to live.ai_prediction, one row per game
 and model, written before tipoff and never changed (sql/014_ai_arena.sql enforces both). They are graded in the API
 (/api/ai-arena) against the final scores, like the stored predictions in /api/record.
 
@@ -87,7 +90,24 @@ MODEL_NAMES = {
     "prime-intellect/intellect-4:free": "INTELLECT 4",
     "liquid/lfm-3-1.7b:free": "Liquid LFM 3 1.7B",
 }
-RESERVE_TOKENS = (5000, 2000)   # (in, out) tokens reserved per call against the cap before it is made
+CHARS_PER_TOKEN = 2.5          # brief is number-heavy; err on the side of more tokens when reserving budget
+MAX_FAILED_RUNS = 3            # a game/model pair that failed for reasons outside the model this many runs is left alone
+# Error text that means the model never got a fair go: the provider or the network failed, or our cap stopped the retry.
+NOT_MODEL = ("retry skipped", "HTTP ", "Timeout", "ConnectionError", "SSLError", "ChunkedEncodingError", "ProxyError",
+             "TooManyRedirects", "RequestException", "finish_reason error")
+
+
+def model_fault(error: str | None) -> bool:
+    """Whether a stored abstention was the model's own doing (unusable answers), so it counts as a miss. Older rows kept
+    only the last attempt's error; a provider error, timeout or skipped retry there means the pick is treated as missing."""
+    return not any(marker in (error or "") for marker in NOT_MODEL)
+
+
+def reserve_usd(model: "Model", prompt: str) -> float:
+    """Budget held for one call before it is made: the whole prompt in and a full MAX_TOKENS out, so that the calls in
+    flight can never take the day past the cap."""
+    tokens_in = (len(SYSTEM) + len(prompt)) / CHARS_PER_TOKEN
+    return (tokens_in * model.price_in + MAX_TOKENS * model.price_out) / 1e6
 
 FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
 ALIASES = {**live.TEAM_ABBR, "PHO": "PHX", "BRK": "BKN", "NOR": "NOP", "CHO": "CHA"}
@@ -337,48 +357,57 @@ def _call(model: Model, prompt: str, key: str, *, max_tokens: int = MAX_TOKENS,
     choice = (body.get("choices") or [{}])[0]
     text = (choice.get("message") or {}).get("content") or ""
     if not text.strip():
-        raise ValueError(f"empty reply (finish_reason {choice.get('finish_reason')})", usage, body.get("model"))
+        reason = choice.get("finish_reason")
+        if reason in ("length", "stop", "content_filter"):   # the model ran out of room or answered with nothing
+            raise ValueError(f"empty reply (finish_reason {reason})", usage, body.get("model"))
+        raise RuntimeError(f"empty reply (finish_reason error: {reason})", usage)
     return text, usage, body.get("model")
 
 
 def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict | None:
-    """The model's pick for one game: up to two attempts, then an abstention. None if the budget stopped it before the
-    first attempt."""
+    """The model's pick for one game: up to two attempts. Two unusable answers from the model make an abstention; any
+    attempt lost to the provider, the network or the cap makes the pick unavailable (not stored, tried again later).
+    None if the budget stopped it before the first attempt."""
     out = {"model": model.id, "attempts": 0, "cost_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0,
            "served_model": None, "abstained": True, "error": None, "winner": None, "home_win_prob": None, "reason": None}
-    reserve = (RESERVE_TOKENS[0] * model.price_in + RESERVE_TOKENS[1] * model.price_out) / 1e6
-    out["unavailable"] = True
+    reserve = reserve_usd(model, prompt)
+    errors, model_failed = [], 0
     for attempt in (1, 2):
         if not budget.reserve(reserve):
             if attempt == 1:
                 return None
-            out["error"] = (out["error"] or "") + "; retry skipped: daily cap reached"
+            errors.append("retry skipped: daily cap reached")
             break
         cost = 0.0
         try:
             out["attempts"] = attempt
             text, usage, served = _call(model, prompt, key)
-            out["unavailable"] = False
             cost = _cost(model, usage)
             out["prompt_tokens"] += usage.get("prompt_tokens") or 0
             out["completion_tokens"] += usage.get("completion_tokens") or 0
             out["served_model"] = served
-            out.update(parse_answer(text, game["home"], game["away"]), abstained=False, error=None)
+            out.update(parse_answer(text, game["home"], game["away"]), abstained=False)
+            errors = []
             break
         except (ValueError, json.JSONDecodeError) as e:
             if len(e.args) > 1 and isinstance(e.args[1], dict):   # empty reply from _call: it still cost tokens
                 cost = _cost(model, e.args[1])
+                out["prompt_tokens"] += e.args[1].get("prompt_tokens") or 0
                 out["completion_tokens"] += e.args[1].get("completion_tokens") or 0
-            out["error"] = f"attempt {attempt}: {e.args[0] if e.args else e}"
+            msg = str(e.args[0]) if e.args else str(e)
+            errors.append(f"attempt {attempt}: {msg}")
+            model_failed += model_fault(msg)
         except RuntimeError as e:
             usage = e.args[1] if len(e.args) > 1 and isinstance(e.args[1], dict) else {}
             cost = _cost(model, usage) if usage else 0.0
-            out["error"] = f"attempt {attempt}: {e.args[0]}"
+            errors.append(f"attempt {attempt}: {e.args[0]}")
         except requests.RequestException as e:
-            out["error"] = f"attempt {attempt}: {type(e).__name__}: {e}"
+            errors.append(f"attempt {attempt}: {type(e).__name__}: {e}")
         finally:
             budget.settle(reserve, cost)
             out["cost_usd"] += cost
+    out["error"] = "; ".join(errors) or None
+    out["unavailable"] = bool(errors) and model_failed < 2
     out["cost_usd"] = round(out["cost_usd"], 6)
     return out
 
@@ -436,6 +465,15 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
     done = set(conn.execute(f"SELECT game_id, model FROM {picks} WHERE game_date = %s", (day,)))
     jobs = []
     versions = {}
+    # Pairs that already failed MAX_FAILED_RUNS runs today for reasons outside the model are left alone.
+    failed: dict[str, int] = {}
+    for (entry,) in conn.execute("SELECT jsonb_array_elements_text(detail->'unavailable') FROM live.ai_run_log"
+                                 " WHERE game_day = %s AND jsonb_typeof(detail->'unavailable') = 'array'", (day,)):
+        pair = entry.split(": ", 1)[0]
+        failed[pair] = failed.get(pair, 0) + 1
+    gave_up = sorted(f"{g['game_id']} {m.id}" for g in open_games for m in MODELS
+                     if (g["game_id"], m.id) not in done and failed.get(f"{g['game_id']} {m.id}", 0) >= MAX_FAILED_RUNS)
+    done |= {tuple(pair.split(" ", 1)) for pair in gave_up}
     pending = [(g, [m for m in MODELS if (g["game_id"], m.id) not in done]) for g in open_games]
     context = slate_context(conn, [g for g, missing in pending if missing])
     for g, missing in pending:
@@ -455,7 +493,7 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
         # Spread a limited remaining budget across games, starting with cheaper models.
         jobs.sort(key=lambda job: (job[0].price_in + job[0].price_out, job[0].id, job[1]["tipoff"]))
     if not jobs:
-        return {**result, "skipped": "every open game already picked"}
+        return {**result, "skipped": "every open game already picked" + (f" or given up ({len(gave_up)})" if gave_up else "")}
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         conn.execute("INSERT INTO live.ai_run_log (game_day, stopped) VALUES (%s, 'OPENROUTER_API_KEY is not set')", (day,))
@@ -491,10 +529,20 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
     if stopped:
         log.warning("ai arena: %s (spent today $%.4f)", stopped, budget.spent)
     abstained = [f"{g['game_id']} {a['model']}: {a['error']}" for g, a in answers if a["abstained"] and not a["unavailable"]]
+    by_model: dict[str, float] = {}
+    for _, a in answers:
+        by_model[a["model"]] = round(by_model.get(a["model"], 0.0) + a["cost_usd"], 6)
+    # One line per failure, so the reasons can be read in the service's logs.
+    for kind, lines in (("abstained", abstained), ("unavailable", unavailable), ("rejected", rejected), ("gave up", gave_up)):
+        for line in lines:
+            print(f"ai-arena {kind}: {line}"[:600], flush=True)
+    if by_model:
+        print("ai-arena cost by model:", json.dumps(dict(sorted(by_model.items(), key=lambda kv: -kv[1]))), flush=True)
     conn.execute("INSERT INTO live.ai_run_log (game_day, games, calls, spent_usd, day_spent_usd, stopped, detail)"
                  " VALUES (%s, %s, %s, %s, %s, %s, %s)",
                  (day, len({g["game_id"] for g, _ in answers}), sum(a["attempts"] for _, a in answers), spent,
-                  round(budget.spent, 6), stopped, Jsonb({"stored": stored, "rejected": rejected, "unavailable": unavailable, "abstained": abstained})))
+                  round(budget.spent, 6), stopped, Jsonb({"stored": stored, "rejected": rejected, "unavailable": unavailable,
+                                                          "abstained": abstained, "gave_up": gave_up, "cost_by_model": by_model})))
     return {**result, "games": len({g["game_id"] for g, _ in answers}), "calls": sum(a["attempts"] for _, a in answers),
             "stored": stored, "unavailable": len(unavailable), "abstained": len(abstained), "rejected": len(rejected), "spent_usd": spent,
             "day_spent_usd": round(budget.spent, 6), "stopped": stopped}

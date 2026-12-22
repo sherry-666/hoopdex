@@ -646,7 +646,7 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
     the same games."""
     today = dt.datetime.now(live.EASTERN).date()
-    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, g.season, g.game_date,"
+    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.error, g.season, g.game_date,"
               " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score, g.completed"
               " FROM live.ai_current_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
               " WHERE (g.completed AND g.team_score <> g.opp_score)"
@@ -654,6 +654,8 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
               (full and not common, today - dt.timedelta(days=2), today))
     games: dict[str, dict] = {}
     for p in picks:
+        if p["abstained"] and not ai_model.model_fault(p["error"]):
+            continue   # the provider, the network or the cap failed it, not the model: a missing pick, not graded
         g = games.setdefault(p["game_id"], {k: p[k] for k in ("game_id", "season", "game_date", "home", "away",
                                                                "home_score", "away_score")} | {"picks": {}})
         g["winner"] = (g["home"] if g["home_score"] > g["away_score"] else g["away"]) if p["completed"] else None
@@ -730,8 +732,11 @@ def prediction_summary() -> dict:
 @app.get("/api/ai-arena/game/{game_id}")
 def ai_arena_game(game_id: str) -> dict:
     """Every model's pick and reason for one game, with the AI consensus (the average home win probability)."""
-    picks = q("SELECT model, winner, home_win_prob, reason, abstained, predicted_at, prompt_version FROM live.ai_current_picks"
-              " WHERE game_id = %s", (game_id,))
+    picks = [p for p in q("SELECT model, winner, home_win_prob, reason, abstained, error, predicted_at, prompt_version"
+                          " FROM live.ai_current_picks WHERE game_id = %s", (game_id,))
+             if not p["abstained"] or ai_model.model_fault(p["error"])]
+    for p in picks:
+        p.pop("error")
     order = {m.id: i for i, m in enumerate(ai_model.MODELS)}
     picks.sort(key=lambda p: order.get(p["model"], 99))
     for p in picks:

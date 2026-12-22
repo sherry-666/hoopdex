@@ -59,3 +59,144 @@ class ArenaCalls(unittest.TestCase):
                 self.assertFalse(model.id.endswith(":online"))
                 self.assertFalse({"tools", "plugins", "web_search_options"} & payload.keys())
                 self.assertEqual(payload["messages"][-1]["content"], "same brief")
+
+
+class Abstentions(unittest.TestCase):
+    """Only the model's own failures abstain; provider errors, timeouts and the cap leave the pick missing."""
+    game = {"home": "CHA", "away": "POR"}
+    model = arena.MODELS[0]
+    ok = ('{"winner":"CHA","home_win_prob":0.6,"reason":"Test"}', {}, "m")
+
+    def ask(self, side_effect, budget=None):
+        with patch.object(arena, "_call", side_effect=side_effect):
+            return arena.ask(self.model, self.game, "brief", "key", budget or arena.Budget(0, 1))
+
+    def test_two_bad_answers_abstain(self):
+        r = self.ask([("no json here", {}, "m"), ("still none", {}, "m")])
+        self.assertTrue(r["abstained"])
+        self.assertFalse(r["unavailable"])
+        self.assertIn("attempt 1: no JSON", r["error"])
+        self.assertIn("attempt 2: no JSON", r["error"])
+        self.assertTrue(arena.model_fault(r["error"]))
+
+    def test_empty_reply_out_of_room_abstains_and_costs(self):
+        empty = ValueError("empty reply (finish_reason length)", {"cost": 0.01, "completion_tokens": 4000}, "m")
+        r = self.ask([empty, empty])
+        self.assertTrue(r["abstained"])
+        self.assertFalse(r["unavailable"])
+        self.assertAlmostEqual(r["cost_usd"], 0.02)
+
+    def test_bad_answer_then_provider_error_is_missing(self):
+        r = self.ask([("no json here", {}, "m"), RuntimeError("HTTP 502: upstream", {})])
+        self.assertTrue(r["unavailable"])
+
+    def test_bad_answer_then_timeout_is_missing(self):
+        r = self.ask([("no json here", {}, "m"), requests.ReadTimeout("slow")])
+        self.assertTrue(r["unavailable"])
+
+    def test_bad_answer_then_cap_is_missing(self):
+        budget = arena.Budget(0, 1)
+        first = arena.reserve_usd(self.model, "brief")
+        with patch.object(arena, "_call", side_effect=[("no json here", {"cost": 1 - first / 2}, "m")]):
+            r = arena.ask(self.model, self.game, "brief", "key", budget)
+        self.assertTrue(r["unavailable"])
+        self.assertIn("retry skipped", r["error"])
+
+    def test_empty_reply_with_provider_error_is_missing(self):
+        with patch.object(arena.requests, "post") as post:
+            res = post.return_value
+            res.status_code = 200
+            res.headers = {"content-type": "application/json"}
+            res.json.return_value = {"choices": [{"message": {"content": ""}, "finish_reason": "error"}]}
+            r = arena.ask(self.model, self.game, "brief", "key", arena.Budget(0, 1))
+        self.assertTrue(r["unavailable"])
+
+    def test_success_after_bad_answer_clears_error(self):
+        r = self.ask([("no json here", {}, "m"), self.ok])
+        self.assertFalse(r["abstained"])
+        self.assertFalse(r["unavailable"])
+        self.assertIsNone(r["error"])
+
+    def test_older_rows_sorted_by_error_text(self):
+        for err in ("attempt 2: no JSON object in the reply", "attempt 2: empty reply (finish_reason length)",
+                    "attempt 2: winner 'LAL' is neither CHA nor POR", "attempt 2: Expecting value: line 1 column 1 (char 0)",
+                    None):
+            self.assertTrue(arena.model_fault(err), err)
+        for err in ("attempt 2: HTTP 429: rate limited", "attempt 1: no JSON object in the reply; retry skipped: daily cap reached",
+                    "attempt 2: ReadTimeout: read timed out", "attempt 2: ConnectionError: reset"):
+            self.assertFalse(arena.model_fault(err), err)
+
+
+class Cap(unittest.TestCase):
+    def test_reserve_grows_with_the_brief(self):
+        m = arena.MODELS[0]
+        self.assertGreater(arena.reserve_usd(m, "x" * 40000), arena.reserve_usd(m, "x" * 4000))
+
+    def test_parallel_calls_never_pass_the_cap(self):
+        """Every call costs as much as it could (whole brief in, MAX_TOKENS out): spending stops at or under the cap."""
+        prompt = "x" * 30000
+        budget = arena.Budget(0.9, 1.0)
+        jobs = [(m, {"home": "CHA", "away": "POR", "game_id": str(i)}, prompt) for i in range(10) for m in arena.MODELS]
+
+        def worst_case(model, prompt, key, **kw):
+            tokens_in = (len(arena.SYSTEM) + len(prompt)) / arena.CHARS_PER_TOKEN
+            cost = (tokens_in * model.price_in + arena.MAX_TOKENS * model.price_out) / 1e6
+            return '{"winner":"CHA","home_win_prob":0.6,"reason":"x"}', {"cost": cost}, model.id
+
+        with patch.object(arena, "_call", side_effect=worst_case):
+            answers = arena.ask_all(jobs, "key", budget)
+        self.assertTrue(budget.stopped)
+        self.assertLessEqual(budget.spent, 1.0 + 1e-9)
+        self.assertLess(len(answers), len(jobs))
+
+
+class FakeConn:
+    """Answers the few queries run() makes once the briefs exist; records inserts."""
+
+    def __init__(self, games, done, unavailable_log):
+        self.games, self.done, self.log, self.inserts = games, done, unavailable_log, []
+
+    def execute(self, sql, params=()):
+        class R(list):
+            def fetchone(self):
+                return self[0] if self else None
+
+            def fetchall(self):
+                return list(self)
+        if "FROM live.game" in sql:
+            return R(self.games)
+        if "SELECT game_id, model FROM" in sql:
+            return R(self.done)
+        if "jsonb_array_elements_text" in sql:
+            return R([(e,) for e in self.log])
+        if "SELECT prompt" in sql:
+            return R([("brief", "v7")])
+        if "greatest(" in sql:
+            return R([(0,)])
+        self.inserts.append((sql, params))
+        return R()
+
+
+class RunRetries(unittest.TestCase):
+    def test_gives_up_after_repeated_failures_and_logs_reasons(self):
+        import datetime as dt
+        import io
+        from contextlib import redirect_stdout
+        now = dt.datetime(2026, 12, 22, 23, 30, tzinfo=dt.timezone.utc)
+        tip = now + dt.timedelta(hours=1)
+        game = ("g1", "2026-27", 2, "CHA", "POR", tip, dt.date(2026, 12, 22), False)
+        stuck = arena.MODELS[1].id
+        log = [f"g1 {stuck}: attempt 1: HTTP 502: x; attempt 2: HTTP 502: x"] * arena.MAX_FAILED_RUNS
+        conn = FakeConn([game], [("g1", m.id) for m in arena.MODELS[2:]], log)
+        bad = (arena.MODELS[0], "no json here")
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}), \
+             patch.object(arena, "slate_context", return_value={}), \
+             patch.object(arena, "_call", side_effect=lambda m, *a, **k: ("nothing", {"cost": 0.001}, m.id)), \
+             redirect_stdout(io.StringIO()) as out:
+            res = arena.run(conn, now=now)
+        self.assertEqual(res["calls"], 2)            # only the first model is asked; the stuck one is given up
+        self.assertEqual(res["abstained"], 1)
+        text = out.getvalue()
+        self.assertIn(f"ai-arena gave up: g1 {stuck}", text)
+        self.assertIn(f"ai-arena abstained: g1 {bad[0].id}: attempt 1: no JSON", text)
+        self.assertIn("ai-arena cost by model:", text)
