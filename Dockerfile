@@ -6,6 +6,9 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# Google Analytics 4 measurement ID, baked into the frontend build. Railway passes the web
+# service's variable of the same name as a build arg; left unset, no analytics load.
+ARG VITE_GA_MEASUREMENT_ID
 RUN npm run build
 
 FROM python:3.12-slim
