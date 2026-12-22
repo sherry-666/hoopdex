@@ -94,9 +94,12 @@ class Collector:
         )
 
     def fetch(self, endpoint: str, params: dict, max_age_h: float | None = None,
-              refresh: bool = False) -> dict | None:
+              refresh: bool = False, retries: int | None = None, keep_on_error: bool = False) -> dict | None:
         """max_age_h=None caches forever (finished games); a number re-fetches
-        responses older than that (season aggregates that change nightly)."""
+        responses older than that (season aggregates that change nightly).
+        retries overrides config.MAX_RETRIES; keep_on_error leaves the stored row as it was when every try fails,
+        so a refused refresh does not hide the last good copy from readers that ask for status 'ok'."""
+        retries = retries or config.MAX_RETRIES
         key = params_hash(params)
         if not refresh:
             body = self._cached(endpoint, key, max_age_h)
@@ -108,7 +111,7 @@ class Collector:
             raise RunStopped(f"time budget of {config.RUN_BUDGET_S:.0f}s spent")
         cls = endpoint_class(endpoint)
         error = None
-        for attempt in range(1, config.MAX_RETRIES + 1):
+        for attempt in range(1, retries + 1):
             self._throttle()
             try:
                 # Build the request with nba_api but skip its parser: some
@@ -124,7 +127,8 @@ class Collector:
                 body = response.get_dict()
                 if is_empty_game_payload(body):
                     # Not a transient error: retrying now won't help, the next run will.
-                    self._store(endpoint, key, params, "error", None, "empty payload", attempt)
+                    if not keep_on_error:
+                        self._store(endpoint, key, params, "error", None, "empty payload", attempt)
                     self.stats["empty"] += 1   # not a failure of ours: the NBA has not published it yet
                     return None
                 self._store(endpoint, key, params, "ok", body, None, attempt)
@@ -136,10 +140,11 @@ class Collector:
                 backoff = min(5 * 2 ** (attempt - 1), 120)
                 log.warning("%s %s attempt %d failed: %s; retrying in %ds",
                             endpoint, params, attempt, error, backoff)
-                if attempt < config.MAX_RETRIES:
+                if attempt < retries:
                     time.sleep(backoff)
 
-        self._store(endpoint, key, params, "error", None, error, config.MAX_RETRIES)
+        if not keep_on_error:
+            self._store(endpoint, key, params, "error", None, error, retries)
         self.stats["failed"] += 1
         self._streak += 1
         if config.MAX_CONSECUTIVE_FAILURES and self._streak >= config.MAX_CONSECUTIVE_FAILURES:

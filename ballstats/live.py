@@ -491,25 +491,93 @@ def update_scores_nba(conn) -> int:
     return n
 
 
+STATS_MAX_AGE_H = 0.25   # a LeagueGameFinder copy younger than this is reused rather than asked for again
+STATS_RETRIES = 2
+
+
+def update_scores_stats(conn) -> int:
+    """Final scores from stats.nba.com's LeagueGameFinder (stats_scores.py), the backup when ESPN and cdn.nba.com both
+    refuse. Covers every day in the backfill window that still has an unfinished game. Only fills games not already
+    final with a score, so it never overwrites what ESPN wrote; tipoff times are left alone. A fresh copy is asked for
+    (and cached in raw.raw_response for nba-cron); when stats.nba.com refuses too, the last good copy is used."""
+    from ballstats import catalog, stats_scores
+    from ballstats.collector import Collector, params_hash, result_rows
+
+    today = dt.datetime.now(EASTERN).date()
+    open_games = conn.execute(
+        "SELECT DISTINCT game_date, season_type FROM live.game WHERE home AND season_type IN (2,3)"
+        " AND (NOT completed OR team_score IS NULL) AND game_date BETWEEN %s AND %s",
+        (today - dt.timedelta(days=BACKFILL_DAYS), today)).fetchall()
+    if not open_games:
+        return 0
+    days = {r[0] for r in open_games}
+    kinds = ["Regular Season"] + (["PlayIn", "Playoffs"] if any(r[1] == 3 for r in open_games) else [])
+    season = current_season(today)
+    collector = Collector(conn)
+    games, sources = [], []
+    for kind in kinds:
+        job = catalog.game_finder_job(season, kind)
+        body = collector.fetch(job.endpoint, job.params, max_age_h=STATS_MAX_AGE_H, retries=STATS_RETRIES,
+                               keep_on_error=True)
+        if body is None:   # refused: fall back to the copy nba-cron stored last
+            body = collector._cached(job.endpoint, params_hash(job.params), None)
+            if body is not None:
+                log.warning("stats.nba.com %s refused; using its last stored game list", kind)
+        if body is None:
+            continue
+        sources.append(kind)
+        games += [g for g in stats_scores.final_games(result_rows(body)) if g["date"] in days]
+    if not sources:
+        raise RuntimeError("stats.nba.com game list unavailable and none stored")
+    rows = stats_scores.update_rows(games)
+    if not rows:
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE live.game SET completed = true, team_score = %s, opp_score = %s, updated_at = now()"
+            " WHERE team = %s AND opp = %s AND game_date = %s AND (NOT completed OR team_score IS NULL)", rows)
+        n = cur.rowcount
+    log.info("scores from stats.nba.com (%s): %d team games filled", ", ".join(sources), n)
+    return n
+
+
+def nba_or_stats_scores(conn, cause: Exception) -> tuple[int, str]:
+    """After ESPN refused: the NBA's own scoreboard, then stats.nba.com's game list for what is still unfinished."""
+    n, source = 0, "nba"
+    try:
+        n = update_scores_nba(conn)
+    except Exception as e:
+        log.warning("NBA scoreboard unavailable (%s); trying stats.nba.com", e)
+    try:
+        m = update_scores_stats(conn)
+    except Exception as e:
+        if not n:
+            raise RuntimeError(f"ESPN, the NBA scoreboard and stats.nba.com all failed: {e}") from cause
+        log.warning("stats.nba.com scores unavailable (%s)", e)
+        m = 0
+    if m:
+        source = "stats.nba.com" if not n else "nba+stats.nba.com"
+    elif not n:
+        source = "stats.nba.com (nothing new)"
+    return n + m, source
+
+
 def schedule_or_nba_scores(conn) -> int:
-    """The full ESPN schedule; when ESPN refuses, at least the NBA's scores of the games around today."""
+    """The full ESPN schedule; when ESPN refuses, at least the scores of unfinished games from the NBA's own sources."""
     try:
         return update_schedule(conn)
     except Exception as e:
         log.warning("ESPN schedule unavailable (%s); updating scores from the NBA instead", e)
-        return update_scores_nba(conn)
+        return nba_or_stats_scores(conn, e)[0]
 
 
 def update_scores_any(conn) -> tuple[int, str]:
-    """ESPN's scoreboard; when ESPN refuses, the NBA's own. Returns (team games updated, source)."""
+    """ESPN's scoreboard; when ESPN refuses, the NBA's own, then stats.nba.com. Returns (team games updated, source)."""
     try:
         return update_scores(conn), "espn"
     except Exception as e:
         log.warning("ESPN scores unavailable (%s); trying the NBA's own scoreboard", e)
-        n = update_scores_nba(conn)
-        if not n:
-            raise RuntimeError(f"ESPN refused and the NBA scoreboard matched no stored game") from e
-        return n, "nba"
+        return nba_or_stats_scores(conn, e)
 
 
 def import_snapshot(conn, encoded, now):
