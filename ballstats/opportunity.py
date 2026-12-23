@@ -11,6 +11,7 @@ UNCERTAIN = {"questionable", "day-to-day", "doubtful", "game time decision"}
 
 def load(conn, team, season, day, cutoff):
     from psycopg.rows import dict_row
+    left, joined = moves(conn, team, season, day)
     with conn.cursor(row_factory=dict_row) as c:
         c.execute("""SELECT g.game_id,g.game_date,g.player_id,coalesce(p.name,
                     (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,g.started,g.min,g.pts,g.reb,
@@ -19,7 +20,59 @@ def load(conn, team, season, day, cutoff):
                 WHERE g.team=%s AND g.season=%s AND g.season_type=2 AND g.game_date<%s
                 ORDER BY g.game_date,g.game_id,g.player_id""", (team, season, day))
         rows = c.fetchall()
-    return Team(rows, day, motors(conn, rows, season, cutoff))
+    return Team(rows, day, motors(conn, rows, season, cutoff), left, joined)
+
+
+def pregame(day):
+    """Today's or a later game: today's rosters apply. An earlier day keeps to its box scores."""
+    return day >= dt.datetime.now(live.EASTERN).date()
+
+
+def moves(conn, team, season, day, current=None):
+    """Who left `team` and who joined it during the regular season, from box scores before `day` (see changes).
+    For a game today or later, also the team stats.nba.com lists each player on now (feat.player_stats), so a trade
+    counts before the player's first game for his new team."""
+    spans = defaultdict(dict)
+    for pid, t, first, last in conn.execute(
+            """SELECT player_id, team, min(game_date), max(game_date) FROM live.player_game
+               WHERE season=%(season)s AND season_type=2 AND game_date<%(day)s AND player_id IN (
+                   SELECT player_id FROM live.player_game
+                   WHERE season=%(season)s AND season_type=2 AND game_date<%(day)s AND team=%(team)s
+                   UNION SELECT player_id FROM feat.player_stats WHERE season=%(season)s AND team=%(team)s)
+               GROUP BY player_id, team""", dict(season=season, day=day, team=team)):
+        spans[pid][t] = (first, last)
+    if current is None:
+        current = pregame(day)
+    now = {}
+    if current and spans:
+        now = dict(conn.execute("SELECT player_id, team FROM feat.player_stats WHERE season=%s AND player_id = ANY(%s)"
+                                " AND team IS NOT NULL", (season, list(spans))).fetchall())
+    return changes(spans, team, now)
+
+
+def changes(spans, team, now=None):
+    """(left, joined) for `team`. spans: player -> {team: (first, last game date)}; now: player -> current team.
+    left: players whose latest game is for another team, or who are listed now on a team they have not played for
+    yet.
+    joined: player -> first game here (None before it), for players whose games here began after games elsewhere,
+    or who are listed here now after playing only elsewhere."""
+    now = now or {}
+    left, joined = set(), {}
+    for pid, by_team in spans.items():
+        here = by_team.get(team)
+        other = [span for t, span in by_team.items() if t != team]
+        latest = max((last for _, last in other), default=None)
+        listed = now.get(pid)
+        if here:
+            # A game here after every game elsewhere outranks a listing that has not caught up yet.
+            back = latest is None or here[1] > latest
+            if not back or listed and listed != team and listed not in by_team:
+                left.add(pid)
+            elif any(first < here[0] for first, _ in other):
+                joined[pid] = here[0]
+        elif other and listed == team:
+            joined[pid] = None
+    return left, joined
 
 
 def motors(conn, rows, season, cutoff):
@@ -59,9 +112,14 @@ def contrast(a, b):
 
 
 class Team:
-    def __init__(self, rows, day, motor):
+    def __init__(self, rows, day, motor, left=(), joined=None):
+        """left: players traded or released since playing here, dropped from the plan. joined: player -> first game
+        here; a newcomer's minutes count only over the team games since then."""
         self.motor = motor
+        self.left = set(left)
+        self.joined = {p: d for p, d in (joined or {}).items() if d is not None}
         self.games = {}
+        self.dates = {}
         self.players = defaultdict(list)
         self.names = {}
         for r in sorted(rows, key=lambda r: (r['game_date'], r['game_id'])):
@@ -70,6 +128,7 @@ class Team:
             pid = r['player_id']
             if r.get('mine', True) and pid and r.get('name'):
                 self.games.setdefault(r['game_id'], len(self.games))
+                self.dates[r['game_id']] = r['game_date']
                 self.names[pid] = r['name']
                 if (r['min'] or 0) > 0 and all(r[k] is not None for k in
                         ('pts','reb','ast','stl','blk','tov','fga','fta')):
@@ -100,7 +159,7 @@ class Team:
             pairs[key] = [summary([r for r in close if test(r) == flag]) for flag in (True, False)]
         mates = []
         for mate, games in self.players.items():
-            if mate == pid or len(games) < 3 or mean(r['min'] for r in games) < 18:
+            if mate == pid or mate in self.left or len(games) < 3 or mean(r['min'] for r in games) < 18:
                 continue
             out, active = self.split(pid, mate)
             if out and active and min(out['n'], active['n']) >= 2:
@@ -122,11 +181,17 @@ class Team:
     def plan(self, injuries, extra=()):
         statuses = {live.norm(i['name']): i['status'].lower() for i in injuries if i.get('status')}
         status = {p: statuses.get(live.norm(n), '') for p,n in self.names.items()}
-        uncertain = [p for p in self.players if status[p] in UNCERTAIN]
-        missing = {p for p in self.players if status[p] in OUT or p in extra and p in uncertain}
+        here = {p: rs for p, rs in self.players.items() if p not in self.left}
+        uncertain = [p for p in here if status[p] in UNCERTAIN]
+        missing = {p for p in here if status[p] in OUT or p in extra and p in uncertain}
         # Recent share of team minutes (including zeroes), normalized for overtime.
         raw = {p: sum(r['min'] for r in rs if r['game_id'] in self.recent)
-               for p,rs in self.players.items() if self.played[p] & self.recent}
+               for p,rs in here.items() if self.played[p] & self.recent}
+        # A newcomer was not on the team for the earlier games: scale his minutes since he joined to the window.
+        for p, start in self.joined.items():
+            since = [g for g in self.recent if self.dates[g] >= start]
+            if p in raw and since:
+                raw[p] *= len(self.recent) / len(since)
         available = sorted(set(raw)-missing)
         options = [dict(id=p, name=self.names[p]) for p in uncertain if p in raw]
         result = dict(options=options, out=[self.names[p] for p in sorted(missing)], rows=[],

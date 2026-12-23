@@ -45,3 +45,43 @@ def test_deep_bench_anonymous():
     named, blind, mapping = blind_test.prompts(brief)
     assert 'Player 0' in named and "Player 0" not in blind and "Player 1" not in blind and '240-min' in blind
     assert 'Player 0' in mapping.values()
+
+
+def test_trade_moves():
+    d = lambda day: dt.date(2026, 12, day)
+    spans = {1: {'DEN': (d(1), d(15))},                       # traded away, no game for his new team yet
+             2: {'DEN': (d(1), d(15)), 'LAC': (d(19), d(21))},   # traded away, has played for the new team
+             3: {'LAC': (d(1), d(15)), 'DEN': (d(19), d(21))},   # traded in
+             4: {'LAC': (d(1), d(15))},                       # traded in, no game here yet
+             5: {'DEN': (d(1), d(21))}}
+    now = {1: 'LAC', 2: 'LAC', 3: 'DEN', 4: 'DEN', 5: 'DEN'}
+    assert opportunity.changes(spans, 'DEN', now) == ({1, 2}, {3: d(19), 4: None})
+    # From box scores alone (an earlier day): only what the games show.
+    assert opportunity.changes(spans, 'DEN') == ({2}, {3: d(19)})
+    # A listing that has not caught up yet does not undo his games here.
+    assert opportunity.changes(spans, 'DEN', {3: 'LAC'}) == ({2}, {3: d(19)})
+    assert opportunity.changes(spans, 'LAC', now) == ({3, 4}, {1: None, 2: d(19)})
+
+
+def test_plan_after_trade():
+    rows = [r for r in roster() if not (r['player_id'] == 2 and int(r['game_id']) > 8)]   # Player 1 traded away
+    rows += [dict(r, player_id=99, name='New Guy', min=30) for r in roster()
+             if r['player_id'] == 2 and int(r['game_id']) >= 10]                           # traded in for the last 3
+    before = {r['id']: r for r in opportunity.Team(rows, DAY, {}).plan([])['rows']}
+    after = {r['id']: r for r in opportunity.Team(rows, DAY, {}, {2}, {99: DAY-dt.timedelta(days=2)}).plan([])['rows']}
+    assert 2 in before and 2 not in after
+    assert before[99]['baseline'] < 10 and after[99]['baseline'] > 25
+    assert sum(round(r['min']*10) for r in after.values()) == 2400
+
+
+def test_joined_in_brief():
+    team = dict(name='Denver Nuggets', team='DEN', injuries=[], record='0-0', home_record='0-0',
+                road_record='0-0', last10='0-0', streak='', back_to_back=False, rest=None, games7=0,
+                sos=None, efficiency={}, projected=[],
+                rotation=[dict(player_id=1, name='New Guy', status=None, gp=24, min=29, pts=12, reb=4, ast=1, stl=1,
+                               blk=0, fg_pct=50, fg3_pct=38, fg3a=3, ts=58, last5=[5, 28, 13, 5, 1],
+                               joined=['2026-12-19', 2])])
+    brief = dict(home=team, away=dict(team, name='Los Angeles Lakers', team='LAL', rotation=[]),
+                 season='2026-27', date=DAY.isoformat(), playoffs=False, head_to_head=[], matchups=[])
+    named, blind, _ = blind_test.prompts(brief)
+    assert 'New Guy (joined this team 2026-12-19, 2 games here;' in named and 'New Guy' not in blind

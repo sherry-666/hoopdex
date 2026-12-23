@@ -54,8 +54,11 @@ def schedule(conn, season, team, day):
     return dict(rest=rest, games7=load, sos=round(float(sos)*100, 1) if sos is not None else None)
 
 
-def rotation(rows, injuries):
-    """Rows ordered by date. DNPs count only when explicitly listed, avoiding pre-trade games."""
+def rotation(rows, injuries, left=(), elsewhere=None):
+    """Rows ordered by date. DNPs count only when explicitly listed, avoiding pre-trade games.
+    left: players no longer on the team (opportunity.moves), never listed. elsewhere: player -> his games for other
+    teams this season, for players who joined: their season lines include those games, noted as `joined`."""
+    elsewhere = elsewhere or {}
     games, players = defaultdict(list), defaultdict(list)
     for r in rows:
         games[r["game_id"]].append(r)
@@ -76,8 +79,10 @@ def rotation(rows, injuries):
 
     recent = list(games)[-5:]
     candidates, lines = [], []
-    for pid, history in players.items():
-        played = [r for r in history if (r["min"] or 0) > 0]
+    for pid in [p for p in players if p not in left] + [p for p in elsewhere if p not in players and p not in left]:
+        history = players.get(pid, [])
+        season_rows = sorted(elsewhere[pid] + history, key=lambda r: r["game_date"]) if pid in elsewhere else history
+        played = [r for r in season_rows if (r["min"] or 0) > 0]
         if not played:
             continue
         name = played[-1]["name"] or "?"
@@ -108,6 +113,9 @@ def rotation(rows, injuries):
         if dnp:
             wins = sum(r["team_score"] > r["opp_score"] for r in dnp)
             line["without"] = f"{wins}-{len(dnp)-wins}"
+        if pid in elsewhere:
+            here = [r for r in history if (r["min"] or 0) > 0]
+            line["joined"] = [here[0]["game_date"].isoformat() if here else None, len(here)]
         lines.append(line)
     starters = [name + (f" [{status}]" if status else "") for _, _, name, status in sorted(candidates, reverse=True)[:5]]
     return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters,
@@ -127,7 +135,24 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
         """, dict(team=team, season=season, day=day))
     keys = [c.name for c in cur.description]
     rows = [dict(zip(keys, row)) for row in cur]
-    stats = rotation(rows, injuries)
+    left, joined = opportunity.moves(conn, team, season, day)
+    elsewhere = defaultdict(list)
+    if joined:
+        cur = conn.execute("""
+            SELECT g.game_id, g.game_date, false AS mine, g.player_id, coalesce(p.name,
+                (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,
+                g.started, g.dnp_reason, g.min, g.pts, g.reb, g.ast, g.stl, g.blk, g.fga, g.fgm, g.fg3a, g.fg3m,
+                g.fta, g.oreb, g.dreb, g.tov, g.plus_minus, g.team_score, g.opp_score
+            FROM live.player_game g LEFT JOIN core.player p USING (player_id)
+            WHERE g.season=%(season)s AND g.season_type=2 AND g.game_date < %(day)s
+              AND g.team<>%(team)s AND g.player_id = ANY(%(ids)s)
+            ORDER BY g.game_date, g.game_id
+            """, dict(team=team, season=season, day=day, ids=list(joined)))
+        keys = [c.name for c in cur.description]
+        for row in cur:
+            r = dict(zip(keys, row))
+            elsewhere[r["player_id"]].append(r)
+    stats = rotation(rows, injuries, left, dict(elsewhere))
     dates = [r["game_date"] for r in rows if r["mine"]]
     stats["last_box"] = max(dates).isoformat() if dates else None
     stats["missing_boxes"] = conn.execute("""
@@ -141,7 +166,7 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
             with conn.transaction():
                 own = [r for r in rows if r["mine"]]
                 motor = opportunity.motors(conn, own, season, cutoff)
-                plan = opportunity.Team(own, day, motor).plan(injuries)
+                plan = opportunity.Team(own, day, motor, left, joined).plan(injuries)
                 if plan["out"]:
                     stats["opportunities"] = sorted(plan["rows"], key=lambda r: r["min"]-r["baseline"]+6*r["shift"], reverse=True)[:3]
         except Exception:

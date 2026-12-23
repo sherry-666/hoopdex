@@ -249,7 +249,9 @@ function Star({ r, season, team }: { r: TeamRosterRow; season: string; team: str
 
 function Roster({ data }: { data: TeamPageData }) {
   const { t, name } = useLang();
-  const rows = data.roster.filter((r: TeamRosterRow) => !r.departed).slice(0, ROSTER_SHOWN);
+  // Minutes per game, not season totals: a player traded in has few games here, and a total would keep him off the list.
+  const mpg = (r: TeamRosterRow) => (r.gp ? r.minutes / r.gp : 0);
+  const rows = data.roster.filter((r: TeamRosterRow) => !r.departed).sort((a, b) => mpg(b) - mpg(a)).slice(0, ROSTER_SHOWN);
   return (
     <div className="table-box">
       <table className="data">

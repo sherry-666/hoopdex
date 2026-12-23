@@ -50,3 +50,24 @@ class ArenaStatsTests(unittest.TestCase):
         pairs = stats.matchups(conn, "2026-27", dt.date(2026, 12, 20),
                                [dict(player_id=1, name="A")], [dict(player_id=2, name="B")])
         self.assertEqual(pairs, [["2025-26", "A", "B", 8, 10]])
+
+
+class TradeTests(unittest.TestCase):
+    def test_left_and_joined(self):
+        day = dt.date(2026, 12, 1)
+        rows = [dict(r, game_date=day+dt.timedelta(days=int(r["game_id"])))
+                for r in ArenaStatsTests.boxes(None) if r["player_id"] != 9]
+        # Player 50 joined for the last game; his earlier games were for another team.
+        rows += [dict(rows[-1], player_id=50, name="New Guy", mine=True, game_id="11", min=25)]
+        elsewhere = {50: [dict(rows[0], player_id=50, name="New Guy", mine=False, game_id=f"x{i}", min=31,
+                               game_date=day-dt.timedelta(days=20-i)) for i in range(5)]}
+        t = stats.rotation(rows, [], left={1}, elsewhere=elsewhere)
+        names = [p["name"] for p in t["rotation"]]
+        self.assertNotIn("Player 1", names)
+        self.assertNotIn("Player 1", t["projected"])
+        guy = next(p for p in t["rotation"] if p["name"] == "New Guy")
+        self.assertEqual(guy["gp"], 6)
+        self.assertEqual(guy["joined"], [(day+dt.timedelta(days=11)).isoformat(), 1])
+        self.assertEqual(guy["on_off"][2], 25)   # on/off only from his games here
+        # Without the trade information he has one game here and stays out.
+        self.assertNotIn("New Guy", [p["name"] for p in stats.rotation(rows, [])["rotation"]])

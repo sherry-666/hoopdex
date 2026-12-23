@@ -228,6 +228,10 @@ def render_prompt(b: dict) -> str:
         lines.append("Projected starters (estimated from last 5 team games, unconfirmed): " + (", ".join(t["projected"]) or "-"))
         for p in t["rotation"]:
             name = p["name"] + (f" [{p['status']}]" if p["status"] else "")
+            if p.get("joined"):   # traded in this season: his season numbers include his earlier team
+                first, n = p["joined"]
+                name += (f" (joined this team {first}, {n} games here; season numbers include his previous team)" if first
+                         else " (just joined this team, no game here yet; season numbers are with his previous team)")
             lines.append(name + ": " + fields(p, "gp min pts reb ast stl blk fg_pct fg3_pct fg3a ts")
                          + " | " + values(p["last5"]) + " | " + values(p.get("on_off", [None]))
                          + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
