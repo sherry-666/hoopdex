@@ -26,11 +26,11 @@ def test_grade_latest_for_each_model_and_game():
 def test_blind_call_and_restore():
     aliases={'TMB':'BOS','TMA':'CLE','A01':'Test Player'}
     game=dict(aliases=aliases,home='BOS',away='CLE',tipoff=dt.datetime.now(dt.timezone.utc)+dt.timedelta(hours=1))
-    reply=('{"winner":"TMA","home_win_prob":0.33,"reason":"A01帮助TMA。"}',{},'model')
+    reply=('{"winner":"TMA","home_win_prob":0.33,"reason":"A01 carries TMA."}',{},'model')
     with patch.object(arena,'_call',return_value=reply):
         a=arena.ask(arena.MODELS[0],game,'blind','mock',arena.Budget(0,1))
     assert aliases[a['winner']]=='CLE'
-    assert blind_test.restore(a['reason'],aliases)=='Test Player帮助CLE。'
+    assert blind_test.restore(a['reason'],aliases)=='Test Player carries CLE.'
 
 
 def test_provider_limit_still_applies():

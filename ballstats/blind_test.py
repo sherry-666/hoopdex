@@ -45,7 +45,7 @@ def prompts(brief):
     blind = re.sub(pattern, lambda m: aliases[m[0]], named)
     if any(len(n)>3 and n in blind for n in aliases):
         raise ValueError('unmasked name')
-    instruction = ('\nWrite reason in Simplified Chinese in 2 short sentences. Cite the decisive numbers. '
+    instruction = ('\nWrite reason in English in 2 short sentences. Cite the decisive numbers. '
                    'Use the exact team codes and player labels from the brief without translating or guessing names.')
     return named+instruction, blind+instruction, reverse
 

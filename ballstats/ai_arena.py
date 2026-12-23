@@ -103,7 +103,15 @@ FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
 ALIASES = {**live.TEAM_ABBR, "PHO": "PHX", "BRK": "BKN", "NOR": "NOP", "CHO": "CHA"}
 
 SYSTEM = ("You are an NBA analyst predicting the winner of one game. Use the facts given and your own basketball "
-          "knowledge. Reply with a single JSON object and nothing else.")
+          "knowledge. Reply with a single JSON object and nothing else. Write every text field in English.")
+
+# The site shows the reasons as written, so they must be English (Dec 23: a prompt asking for Chinese put Chinese on the
+# English pages). Chinese, Japanese and Korean script, including full-width punctuation, marks a reason as not English.
+NOT_ENGLISH = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+
+
+def english(text: str | None) -> bool:
+    return not NOT_ENGLISH.search(text or "")
 
 
 # ---------------------------------------------------------------- the brief
@@ -369,7 +377,7 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
     out = {"model": model.id, "attempts": 0, "cost_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0,
            "served_model": None, "abstained": True, "error": None, "winner": None, "home_win_prob": None, "reason": None}
     reserve = reserve_usd(model, prompt)
-    errors, model_failed = [], 0
+    errors, model_failed, kept = [], 0, None
     call_model, max_tokens = model, MAX_TOKENS
     for attempt in (1, 2):
         if attempt == 2 and errors and "finish_reason length" in errors[-1]:
@@ -394,7 +402,17 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
             out["completion_tokens"] += usage.get("completion_tokens") or 0
             out["served_model"] = served
             teams = ("TMB", "TMA") if game.get("aliases") else (game["home"], game["away"])
-            out.update(parse_answer(text, *teams), abstained=False, error=None)
+            answer = parse_answer(text, *teams)
+            if not english(answer["reason"]):
+                # A usable pick whose reason is not in English: asked once more; if the retry gives no English reason,
+                # the first pick stands with no reason shown.
+                log.warning("ai-arena reason not in English: %s on game %s, attempt %s", model.id, game.get("game_id"),
+                            attempt)
+                answer["reason"] = None
+                if attempt == 1:
+                    kept = answer
+                    continue
+            out.update(answer, abstained=False, error=None)
             errors = []
             break
         except (ValueError, json.JSONDecodeError) as e:
@@ -415,6 +433,9 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
         finally:
             budget.settle(reserve, cost)
             out["cost_usd"] += cost
+    if kept and out["abstained"]:
+        out.update(kept, abstained=False)
+        errors = []
     out["error"] = "; ".join(errors) or None
     out["unavailable"] = bool(errors) and model_failed < 2
     out["cost_usd"] = round(out["cost_usd"], 6)
@@ -576,7 +597,7 @@ def _rounds(conn, now):
             continue
         if not a["abstained"]:
             a["winner"] = g["aliases"][a["winner"]]
-            a["reason"] = blind_test.restore(a["reason"],g["aliases"])
+            a["reason"] = blind_test.restore(a["reason"],g["aliases"]) if a["reason"] else None
         try:
             conn.execute(
                 f"INSERT INTO {g['picks']} (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
