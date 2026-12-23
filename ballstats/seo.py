@@ -506,10 +506,10 @@ def predict_index(lang: str, day, games: list[dict], record: dict | None, modifi
                 crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions")])
 
 
-def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None = None) -> Page:
+def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None = None, review: dict | None = None) -> Page:
     """/predict/<game_id>: the stored prediction of one game, answer first.
     g: the live.game row (game_id, game_date, tipoff, home_team, away_team, completed, home_score, away_score);
-    pred: the snapshot's prediction (predict.py); ai: api.ai_arena_game()."""
+    pred: the snapshot's prediction (predict.py); ai: api.ai_arena_game(); review: review.load(), finished games."""
     zh = lang == "zh"
     home, away = g["home_team"], g["away_team"]
     hn, an = team_name(home, lang), team_name(away, lang)
@@ -575,13 +575,27 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
                         + (f" — {html.escape(reason)}" if reason else "") + "</li>")
         ai_html = f"<h2>{'AI 模型怎么看' if zh else 'What AI models predict'}</h2><p>{html.escape(ai_answer)}</p><ul>{''.join(rows)}</ul>"
 
+    if ai_answer and final:
+        ok = cfav == winner
+        ai_answer += f"AI 合议{'猜对了' if ok else '没猜中'}。" if zh else f" The AI consensus was {'right' if ok else 'wrong'}."
+    why_html, why = "", ((review or {}).get("why") or {}).get(lang) or []
+    if why:
+        why_q = (f"为什么{'猜对' if right else '猜错'}了" if zh else f"Why the pick was {'right' if right else 'wrong'}")
+        scorers = "".join(
+            f"<p>{html.escape(team_name(t, lang))}: " + ", ".join(
+                _link(f"/players/{r['player_id']}", player_name(r["name"], lang), lang)
+                + html.escape(f" {r['pts']} {'分' if zh else 'pts'}") for r in rows) + "</p>"
+            for t, rows in review["scorers"].items())
+        why_html = (f"<h2>{why_q}</h2><ul>{''.join(f'<li>{html.escape(s)}</li>' for s in why)}</ul>"
+                    f"<h2>{'得分最高的球员' if zh else 'Top scorers'}</h2>{scorers}")
+
     updated = (f"<p>{'预测更新于' if zh else 'Prediction updated'} {html.escape(_stamp(modified, lang))}"
                f"{'（开赛时锁定）' if zh else ' (locked at tipoff)'}</p>") if modified else ""
     body = (f"<header>{_nav(lang)}</header><main><h1>{html.escape(title.split(' · ')[0])}</h1>"
             + (f"<p><strong>{html.escape(result)}</strong></p>" if result else "")
             + f"<p>{html.escape(answer)}</p>"
             + (f"<p>{html.escape(fmt_tip(g.get('tipoff'), lang))}</p>" if g.get("tipoff") and not final else "")
-            + (f"<p>{html.escape(ai_answer)}</p>" if ai_answer else "")
+            + (f"<p>{html.escape(ai_answer)}</p>" if ai_answer else "") + why_html
             + (f"<h2>{'影响预测的因素' if zh else 'What drives the prediction'}</h2><ul>{factor_items}</ul>" if factor_items else "")
             + (f"<h2>{'伤病' if zh else 'Injuries'}</h2><p>{html.escape(inj_text)}</p>" if inj_text else "")
             + (f"<h2>{'关键球员' if zh else 'Key players'}</h2><p>{html.escape(an)}: {players(away)}</p>"
@@ -596,6 +610,8 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
                     (f"开赛前的伤病名单：{inj_text}。" if zh else f"Injury report before the game: {inj_text}.")))
     if ai_answer:
         faq.append(((f"AI 模型怎么预测{an}对{hn}？" if zh else f"What do AI models predict for {an} vs {hn}?"), ai_answer))
+    if why:
+        faq.append(((f"Hoopedia 这场{why_q}？" if zh else f"Why was Hoopedia's pick {'right' if right else 'wrong'}?"), (" " if not zh else "").join(why)))
     path = f"/predict/{g['game_id']}"
     return Page(200, title, desc, path, body=body, modified=modified,
                 jsonld=_event_ld(g, path, lang, desc), extra_jsonld=[_faq(faq)],

@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
-import { GamePrediction, LiveScore, useAiPicks } from "../api";
+import { Link } from "react-router-dom";
+import { GamePrediction, GameReview, LiveScore, ShotLine, useAiPicks } from "../api";
 import { useLang } from "../i18n";
 import { nickname, playerName } from "../teams";
 import { TeamLogo } from "./comic";
@@ -63,13 +64,20 @@ function Injuries({ p, team }: { p: GamePrediction; team: string }) {
   );
 }
 
-/** The top of a game page: when it starts, who wins and by how much, what the AI models say, who is hurt. */
-export function AnswerCard({ p, live }: { p: GamePrediction; live?: LiveScore }) {
+/** The top of a game page. Before the game: when it starts, who wins and by how much, what the AI models say, who is
+ *  hurt. After it: the final score and whether Hoopedia and the AI models had it right. */
+export function AnswerCard({ p, live, review }: { p: GamePrediction; live?: LiveScore; review?: GameReview | null }) {
   const { t, lang } = useLang();
   const zh = lang === "zh";
   const ai = useAiPicks(p.game_id);
   const votes = tally(ai.data?.picks ?? [], p.away, p.home);
   const playing = live && live.state !== "pre";
+  // The stored final once the import has run, the scoreboard's until then.
+  const score = review ? { away: review.away_score, home: review.home_score }
+    : playing ? { away: live.away.score, home: live.home.score } : null;
+  const over = !!score && score.away !== score.home && (!!review || live?.state === "post");
+  const winner = over ? (score.home > score.away ? p.home : p.away) : null;
+  const mark = (right: boolean) => <b className="gc-mark" data-ok={right}>{right ? "✓" : "×"}</b>;
   const fav = p.home_win >= 0.5 ? p.home : p.away;
   const lead = votes.majority ?? p.home;
   const mean = votes.mean;
@@ -81,19 +89,29 @@ export function AnswerCard({ p, live }: { p: GamePrediction; live?: LiveScore })
   return (
     <section className="panel gc">
       <div className="gc-head">
-        <Side team={p.away} score={playing ? live.away.score : null} />
+        <Side team={p.away} score={score?.away} />
         <span className="gc-at">@</span>
-        <Side team={p.home} score={playing ? live.home.score : null} />
+        <Side team={p.home} score={score?.home} />
       </div>
-      <p className="gc-time">{playing ? (live.state === "post" ? t("已结束") : live.detail) : tip}</p>
-      <h1 className="gc-answer">
-        {zh ? <>{nickname(fav, lang)}胜率 <b>{pct(Math.max(p.home_win, 1 - p.home_win))}</b></>
-          : <>{nickname(fav, lang)} <b>{pct(Math.max(p.home_win, 1 - p.home_win))}</b> to win</>}
-        <small>{zh ? `Hoopedia 预测，预计赢 ${Math.abs(p.margin).toFixed(1)} 分` : `Hoopedia’s pick, by about ${Math.abs(p.margin).toFixed(1)} points`}</small>
-      </h1>
+      <p className="gc-time">{over ? `${t("已结束")} · ${tip}` : playing ? live.detail : tip}</p>
+      {winner ? (
+        <h1 className="gc-answer">
+          {mark(winner === fav)} {zh ? `Hoopedia 猜${winner === fav ? "对" : "错"}了` : `Hoopedia was ${winner === fav ? "right" : "wrong"}`}
+          <small>{zh
+            ? `赛前预测${nickname(fav, lang)}胜率 ${pct(Math.max(p.home_win, 1 - p.home_win))}，赢 ${Math.abs(p.margin).toFixed(1)} 分；实际${nickname(winner, lang)}赢 ${Math.abs(score!.home - score!.away)} 分`
+            : `Pregame pick: ${nickname(fav, lang)} ${pct(Math.max(p.home_win, 1 - p.home_win))}, by ${Math.abs(p.margin).toFixed(1)}. The ${nickname(winner, lang)} won by ${Math.abs(score!.home - score!.away)}.`}</small>
+        </h1>
+      ) : (
+        <h1 className="gc-answer">
+          {zh ? <>{nickname(fav, lang)}胜率 <b>{pct(Math.max(p.home_win, 1 - p.home_win))}</b></>
+            : <>{nickname(fav, lang)} <b>{pct(Math.max(p.home_win, 1 - p.home_win))}</b> to win</>}
+          <small>{zh ? `Hoopedia 预测，预计赢 ${Math.abs(p.margin).toFixed(1)} 分` : `Hoopedia’s pick, by about ${Math.abs(p.margin).toFixed(1)} points`}</small>
+        </h1>
+      )}
       <dl>
         {mean != null && (
           <Row label={t("AI 合议")}>
+            {winner && <>{mark((mean >= 0.5 ? p.home : p.away) === winner)} {(mean >= 0.5 ? p.home : p.away) === winner ? (zh ? "猜对" : "Right") : (zh ? "猜错" : "Wrong")}</>}
             <VoteBar away={p.away} home={p.home} a={votes.away} h={votes.home} />
             {votes.majority
               ? zh ? `${votes.n} 个模型里 ${Math.max(votes.away, votes.home)} 个押${nickname(lead, lang)}`
@@ -102,11 +120,66 @@ export function AnswerCard({ p, live }: { p: GamePrediction; live?: LiveScore })
             {zh ? "，平均胜率 " : ", average "}{nickname(mean >= 0.5 ? p.home : p.away, lang)} {pct(Math.max(mean, 1 - mean))}
           </Row>
         )}
-        <Row label={zh ? "关键伤病" : "Key injuries"}>
+        {!winner && <Row label={zh ? "关键伤病" : "Key injuries"}>
           <Injuries p={p} team={p.away} />
           <Injuries p={p} team={p.home} />
-        </Row>
+        </Row>}
       </dl>
+    </section>
+  );
+}
+
+/** Why the pick was right or wrong: the facts in sentences, then the numbers behind them. */
+export function ReviewPanel({ r }: { r: GameReview }) {
+  const { lang } = useLang();
+  const zh = lang === "zh";
+  const who = (x: { player_id: number; name: string | null; team: string }) => (
+    <td><Link to={`/players/${x.player_id}`}>{playerName(x.name, lang)}</Link> <small className="note">{x.team}</small></td>
+  );
+  const share = (s: ShotLine) => (
+    <td className="num-col">
+      <b>{s.pct == null ? "—" : `${(s.pct * 100).toFixed(1)}%`}</b>
+      {s.pct != null && s.season != null && (
+        <small className="note"> {zh ? "季均" : "avg"} {(s.season * 100).toFixed(1)}%</small>
+      )}
+    </td>
+  );
+  return (
+    <section className="panel gc-review">
+      <span className="caption" style={{ fontSize: 20 }}>{zh ? `为什么猜${r.correct ? "对" : "错"}了` : `Why the pick was ${r.correct ? "right" : "wrong"}`}</span>
+      {!r.why ? <p style={{ marginTop: 14 }}>{zh ? "技术统计还没同步，稍后会自动补上。" : "Box scores are not in yet. This fills in on its own."}</p> : <>
+        <ul>{r.why[lang].map((s) => <li key={s}>{s}</li>)}</ul>
+        <div className="gc-grid">
+          <div>
+            <h3>{zh ? "命中率，对比赛前本季平均" : "Shooting vs season average"}</h3>
+            <table className="data"><thead><tr><th /><th className="num-col">{zh ? "投篮" : "FG"}</th><th className="num-col">{zh ? "三分" : "3PT"}</th></tr></thead>
+              <tbody>{[r.away, r.home].map((team) => <tr key={team}><td>{nickname(team, lang)}</td>{share(r.shooting[team].fg)}{share(r.shooting[team].three)}</tr>)}</tbody>
+            </table>
+          </div>
+          {r.minutes.length > 0 && <div>
+            <h3>{zh ? "上场时间，预计和实际" : "Minutes, projected vs played"}</h3>
+            <table className="data"><thead><tr><th>{zh ? "球员" : "Player"}</th><th className="num-col">{zh ? "预计" : "Proj."}</th><th className="num-col">{zh ? "实际" : "Played"}</th></tr></thead>
+              <tbody>{r.minutes.map((m) => <tr key={m.player_id}>{who(m)}<td className="num-col">{m.expected.toFixed(0)}</td><td className="num-col"><b>{m.actual}</b></td></tr>)}</tbody>
+            </table>
+          </div>}
+          {r.injuries.length > 0 && <div>
+            <h3>{zh ? "赛前伤病和实际出场" : "Injury report vs who played"}</h3>
+            <table className="data"><thead><tr><th>{zh ? "球员" : "Player"}</th><th>{zh ? "赛前" : "Before"}</th><th>{zh ? "实际" : "Game"}</th></tr></thead>
+              <tbody>{r.injuries.map((i) => <tr key={i.player_id}>{who(i)}
+                <td>{i.expected === "out" ? (zh ? "缺阵" : "Out") : zh ? "出战成疑" : "Day-to-day"}</td>
+                <td>{i.played ? (zh ? `出场 ${i.min} 分钟` : `${i.min} min`) : zh ? "未出场" : "Did not play"}</td></tr>)}</tbody>
+            </table>
+          </div>}
+          <div>
+            <h3>{zh ? "得分最高的球员" : "Top scorers"}</h3>
+            <table className="data"><thead><tr><th>{zh ? "球员" : "Player"}</th><th className="num-col">{zh ? "得分" : "PTS"}</th><th className="num-col">{zh ? "篮板" : "REB"}</th><th className="num-col">{zh ? "助攻" : "AST"}</th></tr></thead>
+              <tbody>{[r.away, r.home].flatMap((team) => r.scorers[team].map((x) => <tr key={x.player_id}>{who({ ...x, team })}
+                <td className="num-col"><b>{x.pts}</b></td><td className="num-col">{x.reb}</td><td className="num-col">{x.ast}</td></tr>))}</tbody>
+            </table>
+          </div>
+        </div>
+        <p className="note">{zh ? "预测数据来自开赛前锁定的快照，这里只列实际和赛前预期的差别。" : "The prediction is the snapshot locked at tipoff. This lists how the game differed from it."}</p>
+      </>}
     </section>
   );
 }

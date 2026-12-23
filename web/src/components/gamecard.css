@@ -29,3 +29,19 @@
   .gc-stars { gap: 10px; }
   .gc-stars > .panel { padding: 10px 8px; gap: 6px !important; }
 }
+.gc-answer .gc-mark, .gc-mark { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; background: #bf3129; color: #fff; font: 700 1em/1 var(--font-body); }
+.gc-answer .gc-mark { width: 1.15em; height: 1.15em; }
+.gc-mark[data-ok="true"], .gc-answer .gc-mark[data-ok="true"] { background: #117251; }
+.gc-review ul { margin: 16px 0 14px; padding-left: 1.2em; }
+.gc-review li { margin: 4px 0; }
+.gc-grid { display: grid; gap: 18px 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); margin-bottom: 12px; }
+.gc-grid > div { min-width: 0; overflow-x: auto; }
+.gc-grid h3 { margin-bottom: 6px; }
+@media (max-width: 640px) { .gc-review table.data { font-size: 13px; } .gc-review table.data :is(td, th) { padding: 6px 5px; } .gc-review td:first-child { white-space: normal; } }
+@media (max-width: 640px) { /* a score needs the width of the name: put the name under the logo */
+  .gc-side:has(b) { display: grid; grid-template-columns: auto 1fr; font-size: 17px; }
+  .gc-side:has(b) > span { grid-row: 2; grid-column: 1 / -1; }
+  .gc-side:last-child:has(b) { grid-template-columns: 1fr auto; }
+  .gc-side:last-child:has(b) > :first-child { grid-column: 2; grid-row: 1; }
+  .gc-side:last-child:has(b) b { grid-column: 1; grid-row: 1; }
+}

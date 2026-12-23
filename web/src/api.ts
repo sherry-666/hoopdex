@@ -291,6 +291,21 @@ async function fetchScores(day?: string) {
   return out;
 }
 
+/** A finished game next to its locked prediction (ballstats/review.py). */
+export interface ShotLine { made: number; att: number; pct: number | null; season: number | null }
+export interface GameReview {
+  game_id: string; home: string; away: string; home_score: number; away_score: number; winner: string;
+  pick: string; pick_win: number; correct: boolean; expected_margin: number;
+  box: boolean;   // box scores are in; without them only the verdict is known
+  why?: Record<"zh" | "en", string[]>;
+  shooting: Record<string, { fg: ShotLine; three: ShotLine }>;
+  injuries: { team: string; player_id: number; name: string | null; expected: "out" | "doubt"; played: boolean; min: number }[];
+  minutes: { team: string; player_id: number; name: string | null; expected: number; actual: number }[];
+  scorers: Record<string, { player_id: number; name: string | null; min: number; pts: number; reb: number; ast: number }[]>;
+}
+export const useReview = (gameId: string | undefined, started: boolean) =>
+  useQuery({ queryKey: ["review", gameId], enabled: !!gameId && started, queryFn: () => get<GameReview | null>(`/api/review/${gameId}`),
+    refetchInterval: (query) => (query.state.data?.box ? false : 120_000) });
 export const usePredictionById = (gameId: string) =>
   useQuery({ queryKey: ["predict-game", gameId], queryFn: () => get<GamePrediction>(`/api/predict/game/${gameId}`) });
 export const usePrediction = (away: string, home: string, date: string | null) =>

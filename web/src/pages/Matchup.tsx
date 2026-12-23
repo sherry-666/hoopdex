@@ -1,9 +1,9 @@
 import { Rotation } from "../components/Opportunity";
-import { AnswerCard } from "../components/GameCard";
+import { AnswerCard, ReviewPanel } from "../components/GameCard";
 import { PickTable } from "../components/Predictions";
 import { ReactNode, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
+import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useScores, usePrediction, usePredictionById, useReview, useTeamPage } from "../api";
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
 import { OffDef, OvrBadge } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
@@ -266,17 +266,21 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
   const a = useTeamPage(away, season), h = useTeamPage(home, season);
   const cmp = useCompare(away, home, pred.data?.date).data;
   const live = useScores().data?.[pred.data?.game_id ?? ""];
+  // Game day is over or the game is on: a stored final may exist (or arrive while the page is open).
+  const tipped = !!pred.data?.tipoff && new Date(pred.data.tipoff) < new Date();
+  const review = useReview(pred.data?.game_id, tipped).data;
   usePageTitle(`${teamName(away, lang, true)} @ ${teamName(home, lang, true)}`);
   if (!season || a.isLoading || h.isLoading || pred.isLoading) return <Loading what="球队" />;
   if (a.error || h.error || !a.data || !h.data) return <Failed error={a.error ?? h.error} />;
-  const started = !!live && live.state !== "pre";
+  const started = tipped || (!!live && live.state !== "pre");
   const best = { away: bestPlayer(a.data, away, pred.data, started), home: bestPlayer(h.data, home, pred.data, started) };
   const pa = a.data.profile, ph = h.data.profile, sa = a.data.standing, sh = h.data.standing;
   return (
     <>
       <p><Link to="/predict">← {t("比赛预测")}</Link></p>
-      {pred.data && <AnswerCard p={pred.data} live={live} />}
+      {pred.data && <AnswerCard p={pred.data} live={live} review={review} />}
       <Scoreboard gameId={pred.data?.game_id} />
+      {review && <ReviewPanel r={review} />}
 
       {pred.data && <Prediction p={pred.data} />}
       {pred.data && <Rotation key={away+home+pred.data.date} p={pred.data} />}

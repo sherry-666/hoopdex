@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
-from ballstats import athleticism, featured, opportunity, teams as team_model
+from ballstats import athleticism, featured, opportunity, review, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -769,6 +769,18 @@ def _tipoff(home: str, away: str, day) -> str | None:
     return rows[0]["tipoff"].isoformat() if rows else None
 
 
+@lru_cache(maxsize=256)
+def _review(game_id: str, bucket: int) -> dict | None:
+    with pool.connection() as conn:
+        return review.load(conn, game_id)
+
+
+@app.get("/api/review/{game_id}")
+def game_review(game_id: str) -> dict | None:
+    """How a finished game compared with its locked prediction (review.py); null until the final score is stored."""
+    return _review(game_id, int(time.time() // 120))
+
+
 def _saved(row: dict) -> dict:
     p = row["prediction"]
     return {**p, "game_id": row["game_id"], "snapshot_at": row["taken_at"].isoformat(),
@@ -1087,7 +1099,12 @@ def game_page_seo(lang: str, game_id: str) -> seo.Page | None:
         ai = ai_arena_game(game_id)
     except Exception:
         ai = None
-    return seo.game(lang, games[0], snap[0]["prediction"], ai, snap[0]["taken_at"].isoformat())
+    try:
+        after = game_review(game_id) if games[0]["completed"] else None
+    except Exception:
+        log.exception("No review for game %s", game_id)
+        after = None
+    return seo.game(lang, games[0], snap[0]["prediction"], ai, snap[0]["taken_at"].isoformat(), after)
 
 
 @app.get("/llms.txt", include_in_schema=False)
