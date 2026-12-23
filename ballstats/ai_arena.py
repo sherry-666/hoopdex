@@ -518,6 +518,19 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
         conn.execute("SELECT pg_advisory_unlock(74210516)")
 
 
+def redo_chinese_early(conn, game_id: str) -> bool:
+    """An early round frozen with the old prompt, which asked for the reasons in Chinese, is removed while the early
+    window is still open, so the next run asks again in English (Jing, Dec 23: redo today's early round). The new brief
+    asks for English, so this happens once per game."""
+    row = conn.execute("SELECT prompt FROM live.ai_brief WHERE game_id=%s", (game_id,)).fetchone()
+    if not row or "Simplified Chinese" not in row[0]:
+        return False
+    removed = conn.execute("DELETE FROM live.ai_prediction WHERE game_id=%s", (game_id,)).rowcount
+    conn.execute("DELETE FROM live.ai_brief WHERE game_id=%s", (game_id,))
+    print(f"ai-arena redo early round in English: {game_id}, removed {removed} Chinese picks", flush=True)
+    return True
+
+
 def _rounds(conn, now):
     from ballstats import blind_test
     day = now.astimezone(live.EASTERN).date()
@@ -530,6 +543,8 @@ def _rounds(conn, now):
         final = phase == "final"
         picks, briefs = ("live.ai_repick","live.ai_rebrief") if final else ("live.ai_prediction","live.ai_brief")
         gid = g["game_id"]
+        if not final:
+            redo_chinese_early(conn, gid)
         done = {r[0] for r in conn.execute(f"SELECT model FROM {picks} WHERE game_id=%s", (gid,))}
         if len(done) < len(MODELS):
             failures = {}
