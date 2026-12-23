@@ -764,8 +764,15 @@ def ai_arena_game(game_id: str) -> dict:
     return dict(game_id=game_id,current=current,rounds=rounds,**rounds[current])
 
 
+def _tipoff(home: str, away: str, day) -> str | None:
+    rows = q("SELECT tipoff FROM live.game WHERE home AND team = %s AND opp = %s AND game_date = %s", (home, away, day))
+    return rows[0]["tipoff"].isoformat() if rows else None
+
+
 def _saved(row: dict) -> dict:
-    return {**row["prediction"], "game_id": row["game_id"], "snapshot_at": row["taken_at"].isoformat()}
+    p = row["prediction"]
+    return {**p, "game_id": row["game_id"], "snapshot_at": row["taken_at"].isoformat(),
+            "tipoff": _tipoff(p["home"], p["away"], p["date"])}
 
 
 @app.get("/api/predict/game/{game_id}")
@@ -804,7 +811,7 @@ def predict_game(away: str, home: str, date: str | None = None) -> dict:
         return _saved(saved[0])
     with pool.connection() as conn:
         try:
-            return game_model.predict(conn, away, home, day)
+            return {**game_model.predict(conn, away, home, day), "tipoff": _tipoff(home, away, day)}
         except KeyError:
             raise HTTPException(404, f"no rating for {away} or {home}")
 

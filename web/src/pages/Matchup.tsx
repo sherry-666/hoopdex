@@ -1,5 +1,7 @@
 import { Rotation } from "../components/Opportunity";
-import { MatchHero, PickTable } from "../components/Predictions";
+import { AnswerCard } from "../components/GameCard";
+import { PickTable } from "../components/Predictions";
+import { ReactNode, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
@@ -9,6 +11,17 @@ import { playerName, teamName } from "../teams";
 import { InjuryMark } from "./TeamPage";
 
 const ROSTER_SHOWN = 10;
+
+/** A long section that starts open on a desktop and folded on a phone, so the page there stays short. */
+function Fold({ title, children }: { title: ReactNode; children: ReactNode }) {
+  const [wide] = useState(() => window.matchMedia("(min-width: 641px)").matches);
+  return (
+    <details className="panel gc-fold" open={wide}>
+      <summary><span className="tri" aria-hidden="true">▸</span>{title}</summary>
+      {children}
+    </details>
+  );
+}
 
 function Head({ data, team, align }: { data: TeamPageData; team: string; align: "left" | "right" }) {
   const { t, name, lang } = useLang();
@@ -46,7 +59,7 @@ function MoreCompare({ cmp, away, home, sa, sh }: { cmp: TeamCompare; away: stri
   const ba = cmp.body[away], bh = cmp.body[home];
   const ra = cmp.splits[away]?.road, rh = cmp.splits[home]?.home;   // each team in the venue of this game
   const missing = (tm: string, b: TeamCompare["body"][string]) => b.missing.length > 0 && (
-    <div className="note" style={{ margin: "2px 0" }}>{teamName(tm, lang, true)} · {t("轮换缺阵")}：{b.missing.join("、")}</div>);
+    <div className="note" style={{ margin: "2px 0" }}>{teamName(tm, lang, true)} · {t("轮换缺阵")}{lang === "zh" ? "：" : ": "}{b.missing.join(lang === "zh" ? "、" : ", ")}</div>);
   const cm = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
   const games = (r?: { games: number }) => (r ? r.games : 0);
   return (
@@ -133,9 +146,8 @@ function Scoreboard({ gameId }: { gameId: string | undefined }) {
 
 function Prediction({ p }: { p: GamePrediction }) {
   const { t, lang, name } = useLang();
+  const zh = lang === "zh", colon = zh ? "：" : ": ";
   const withType = (x: { name: string; type: string | null }) => (x.type ? `${x.name} (${name(x.type)})` : x.name);
-  const homeFav = p.margin >= 0;
-  const fav = homeFav ? p.home : p.away, win = homeFav ? p.home_win : 1 - p.home_win;
   const row = (label: string, v: number) => (
     <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", borderBottom: "1px dashed var(--ink)" }}>
       <span>{label}</span><span className="num">{signed(v)}</span>
@@ -143,28 +155,23 @@ function Prediction({ p }: { p: GamePrediction }) {
   );
   return (
     <section className="panel">
-      <span className="caption" style={{ fontSize: 20 }}>{t("预测")} · {p.date}</span>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 32, flexWrap: "wrap", padding: "12px 0" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-        <TeamLogo team={fav} size={48} />
-        <div>
-          <div className="num" style={{ fontSize: 32 }}>{teamName(fav, lang, true)} {Math.round(win * 100)}%</div>
-          <div className="note">{t("预计分差")} {signed(Math.abs(p.margin)).replace("+", "")} · {t("主队 {pct}%", { pct: Math.round(p.home_win * 100) })}</div>
-        </div>
-      </div>
-      <div style={{ flex: "1 1 360px", maxWidth: 480, marginLeft: "auto" }}>
+      <span className="caption" style={{ fontSize: 20 }}>{zh ? "影响预测的因素" : "What drives the prediction"}</span>
+      <p className="note" style={{ margin: "12px 0 6px" }}>{zh
+        ? `单位是分：正数对主队${teamName(p.home, lang, true)}有利，负数对客队${teamName(p.away, lang, true)}有利。`
+        : `In points: plus favors the ${teamName(p.home, lang, true)} (home), minus the ${teamName(p.away, lang, true)} (away).`}</p>
+      <div style={{ maxWidth: 640 }}>
         {row(t("主场"), p.home_edge)}
         {row(t("阵容评分差（按当天能出战的球员）"), p.roster)}
         {Object.entries(p.injury_hit).some(([, v]) => v < -0.05) && (
           <div className="note" style={{ padding: "2px 0 4px 12px" }}>
-            {t("其中伤病影响")}：{[p.away, p.home].map((tm) => `${teamName(tm, lang, true)} ${signed(p.injury_hit[tm])}`).join(" · ")}
+            {t("其中伤病影响")}{colon}{[p.away, p.home].map((tm) => `${teamName(tm, lang, true)} ${signed(p.injury_hit[tm])}`).join(" · ")}
           </div>
         )}
         {(p.injuries ?? []).some((i) => i.available < 1) && (
           <div className="note" style={{ padding: "0 0 4px 12px" }}>
-            {t("预测时的伤病报告")}：{[p.away, p.home].map((tm) => {
+            {t("预测时的伤病报告")}{colon}{[p.away, p.home].map((tm) => {
               const hurt = (p.injuries ?? []).filter((i) => i.team === tm && i.available < 1);
-              return hurt.length ? `${teamName(tm, lang, true)} ${hurt.map((i) => `${i.name}（${i.available === 0 ? t("伤停") : t("出战成疑")}）`).join("、")}` : null;
+              return hurt.length ? `${teamName(tm, lang, true)} ${hurt.map((i) => `${playerName(i.name, lang)}${zh ? "（" : " ("}${i.available === 0 ? t("伤停") : t("出战成疑")}${zh ? "）" : ")"}`).join(zh ? "、" : ", ")}` : null;
             }).filter(Boolean).join(" · ")}
           </div>
         )}
@@ -174,10 +181,9 @@ function Prediction({ p }: { p: GamePrediction }) {
         <Detail label={t("主力克制（两队各前 5 名可出战球员）")} total={p.matchup} cap={p.component_cap}
           lines={Object.fromEntries(Object.entries(p.matchup_items).map(([tm, items]) => [tm, items.map((i: MatchupItem) => ({
             points: i.points,
-            text: `${withType(i.off)} ${t("进攻")} ${teamName(tm === p.home ? p.away : p.home, lang, true)} ${withType(i.def)}：${signed(i.effect)}/100 ${t("回合")} → ${signed(i.points)} ${t("分")}`,
+            text: `${withType(i.off)} ${t("进攻")} ${teamName(tm === p.home ? p.away : p.home, lang, true)} ${withType(i.def)}${colon}${signed(i.effect)}/100 ${t("回合")} → ${signed(i.points)} ${t("分")}`,
           }))]))} />
         {row(t("合计（主队减客队）"), p.margin)}
-      </div>
       </div>
     </section>
   );
@@ -263,25 +269,34 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
   usePageTitle(`${teamName(away, lang, true)} @ ${teamName(home, lang, true)}`);
   if (!season || a.isLoading || h.isLoading || pred.isLoading) return <Loading what="球队" />;
   if (a.error || h.error || !a.data || !h.data) return <Failed error={a.error ?? h.error} />;
+  const started = !!live && live.state !== "pre";
+  const best = { away: bestPlayer(a.data, away, pred.data, started), home: bestPlayer(h.data, home, pred.data, started) };
   const pa = a.data.profile, ph = h.data.profile, sa = a.data.standing, sh = h.data.standing;
   return (
     <>
       <p><Link to="/predict">← {t("比赛预测")}</Link></p>
-      {pred.data && <MatchHero p={pred.data} />}
+      {pred.data && <AnswerCard p={pred.data} live={live} />}
       <Scoreboard gameId={pred.data?.game_id} />
-      {pred.data && <PickTable p={pred.data} />}
-      <section className="panel halftone" style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 16, alignItems: "center" }}>
-        <Head data={a.data} team={away} align="left" />
-        <span className="caption">@</span>
-        <Head data={h.data} team={home} align="right" />
-      </section>
 
       {pred.data && <Prediction p={pred.data} />}
       {pred.data && <Rotation key={away+home+pred.data.date} p={pred.data} />}
 
+      {(best.away || best.home) && (
+        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{t("最强球员")}</span>
+          <div className="gc-stars">
+            {best.away && <Star r={best.away} season={season} team={away} />}
+            {best.home && <Star r={best.home} season={season} team={home} />}
+          </div>
+        </section>
+      )}
 
-      <section className="panel">
-        <span className="caption" style={{ fontSize: 20 }}>{t("球队对比")}</span>
+      <Fold title={t("球队对比")}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 16, alignItems: "center" }}>
+          <Head data={a.data} team={away} align="left" />
+          <span className="caption">@</span>
+          <Head data={h.data} team={home} align="right" />
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 12, padding: "10px 0" }}>
           <span style={{ textAlign: "right" }}><OvrBadge ovr={pa.ovr} size={44} /></span>
           <span className="note" style={{ minWidth: 96, textAlign: "center", alignSelf: "center" }}>{t("综合")}</span>
@@ -296,33 +311,20 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
         {sa && sh && <Line label={t("场均失分")} a={sa.pts_against} b={sh.pts_against} higherIsBetter={false} />}
         {sa && sh && <Line label={t("胜率")} a={sa.win_pct == null ? null : sa.win_pct * 100} b={sh.win_pct == null ? null : sh.win_pct * 100} digits={0} />}
         {cmp && <MoreCompare cmp={cmp} away={away} home={home} sa={sa} sh={sh} />}
-      </section>
+      </Fold>
 
-      {(() => {
-        const started = !!live && live.state !== "pre";
-        const sa2 = bestPlayer(a.data, away, pred.data, started), sh2 = bestPlayer(h.data, home, pred.data, started);
-        if (!sa2 && !sh2) return null;
-        return (
-          <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{t("最强球员")}</span>
-            <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))" }}>
-              {sa2 && <Star r={sa2} season={season} team={away} />}
-              {sh2 && <Star r={sh2} season={season} team={home} />}
-            </div>
-          </section>
-        );
-      })()}
+      <Fold title={t("阵容")}>
+        <div style={{ display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" }}>
+          {[a.data, h.data].map((d) => (
+            <section key={d.team} style={{ minWidth: 0 }}>
+              <h3 style={{ marginBottom: 6 }}>{teamName(d.team, lang, true)}</h3>
+              <Roster data={d} />
+            </section>
+          ))}
+        </div>
+      </Fold>
 
-      <div style={{ display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" }}>
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{teamName(away, lang, true)} · {t("阵容")}</span>
-          <Roster data={a.data} />
-        </section>
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{teamName(home, lang, true)} · {t("阵容")}</span>
-          <Roster data={h.data} />
-        </section>
-      </div>
+      {pred.data && <PickTable p={pred.data} />}
     </>
   );
 }

@@ -51,6 +51,9 @@ def test_game_page_answers_first_and_is_indexable():
     body = text(out)
     assert "Oklahoma City Thunder a 72% chance to win, by about 6.4 points" in body
     assert body.index("72% chance") < body.index("Injuries")
+    # The AI consensus is part of the answer at the top; the models' reasons come last.
+    assert "1 of 1 AI language models pick the Thunder." in body
+    assert body.index("1 of 1 AI") < body.index("What drives the prediction") < body.index("SGA vs Cade.")
     assert "Jalen Williams" in body and "Healthy Guy" not in body
     assert "7:00 PM ET" in body and "Model One" in body and "Model Two" not in body
     kinds = {b["@type"] for b in jsonld(out)}

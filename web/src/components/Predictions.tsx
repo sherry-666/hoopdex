@@ -38,7 +38,7 @@ const variants: Record<string, string> = {
   "anthropic/claude-sonnet-5.5": "S",
 };
 const pct = (n: number) => (n * 100).toFixed(1) + "%";
-function Icon({ id }: { id: string }) {
+export function Icon({ id }: { id: string }) {
   const file = id.startsWith("google/gemma-") ? "gemma-color" : icons[id.split("/")[0]];
   return file ? (
     <img alt="" src={`/models/${file}.svg`} />
@@ -271,12 +271,6 @@ function Rate({ line }: { line?: ArenaLine }) {
     <small>{lang === "zh" ? "待结算" : "Pending"}</small>
   );
 }
-export function MatchHero({ p }: { p: GamePrediction }) {
-  const ai = useAiPicks(p.game_id);
-  return (
-    <GameHero away={p.away} home={p.home} votes={ai.data?.picks ?? []} probability={p.home_win} status={p.date} />
-  );
-}
 function gamePick(g: ArenaGame, id: string) {
   const p =
     id === "hoopedia"
@@ -304,7 +298,7 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
   const forecast=(prob:number|null)=>prob==null?undefined:{winner:prob>=.5?p.home:p.away,home_win_prob:prob};
   const cell=(v?:Pick<ArenaPick,"winner"|"home_win_prob">)=>!v?"—":v.home_win_prob==null?(zh?"弃权":"Pass"):
     <span>{won?(v.winner===won?"✓ ":"× "):""}{v.winner}<br/><b>{pct(v.winner===p.home?v.home_win_prob:1-v.home_win_prob)}</b></span>;
-  const ids=[...new Set([...early.picks,...final.picks].map(x=>x.model))];
+  const {shown:ids,more}=useFold([...new Set([...early.picks,...final.picks].map(x=>x.model))]);
   const delta=(a?:number|null,b?:number|null)=>a==null||b==null?"—":((b>a?"+":"")+((b-a)*100).toFixed(1));
   return <section className="panel hp-table hp-round">
     <div className="panel-head"><h2>{zh?"两轮盲测":"Blind predictions"}</h2>
@@ -326,8 +320,23 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
         {(a?.reason||b?.reason)&&<details><summary>{zh?"预测依据":"Reasons"}</summary>{[a,b].map((v,i)=>v?.reason&&<p key={i}><b>{labels[i]} · {stamp(v.predicted_at)}</b><br/>{v.reason}</p>)}</details>}
       </div>
     })}
+    {more}
     <p>{zh?"数值模型":"Hoopedia"} · {cell(forecast(p.home_win))}</p>
   </section>;
+}
+
+const MODELS_SHOWN = 5;
+/** The first few models of a long table, and the button that opens the rest. */
+function useFold<T>(rows: T[]) {
+  const zh = useLang().lang === "zh";
+  const [open, setOpen] = useState(false);
+  const rest = rows.length - MODELS_SHOWN;
+  return {
+    shown: open || rest <= 0 ? rows : rows.slice(0, MODELS_SHOWN),
+    more: rest > 0 && <button type="button" className="hp-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? (zh ? "收起" : "Show fewer") : zh ? `展开其余 ${rest} 个模型` : `Show ${rest} more models`}
+    </button>,
+  };
 }
 
 export function PickTable({ p }: { p: GamePrediction }) {
@@ -338,6 +347,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
     arena = useArenaRecord();
   const board = arena.data?.boards[period];
   const game = arena.data?.games.find((g) => g.game_id === p.game_id);
+  const { shown, more } = useFold(ai.data?.picks ?? []);
   if (ai.error) return <Failed error={ai.error} />;
   if (!ai.data?.picks.length) return null;
   if(ai.data.rounds) return <RoundTable p={p} rounds={ai.data.rounds} won={game?.winner}/>;
@@ -351,7 +361,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
   const rows = [
     base("hoopedia", "Hoopedia", p.home_win),
     base("consensus", t("AI 合议"), ai.data.consensus),
-    ...ai.data.picks,
+    ...shown,
   ];
   return (
     <section className="panel hp-table">
@@ -403,6 +413,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
           </div>
         );
       })}
+      {more}
       <small>
         {zh
           ? "蓝色为客队，红色为主队。合议取有效预测的主队胜率平均值。命中率按各模型有记录的完赛场次计算。"

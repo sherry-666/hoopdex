@@ -42,3 +42,9 @@ export const divisionOf = (team: string): number => DIVISIONS.findIndex(([, , ts
 /** A player's name; never his numeric id when no table has a name for him. */
 export const playerName = (name: string | null | undefined, lang: "zh" | "en") =>
   name && !/^\d+$/.test(name) ? name : lang === "zh" ? "未知球员" : "Unknown player";
+
+/** 雷霆 / Thunder: the short name that reads well in a sentence (Trail Blazers keeps both words). */
+export const nickname = (team: string, lang: "zh" | "en") => {
+  const full = teamName(team, lang, true);
+  return lang === "zh" ? full : full.endsWith("Trail Blazers") ? "Trail Blazers" : full.split(" ").pop()!;
+};

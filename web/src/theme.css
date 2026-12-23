@@ -269,6 +269,10 @@ details[open] > summary .tri { transform: rotate(90deg); }
 }
 @media (prefers-reduced-motion: reduce) { .cheer-pop { display: none; } }
 
+/* Opens the rest of a list that shows only its first rows. */
+.hp-more { display: block; width: 100%; margin: 10px 0; padding: 9px; min-height: 44px; border: 2px solid var(--ink); background: var(--panel); cursor: pointer; font-weight: 700; }
+.hp-more:hover { background: var(--pop-yellow); color: var(--on-yellow); }
+
 /* Home */
 .front-heading, .slate h2, .slate-row, .slate-row span, .front-links a { display:flex; align-items:center; }
 .front-heading, .slate h2 { justify-content:space-between; gap:10px; flex-wrap:wrap; }

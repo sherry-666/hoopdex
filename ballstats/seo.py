@@ -402,6 +402,13 @@ def _consensus(ai: list[dict]) -> tuple[float | None, int]:
     return (sum(ps) / len(ps) if ps else None), len(ps)
 
 
+def _majority(home: str, away: str, ai: list[dict]) -> tuple[str, int]:
+    """The team most models name and how many do (the home team on a tie)."""
+    votes = [a.get("winner") or _favorite(home, away, float(a["home_win_prob"]))[0] for a in ai]
+    lead = home if votes.count(home) >= votes.count(away) else away
+    return lead, votes.count(lead)
+
+
 def _record_sentence(rec: dict, lang: str) -> str:
     n, c = rec["games"], rec["correct"]
     share = f"{c / n * 100:.1f}%" if n else ""
@@ -555,8 +562,10 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
     if picks:
         cons, n = _consensus(picks)
         cfav, cp = _favorite(home, away, cons)
-        ai_answer = (f"{n} 个 AI 语言模型的平均预测是{team_name(cfav, lang)}胜率 {pct(cp)}。" if zh else
-                     f"The average of {n} AI language models gives the {team_name(cfav, lang)} {pct(cp)}.")
+        lead, votes = _majority(home, away, picks)
+        ai_answer = (f"{n} 个 AI 语言模型里有 {votes} 个押{nickname(lead, lang)}，平均预测是{team_name(cfav, lang)}胜率 {pct(cp)}。" if zh else
+                     f"{votes} of {n} AI language models pick the {nickname(lead, lang)}. "
+                     f"Their average gives the {team_name(cfav, lang)} {pct(cp)}.")
         rows = []
         for a in picks:
             af, ap = _favorite(home, away, float(a["home_win_prob"]))
@@ -572,6 +581,7 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
             + (f"<p><strong>{html.escape(result)}</strong></p>" if result else "")
             + f"<p>{html.escape(answer)}</p>"
             + (f"<p>{html.escape(fmt_tip(g.get('tipoff'), lang))}</p>" if g.get("tipoff") and not final else "")
+            + (f"<p>{html.escape(ai_answer)}</p>" if ai_answer else "")
             + (f"<h2>{'影响预测的因素' if zh else 'What drives the prediction'}</h2><ul>{factor_items}</ul>" if factor_items else "")
             + (f"<h2>{'伤病' if zh else 'Injuries'}</h2><p>{html.escape(inj_text)}</p>" if inj_text else "")
             + (f"<h2>{'关键球员' if zh else 'Key players'}</h2><p>{html.escape(an)}: {players(away)}</p>"

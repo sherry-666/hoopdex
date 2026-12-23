@@ -14,6 +14,7 @@ type Profile = {team:string;base:Box;threshold:number;mates:Split[];score:number
 type Row = Player & {min:number;baseline:number;score:number|null;evidence:Split|null;
   projected:Pick<Box,"pts"|"ast"|"reb"|"stl"|"blk">};
 type Plan = {out:(string|null)[];options:Player[];rows:Row[]};
+const ROWS_SHOWN = 5;   // the starters; the rest open on a tap
 const fmt = (v:number) => v.toFixed(1);
 
 export function Opportunity({id,season}:{id:number;season:string}) {
@@ -63,6 +64,7 @@ export function Rotation({p}:{p:GamePrediction}) {
   const zh = lang==="zh";
   const [team,setTeam] = useState(p.home);
   const [out,toggle] = useState<number[]>([]);
+  const [all,showAll] = useState(false);
   const {data,error,isFetching} = useQuery({queryKey:["rotation",p.away,p.home,p.date,p.snapshot_at,out],
     queryFn:()=>get<Record<string,Plan>>(`/api/opportunity/${p.away}/${p.home}?date=${p.date}&extra=${out.join(",")}`),
     placeholderData:prev=>prev});
@@ -78,7 +80,7 @@ export function Rotation({p}:{p:GamePrediction}) {
         onChange={e=>toggle(e.target.checked?[...out,o.id]:out.filter(i=>i!==o.id))}/>{playerName(o.name,lang)}</label>)}</fieldset>}
     {!plan.rows.length?<p>{zh?"可用轮换样本不足":"Insufficient rotation history"}</p>:<>
       <div className="opp-line"><b>{zh?"球员 · 机会分":"Player · Score"}</b><b>{zh?"基准 → 分钟":"Base → MIN"}</b><b>Δ</b></div>
-      {plan.rows.map(r=>{
+      {(all?plan.rows:plan.rows.slice(0,ROWS_SHOWN)).map(r=>{
         const delta = r.min-r.baseline, m=r.evidence, b=r.projected;
         return <details key={r.id}><summary className="opp-line"><span>▸ {playerName(r.name,lang)} <small>{r.score??"—"}</small></span>
           <span>{fmt(r.baseline)} → <b>{fmt(r.min)}</b></span><b>{delta>.04?"+":""}{fmt(delta)}</b></summary>
@@ -86,6 +88,8 @@ export function Rotation({p}:{p:GamePrediction}) {
           {m && <p>{playerName(m.name,lang)} {zh?"未出场时":"absent"} · {m.out.n} GP · {m.out.min} MIN · {m.out.pts} PTS · {m.out.ast} AST</p>}
           <Link to={`/players/${r.id}?season=${p.season}`}>{zh?"查看球员":"View player"} →</Link>
         </details>})}
+      {plan.rows.length>ROWS_SHOWN && <button type="button" className="hp-more" aria-expanded={all} onClick={()=>showAll(!all)}>
+        {all?(zh?"收起":"Show fewer"):zh?`展开其余 ${plan.rows.length-ROWS_SHOWN} 人`:`Show ${plan.rows.length-ROWS_SHOWN} more players`}</button>}
       <div className="opp-head"><b>{zh?"合计":"Total"}</b><b>240 MIN</b></div>
       <p className="note">{zh?"按赛前近 10 场轮换和复出情况估算基准。点击球员展开数据。情景评分使用本次缺阵名单，模拟不会改写赛前预测。":"Baseline uses the previous 10 team games and recent returns. Expand for projections. Scores reflect this absence scenario. Saved picks stay unchanged."}</p>
     </>}
