@@ -191,6 +191,9 @@ most one a day, 30 to 90 minutes before the first tipoff, at the end of the hour
 how many games there are and names up to three: the followed teams' own first, then one where Hoopedia and most AI models differ, the closest
 game and the surest pick, each with the win probability and a star who is out.
 
+Two places offer it: a button on the prediction pages, and a card on any page after a minute of use in all (`web/src/pushPrompt.ts`; put off for
+30 days by "Not now" and shown three times at most). The browser's own permission prompt only opens on a click in either.
+
 `live.push_log` holds one row per device and US Eastern day, which is what keeps it to one. A 404 or 410 from the push service deletes the
 subscription, any other error counts and is retried in the next run before the tipoff, and the fifth in a row deletes it.
 

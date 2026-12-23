@@ -1,9 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { get } from "../api";
 import { useLang } from "../i18n";
-import { browserSupport, PushState, restore, subscribe, unsubscribe } from "../push";
+import { snooze } from "../pushPrompt";
 import { DIVISIONS, teamName } from "../teams";
+import { usePush } from "../usePush";
 import "./push.css";
 
 const TEAMS = DIVISIONS.flatMap(([, , teams]) => teams);
@@ -12,16 +11,7 @@ const TEAMS = DIVISIONS.flatMap(([, , teams]) => teams);
     permission prompt only opens on the button in the panel. */
 export function PushToggle({ teams = [] }: { teams?: string[] }) {
   const { t, lang } = useLang();
-  const [support] = useState(browserSupport);
-  const cache = useQueryClient();
-  const key = useQuery({
-    queryKey: ["push-key"], staleTime: Infinity, enabled: support === "yes",
-    queryFn: () => get<{ public_key: string | null }>("/api/push/vapid-public-key"),
-  }).data?.public_key;
-  const stateKey = ["push-state", lang];
-  const state = useQuery({
-    queryKey: stateKey, staleTime: Infinity, enabled: !!key, queryFn: () => restore(key!, lang),
-  });
+  const { support, publicKey, state: on, loading, enable, disable } = usePush();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -29,28 +19,18 @@ export function PushToggle({ teams = [] }: { teams?: string[] }) {
 
   if (support === "ios-install")
     return <p className="note push-hint">{t("在 iPhone 上需先添加到主屏幕才能收通知")}</p>;
-  if (support === "no" || !key || state.isLoading) return null;
+  if (support === "no" || !publicKey || loading) return null;
 
-  const on = state.data;
-  const save = (s: PushState | null) => {
-    cache.removeQueries({ queryKey: ["push-state"], type: "inactive" });
-    cache.setQueryData(stateKey, s);
-    setOpen(false);
-  };
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
     setError("");
     try { await work(); } catch { setError(t("没有成功，请稍后再试。")); } finally { setBusy(false); }
   };
-  const enable = () => act(async () => {
-    // First thing after the click: Safari only shows the prompt while it still counts as one.
-    if (await Notification.requestPermission() !== "granted") {
-      setError(t("浏览器没有允许通知。可以在浏览器的网站设置里打开。"));
-      return;
-    }
-    save(await subscribe(key, lang, picked));
+  const turnOn = () => act(async () => {
+    if (await enable(picked)) setOpen(false);
+    else setError(t("浏览器没有允许通知。可以在浏览器的网站设置里打开。"));
   });
-  const disable = () => act(async () => { await unsubscribe(); save(null); });
+  const turnOff = () => act(async () => { snooze(); await disable(); setOpen(false); });
   const toggle = () => { setPicked(on?.followed_teams ?? []); setError(""); setOpen(!open); };
   const flip = (team: string) => setPicked((p) => p.includes(team) ? p.filter((x) => x !== team) : [...p, team]);
 
@@ -63,7 +43,7 @@ export function PushToggle({ teams = [] }: { teams?: string[] }) {
             <span className="note">{on.followed_teams.map((x) => teamName(x, lang)).join(lang === "zh" ? "、" : ", ")}</span>
           )}
           <button type="button" className="btn" aria-expanded={open} onClick={toggle}>{t("选择球队")}</button>
-          <button type="button" className="btn" disabled={busy} onClick={disable}>{t("关闭通知")}</button>
+          <button type="button" className="btn" disabled={busy} onClick={turnOff}>{t("关闭通知")}</button>
         </> : (
           <button type="button" className="btn primary" aria-expanded={open} onClick={toggle}>{t("开启通知")}</button>
         )}
@@ -79,7 +59,7 @@ export function PushToggle({ teams = [] }: { teams?: string[] }) {
             ))}
           </div>
           <div className="row">
-            <button type="button" className="btn primary" disabled={busy} onClick={enable}>{on ? t("保存") : t("开启")}</button>
+            <button type="button" className="btn primary" disabled={busy} onClick={turnOn}>{on ? t("保存") : t("开启")}</button>
             <button type="button" className="btn" onClick={() => setOpen(false)}>{t("取消")}</button>
           </div>
         </div>

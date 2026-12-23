@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useLang } from "./i18n";
 import Navigation from "./components/Navigation";
+import { PushPrompt } from "./components/PushPrompt";
 import Home from "./pages/Home";
 import RolesLab from "./pages/RolesLab";
 import Roster from "./pages/Roster";
@@ -64,6 +65,7 @@ export default function App() {
         </Routes>
       </main>
       <footer className="site-footer">{t("Hoopedia 是独立的球迷数据项目，与 NBA 及各球队没有关联。数据来自 stats.nba.com。")}</footer>
+      <PushPrompt />
     </>
   );
 }

@@ -10,7 +10,9 @@ const UI_EN: Record<string, string> = {
   "选择球队": "Choose teams", "关注的球队（可不选）": "Teams to follow (optional)",
   "每天最多一条：首场开赛前约 1 小时，发当天的预测和看点。选了球队，它们的比赛排在最前面。":
     "One a day at most: the day's picks and what to watch, about an hour before the first tipoff. Follow teams to see their games first.",
-  "开启": "Turn on", "保存": "Save", "取消": "Cancel", "没有成功，请稍后再试。": "That didn't work. Please try again later.",
+  "允许通知，每天接收 AI 预测和比赛动态": "Allow notifications to receive daily AI predictions and game updates",
+  "每天最多一条，首场开赛前发送。": "One a day at most, before the first game.", "允许通知": "Allow notifications", "以后再说": "Not now", "知道了": "Got it",
+  "开启": "Turn on", "关闭": "Close", "保存": "Save", "取消": "Cancel", "没有成功，请稍后再试。": "That didn't work. Please try again later.",
   "浏览器没有允许通知。可以在浏览器的网站设置里打开。": "Your browser is not allowing notifications. You can turn them on in its site settings.",
   "在 iPhone 上需先添加到主屏幕才能收通知": "On iPhone, add Hoopedia to your Home Screen first to get notifications",
   // AI arena
