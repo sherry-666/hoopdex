@@ -3,20 +3,22 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { get, GamePrediction } from "../api";
 import { useLang } from "../i18n";
+import { playerName } from "../teams";
 import "./opportunity.css";
 
 type Box = Record<"n"|"min"|"pts"|"reb"|"ast"|"stl"|"blk"|"load"|"tov",number> & {ts:number|null};
-type Player = {id:number;name:string};
+type Player = {id:number;name:string|null};
 type Split = Player & {out:Box;active:Box};
 type Profile = {team:string;base:Box;threshold:number;mates:Split[];score:number|null;motor:number|null;
   pairs:Record<string,(Box|null)[]>;comparisons:number};
 type Row = Player & {min:number;baseline:number;score:number|null;evidence:Split|null;
   projected:Pick<Box,"pts"|"ast"|"reb"|"stl"|"blk">};
-type Plan = {out:string[];options:Player[];rows:Row[]};
+type Plan = {out:(string|null)[];options:Player[];rows:Row[]};
 const fmt = (v:number) => v.toFixed(1);
 
 export function Opportunity({id,season}:{id:number;season:string}) {
-  const zh = useLang().lang==="zh";
+  const {lang} = useLang();
+  const zh = lang==="zh";
   const [view,setView] = useState("minutes");
   const [mate,choose] = useState(0);
   const {data:d,error} = useQuery({queryKey:["opportunity",id,season],
@@ -41,7 +43,7 @@ export function Opportunity({id,season}:{id:number;season:string}) {
       (zh?"50 为中性。分数越高，角色扩大时每分钟贡献提升越明显。":"50 is neutral. Higher scores indicate better per-minute production in larger roles.")}</p>
     <div className="opp-tabs">{tabs.map(([key,text])=><button key={key} aria-pressed={tab[0]===key} onClick={()=>setView(key)}>{text}</button>)}</div>
     {view==="out" && <select aria-label={zh?"选择队友":"Teammate"} value={mate} onChange={e=>choose(Number(e.target.value))}>
-      {d.mates.map((x,i)=><option key={x.id} value={i}>{x.name}</option>)}</select>}
+      {d.mates.map((x,i)=><option key={x.id} value={i}>{playerName(x.name,lang)}</option>)}</select>}
     <div className="opp-table">
       <div><b>{zh?"场均":"Per game"}</b><b>{tab[2]}</b><b>{tab[3]}</b><b>{zh?"赛季":"Season"}</b></div>
       {(["n","min","pts","reb","ast","stl","blk","tov","ts","load"] as const).map((k,i)=>
@@ -57,7 +59,8 @@ export function Opportunity({id,season}:{id:number;season:string}) {
 }
 
 export function Rotation({p}:{p:GamePrediction}) {
-  const zh = useLang().lang==="zh";
+  const {lang} = useLang();
+  const zh = lang==="zh";
   const [team,setTeam] = useState(p.home);
   const [out,toggle] = useState<number[]>([]);
   const {data,error,isFetching} = useQuery({queryKey:["rotation",p.away,p.home,p.date,p.snapshot_at,out],
@@ -69,18 +72,18 @@ export function Rotation({p}:{p:GamePrediction}) {
   return <section className="panel opp rotation" aria-busy={isFetching}>
     <div className="opp-head"><h2>{zh?"轮换模拟":"Rotation forecast"}</h2>
       <div className="opp-tabs">{[p.away,p.home].map(t=><button key={t} aria-pressed={team===t} onClick={()=>setTeam(t)}>{t}</button>)}</div></div>
-    <p>{zh?"预计缺阵 · ":"Out · "}{plan.out.join(", ") || (zh?"暂无":"None")}</p>
+    <p>{zh?"预计缺阵 · ":"Out · "}{plan.out.map(n=>playerName(n,lang)).join(", ") || (zh?"暂无":"None")}</p>
     {!!plan.options.length && <fieldset disabled={isFetching}><legend>{zh?"出战成疑，勾选模拟缺阵":"Uncertain · check to sit out"}</legend>
       {plan.options.map(o=><label key={o.id}><input type="checkbox" checked={out.includes(o.id)}
-        onChange={e=>toggle(e.target.checked?[...out,o.id]:out.filter(i=>i!==o.id))}/>{o.name}</label>)}</fieldset>}
+        onChange={e=>toggle(e.target.checked?[...out,o.id]:out.filter(i=>i!==o.id))}/>{playerName(o.name,lang)}</label>)}</fieldset>}
     {!plan.rows.length?<p>{zh?"可用轮换样本不足":"Insufficient rotation history"}</p>:<>
       <div className="opp-line"><b>{zh?"球员 · 机会分":"Player · Score"}</b><b>{zh?"基准 → 分钟":"Base → MIN"}</b><b>Δ</b></div>
       {plan.rows.map(r=>{
         const delta = r.min-r.baseline, m=r.evidence, b=r.projected;
-        return <details key={r.id}><summary className="opp-line"><span>▸ {r.name} <small>{r.score??"—"}</small></span>
+        return <details key={r.id}><summary className="opp-line"><span>▸ {playerName(r.name,lang)} <small>{r.score??"—"}</small></span>
           <span>{fmt(r.baseline)} → <b>{fmt(r.min)}</b></span><b>{delta>.04?"+":""}{fmt(delta)}</b></summary>
           <p>{zh?"预计得分 / 篮板 / 助攻 / 抢断 / 盖帽":"Est. PTS / REB / AST / STL / BLK"}<br/><b>{[b.pts,b.reb,b.ast,b.stl,b.blk].map(fmt).join(" / ")}</b></p>
-          {m && <p>{m.name} {zh?"未出场时":"absent"} · {m.out.n} GP · {m.out.min} MIN · {m.out.pts} PTS · {m.out.ast} AST</p>}
+          {m && <p>{playerName(m.name,lang)} {zh?"未出场时":"absent"} · {m.out.n} GP · {m.out.min} MIN · {m.out.pts} PTS · {m.out.ast} AST</p>}
           <Link to={`/players/${r.id}?season=${p.season}`}>{zh?"查看球员":"View player"} →</Link>
         </details>})}
       <div className="opp-head"><b>{zh?"合计":"Total"}</b><b>240 MIN</b></div>

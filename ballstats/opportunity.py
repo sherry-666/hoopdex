@@ -4,7 +4,7 @@ import logging
 from collections import defaultdict
 from statistics import mean
 
-from ballstats import athleticism, live
+from ballstats import athleticism, live, names
 
 log = logging.getLogger(__name__)
 OUT = {"out", "suspended", "inactive"}
@@ -26,7 +26,7 @@ def load(conn, team, season, day, cutoff):
                 FROM live.player_game g LEFT JOIN core.player p USING (player_id)
                 WHERE g.team=%s AND g.season=%s AND g.season_type=2 AND g.game_date<%s
                 ORDER BY g.game_date,g.game_id,g.player_id""", (team, season, day))
-        rows = c.fetchall()
+        rows = names.fill(conn, c.fetchall())
     return Team(rows, day, motors(conn, rows, season, cutoff), left, joined)
 
 
@@ -189,7 +189,7 @@ class Team:
 
     def plan(self, injuries, extra=()):
         statuses = {live.norm(i['name']): i['status'].lower() for i in injuries if i.get('status')}
-        status = {p: statuses.get(live.norm(n), '') for p,n in self.names.items()}
+        status = {p: statuses.get(live.norm(n or ''), '') for p,n in self.names.items()}
         here = {p: rs for p, rs in self.players.items() if p not in self.left}
         uncertain = [p for p in here if status[p] in UNCERTAIN]
         missing = {p for p in here if status[p] in OUT or p in extra and p in uncertain}

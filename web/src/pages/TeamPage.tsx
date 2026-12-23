@@ -7,7 +7,7 @@ import TeamAnalysis from "../components/TeamAnalysis";
 import { OffDef, OvrBadge, OvrBadgeForm } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
 import { injuryWhere, outLong } from "../labels";
-import { teamName } from "../teams";
+import { playerName, teamName } from "../teams";
 
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
 
@@ -176,7 +176,7 @@ export default function TeamPage() {
         {roster.some((r) => r.avail < 1) && (
           <p className="note" style={{ margin: 0 }}>
             {t("球队评分和阵容构成会考虑伤病：伤停超过一个月的球员（{names}）不计入，较短的缺阵按出战比例折算。", {
-              names: roster.filter((r) => r.avail === 0).map((r) => r.name).join(t("、")) || t("无"),
+              names: roster.filter((r) => r.avail === 0).map((r) => playerName(r.name, lang)).join(t("、")) || t("无"),
             })}
           </p>
         )}
@@ -199,7 +199,7 @@ export default function TeamPage() {
             <tbody>
               {roster.map((r) => (
                 <tr key={r.player_id}>
-                  <td><Link to={`/players/${r.player_id}?season=${season}`}>{r.name}</Link>{r.departed && <span className="tag" style={{ marginLeft: 6 }}>{t("已离队")}</span>}{r.injury && <InjuryMark injury={r.injury} avail={r.avail} />}</td>
+                  <td><Link to={`/players/${r.player_id}?season=${season}`}>{playerName(r.name, lang)}</Link>{r.departed && <span className="tag" style={{ marginLeft: 6 }}>{t("已离队")}</span>}{r.injury && <InjuryMark injury={r.injury} avail={r.avail} />}</td>
                   <td className="num-col"><OvrBadgeForm ovr={r.ovr} adj={r.form_adj} size={30} /></td>
                   <td className="num-col">{r.off ?? "—"}</td>
                   <td className="num-col">{r.def ?? "—"}</td>

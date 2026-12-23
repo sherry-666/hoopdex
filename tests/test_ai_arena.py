@@ -117,6 +117,29 @@ class Abstentions(unittest.TestCase):
         self.assertFalse(r["unavailable"])
         self.assertIsNone(r["error"])
 
+    def test_winner_below_half_is_the_models_own_failure(self):
+        """Picks one side and gives it under 50%: asked once more, then an abstention with the reason kept and logged."""
+        bad = ('{"winner":"POR","home_win_prob":0.72,"reason":"x"}', {}, "m")
+        with self.assertLogs("ballstats.ai_arena", "WARNING") as logs:
+            r = self.ask([bad, bad])
+        self.assertEqual(r["attempts"], 2)
+        self.assertTrue(r["abstained"])
+        self.assertFalse(r["unavailable"])
+        self.assertIsNone(r["winner"])
+        self.assertIn("attempt 2: inconsistent answer: winner POR but home_win_prob 0.72 gives POR only 28%", r["error"])
+        self.assertTrue(arena.model_fault(r["error"]))
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn(self.model.id, logs.output[0])
+        self.assertFalse(self.ask([bad, self.ok])["abstained"])
+
+    def test_consistent_probabilities_pass(self):
+        for winner, p in (("CHA", 0.5), ("POR", 0.5), ("CHA", 0.51), ("POR", 0.49), ("POR", 0)):
+            a = arena.parse_answer(f'{{"winner":"{winner}","home_win_prob":{p}}}', "CHA", "POR")
+            self.assertEqual((a["winner"], a["home_win_prob"]), (winner, p))
+        for winner, p in (("CHA", 0.49), ("POR", 0.51), ("CHA", 0)):
+            with self.assertRaisesRegex(ValueError, "inconsistent answer"):
+                arena.parse_answer(f'{{"winner":"{winner}","home_win_prob":{p}}}', "CHA", "POR")
+
     def test_older_rows_sorted_by_error_text(self):
         for err in ("attempt 2: no JSON object in the reply", "attempt 2: empty reply (finish_reason length)",
                     "attempt 2: winner 'LAL' is neither CHA nor POR", "attempt 2: Expecting value: line 1 column 1 (char 0)",

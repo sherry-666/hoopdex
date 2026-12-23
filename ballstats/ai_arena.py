@@ -281,7 +281,8 @@ def render_prompt(b: dict) -> str:
 # ---------------------------------------------------------------- one call
 
 def parse_answer(text: str, home: str, away: str) -> dict:
-    """The JSON answer, checked: winner is one of the two teams, home_win_prob a number from 0 to 1. Raises ValueError."""
+    """The JSON answer, checked: winner is one of the two teams, home_win_prob a number from 0 to 1
+    that gives the winner at least 50%. Raises ValueError."""
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
     m = re.search(r"\{.*\}", text, flags=re.S)
     if not m:
@@ -301,6 +302,9 @@ def parse_answer(text: str, home: str, away: str) -> dict:
         p = None
     if p is None or not 0 <= p <= 1:
         raise ValueError(f"home_win_prob {obj.get('home_win_prob')!r} is not between 0 and 1")
+    own = p if winner == home else 1 - p
+    if own < 0.5:   # e.g. picks Dallas, then gives Dallas 28%: no telling which half it meant
+        raise ValueError(f"inconsistent answer: winner {winner} but home_win_prob {p:g} gives {winner} only {own:.0%}")
     reason = " ".join(str(obj.get("reason", "")).split())[:700]
     return {"winner": winner, "home_win_prob": round(p, 4), "reason": reason}
 
@@ -400,6 +404,7 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
                 out["completion_tokens"] += e.args[1].get("completion_tokens") or 0
             msg = str(e.args[0]) if e.args else str(e)
             errors.append(f"attempt {attempt}: {msg}")
+            log.warning("ai-arena unusable answer: %s on game %s, %s", model.id, game.get("game_id"), errors[-1])
             model_failed += model_fault(msg)
         except RuntimeError as e:
             usage = e.args[1] if len(e.args) > 1 and isinstance(e.args[1], dict) else {}

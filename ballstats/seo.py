@@ -63,6 +63,11 @@ def team_name(abbr: str | None, lang: str) -> str:
     return names[0 if lang == "zh" else 1] if names else abbr
 
 
+def player_name(name: str | None, lang: str) -> str:
+    """Never the numeric id: a player no table has a name for is called unknown."""
+    return name if name and not name.isdigit() else "未知球员" if lang == "zh" else "Unknown player"
+
+
 def role_name(zh: str | None, lang: str) -> str:
     if not zh:
         return ""
@@ -248,7 +253,7 @@ def team(lang: str, season: str, explicit_season: bool, view: dict) -> Page:
     record = f"{st['wins']}-{st['losses']}" if st else ""
     desc = (f"{name} {season} 赛季球队评分 {prof.get('ovr')}，{record}。球员阵容、球员评分、数据和赛程。" if zh else
             f"{name} {season}: team rating {prof.get('ovr')}, {record}. Roster, player ratings, stats and schedule.")
-    players = "".join(f"<li>{_link(f'/players/{p['player_id']}', p['name'], lang, {'season': season})} · OVR {p['ovr']}</li>"
+    players = "".join(f"<li>{_link(f'/players/{p['player_id']}', player_name(p['name'], lang), lang, {'season': season})} · OVR {p['ovr']}</li>"
                       for p in view["roster"] if p.get("ovr") is not None)
     body = (f"<header><h1>{html.escape(title.split(' · ')[0])}</h1>{_nav(lang)}</header>"
             f"<main><p>{html.escape(desc)}</p><ul>{players}</ul></main>")

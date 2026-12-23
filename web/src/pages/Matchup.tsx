@@ -1,12 +1,11 @@
 import { Rotation } from "../components/Opportunity";
 import { MatchHero, PickTable } from "../components/Predictions";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useMarket, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
-import { MarketChart } from "../components/charts";
+import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useScores, usePrediction, usePredictionById, useTeamPage } from "../api";
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
 import { OffDef, OvrBadge } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
-import { teamName } from "../teams";
+import { playerName, teamName } from "../teams";
 import { InjuryMark } from "./TeamPage";
 
 const ROSTER_SHOWN = 10;
@@ -132,43 +131,6 @@ function Scoreboard({ gameId }: { gameId: string | undefined }) {
   );
 }
 
-/** Polymarket's win probability for the game next to the model's: what the market thinks now, at tipoff, and how it moved. */
-function Market({ away, home, p }: { away: string; home: string; p: GamePrediction }) {
-  const { t, lang } = useLang();
-  const q = useMarket(away, home, p.date);
-  const m = q.data;
-  if (q.isError && !m) return <section className="panel">{t("Polymarket 暂时无法加载。")}</section>;
-  if (!m) return null;
-  const done = m.closed;
-  const shown = done ? m.pregame : m.current;      // a settled market sits at 0 / 100%: show where it stood at tipoff
-  if (shown == null) return (
-    <section className="panel">
-      {t("市场胜率暂不可用。")} <a href={m.url} target="_blank" rel="noreferrer">Polymarket ↗</a>
-    </section>
-  );
-  const homeFav = shown >= 0.5, fav = homeFav ? home : away, win = homeFav ? shown : 1 - shown;
-  const gap = (homeFav ? shown : 1 - shown) - (homeFav ? p.home_win : 1 - p.home_win);
-  return (
-    <section className="panel">
-      <span className="caption" style={{ fontSize: 20 }}>{t("预测市场")}</span>
-      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "12px 0" }}>
-        <TeamLogo team={fav} size={48} />
-        <div>
-          <div className="num" style={{ fontSize: 32 }}>{teamName(fav, lang, true)} {Math.round(win * 100)}%</div>
-          <div className="note">
-            {done ? t("开赛前的市场胜率") : t("市场当前胜率")} · {t("主队 {pct}%", { pct: Math.round(shown * 100) })}
-            {Math.abs(gap) >= 0.005 && <> · {t("模型{dir}市场 {pts} 个百分点", { dir: gap > 0 ? t("低于") : t("高于"), pts: Math.abs(Math.round(gap * 100)) })}</>}
-          </div>
-        </div>
-      </div>
-      {m.history.length >= 2 && <MarketChart history={m.history} start={m.start} model={p.home_win} home={home} away={away} />}
-      <p className="note" style={{ margin: "8px 0 0" }}>
-        {m.history.length >= 2 ? t("来自 Polymarket，成交价即胜率；线是主队胜率，红色虚线是模型。") : t("历史走势暂不可用。")} <a href={m.url} target="_blank" rel="noreferrer">Polymarket ↗</a>
-      </p>
-    </section>
-  );
-}
-
 function Prediction({ p }: { p: GamePrediction }) {
   const { t, lang, name } = useLang();
   const withType = (x: { name: string; type: string | null }) => (x.type ? `${x.name} (${name(x.type)})` : x.name);
@@ -234,9 +196,9 @@ function Star({ r, season, team }: { r: TeamRosterRow; season: string; team: str
   const { t, name, lang } = useLang();
   return (
     <div className="panel" style={{ margin: 0, display: "flex", flexDirection: "column", gap: 10, alignItems: "center", textAlign: "center" }}>
-      <div style={{ width: "min(100%, 220px)" }}><Portrait id={r.player_id} name={r.name} /></div>
+      <div style={{ width: "min(100%, 220px)" }}><Portrait id={r.player_id} name={playerName(r.name, lang)} /></div>
       <div className="note">{teamName(team, lang, true)}</div>
-      <h3><Link to={`/players/${r.player_id}?season=${season}`} style={{ color: "inherit" }}>{r.name}</Link>{r.injury && <InjuryMark injury={r.injury} avail={r.avail} />}</h3>
+      <h3><Link to={`/players/${r.player_id}?season=${season}`} style={{ color: "inherit" }}>{playerName(r.name, lang)}</Link>{r.injury && <InjuryMark injury={r.injury} avail={r.avail} />}</h3>
       <OvrBadge ovr={r.ovr} size={56} />
       <OffDef off={r.off} def={r.def} size={20} />
       <div className="row" style={{ gap: 6, justifyContent: "center", flexWrap: "wrap" }}>
@@ -248,7 +210,7 @@ function Star({ r, season, team }: { r: TeamRosterRow; season: string; team: str
 }
 
 function Roster({ data }: { data: TeamPageData }) {
-  const { t, name } = useLang();
+  const { t, name, lang } = useLang();
   // Minutes per game, not season totals: a player traded in has few games here, and a total would keep him off the list.
   const mpg = (r: TeamRosterRow) => (r.gp ? r.minutes / r.gp : 0);
   const rows = data.roster.filter((r: TeamRosterRow) => !r.departed).sort((a, b) => mpg(b) - mpg(a)).slice(0, ROSTER_SHOWN);
@@ -259,7 +221,7 @@ function Roster({ data }: { data: TeamPageData }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.player_id}>
-              <td><Link to={`/players/${r.player_id}?season=${data.season}`}>{r.name}</Link>{r.injury && <InjuryMark injury={r.injury} avail={r.avail} />}</td>
+              <td><Link to={`/players/${r.player_id}?season=${data.season}`}>{playerName(r.name, lang)}</Link>{r.injury && <InjuryMark injury={r.injury} avail={r.avail} />}</td>
               <td className="num-col"><OvrBadge ovr={r.ovr} size={28} /></td>
               <td className="hide-narrow">{[r.off_style, r.def_style].filter(Boolean).map((s) => name(s as string)).join(" · ")}</td>
             </tr>
@@ -315,7 +277,6 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
       </section>
 
       {pred.data && <Prediction p={pred.data} />}
-      {pred.data && <Market away={away} home={home} p={pred.data} />}
       {pred.data && <Rotation key={away+home+pred.data.date} p={pred.data} />}
 
 

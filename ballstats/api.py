@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, powers, predict as game_model, roles, seo
+from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
 from ballstats import athleticism, featured, opportunity, teams as team_model
 
 app = FastAPI(title="ballstats")
@@ -866,9 +866,11 @@ def team_page(team: str, season: str) -> dict:
         LEFT JOIN feat.player_role o ON o.season = %(season)s AND o.player_id = u.player_id AND o.side = 'offense'
         LEFT JOIN feat.player_role d ON d.season = %(season)s AND d.player_id = u.player_id AND d.side = 'defense'
         """, {"season": season, "ids": list(ids)})
+    if any(not r["name"] for r in roster):
+        with pool.connection() as conn:
+            player_names.fill(conn, roster)   # still None if no table names him: the pages say "unknown player", never his id
     for r in roster:
         t = totals.get(r["player_id"])
-        r["name"] = r["name"] or (t and t["name"]) or str(r["player_id"])   # a player no table has a name for
         if t:   # his games with this team
             r["gp"], r["minutes"] = t["gp"], float(t["min"] or 0)
         final = r.pop("final_team")

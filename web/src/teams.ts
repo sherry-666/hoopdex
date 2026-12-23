@@ -38,3 +38,7 @@ export const DIVISIONS: [string, string, string[]][] = [
   ["西南", "Southwest", ["DAL", "HOU", "MEM", "NOP", "SAS"]],
 ];
 export const divisionOf = (team: string): number => DIVISIONS.findIndex(([, , ts]) => ts.includes(team));
+
+/** A player's name; never his numeric id when no table has a name for him. */
+export const playerName = (name: string | null | undefined, lang: "zh" | "en") =>
+  name && !/^\d+$/.test(name) ? name : lang === "zh" ? "未知球员" : "Unknown player";

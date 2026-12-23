@@ -3,7 +3,7 @@ import logging
 from collections import Counter, defaultdict
 from statistics import mean
 
-from ballstats import arena_context, live, opportunity
+from ballstats import arena_context, live, names, opportunity
 
 
 def pct(a, b):
@@ -134,7 +134,7 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
         ORDER BY g.game_date, g.game_id, g.player_id
         """, dict(team=team, season=season, day=day))
     keys = [c.name for c in cur.description]
-    rows = [dict(zip(keys, row)) for row in cur]
+    rows = names.fill(conn, [dict(zip(keys, row)) for row in cur])
     left, joined, elsewhere = set(), {}, defaultdict(list)
     try:
         with conn.transaction():
@@ -153,8 +153,7 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
             ORDER BY g.game_date, g.game_id
             """, dict(team=team, season=season, day=day, ids=list(joined)))
         keys = [c.name for c in cur.description]
-        for row in cur:
-            r = dict(zip(keys, row))
+        for r in names.fill(conn, [dict(zip(keys, row)) for row in cur]):
             elsewhere[r["player_id"]].append(r)
     stats = rotation(rows, injuries, left, dict(elsewhere))
     dates = [r["game_date"] for r in rows if r["mine"]]

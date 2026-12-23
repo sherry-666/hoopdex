@@ -65,12 +65,14 @@ def norm(name: str) -> str:
 
 def player_index(conn) -> dict[str, int]:
     """Normalized name -> NBA player id. Same-name players resolve to the one who played last."""
+    # The box totals have no minutes cutoff, so they also name this season's deep bench (feat.player_stats drops them).
+    box = conn.execute("SELECT to_regclass('feat.player_season_box')").fetchone()[0]
     rows = conn.execute(
         """
         SELECT player_id, name, coalesce(last_season, '') FROM core.player
         UNION ALL
         SELECT DISTINCT player_id, name, season FROM feat.player_stats WHERE season <> 'career'
-        """).fetchall()
+        """ + (" UNION ALL SELECT player_id, name, season FROM feat.player_season_box" if box else "")).fetchall()
     best: dict[str, tuple[str, int]] = {}
     for pid, name, last in rows:
         key = norm(name)

@@ -206,6 +206,8 @@ freezes its own fresh anonymous prompt and internal alias map. No earlier pick
 is sent to a model. Restore real names before displaying reasons. Retry missing
 routes for up to 30 minutes from the freeze. The leaderboard grades each model's
 latest submission once per game, retaining its early pick if the final is missing.
+A reply that names a winner but gives that team under 50% is inconsistent: it is
+logged, asked once more, and stored as an abstention if it happens again.
 Only game pages compare both rounds. Legacy single-round records stay intact.
 
 Production uses AI_ARENA_MONTHLY_CAP_USD (default and ceiling USD 75 per UTC
