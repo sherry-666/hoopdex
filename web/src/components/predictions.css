@@ -482,8 +482,6 @@
 .hp-rank .hp-place { flex: none; min-width: 1.4em; text-align: right; }
 .hp-leaders .hp-place { font-size: 17px; }
 
-.hp-votes { padding: 10px 16px; border-top: 2px solid var(--ink); }
 .hp-split { background: #111; color: #ffd23f; padding: 6px 10px; font: 700 14px/1.2 var(--font-body); }
 .hp-card.panel[data-split] { outline: 3px solid var(--pop-red); outline-offset: 2px; }
 .hp-filter { justify-self: start; }
-@container (max-width: 450px) { .hp-votes { padding: 8px 8px; } }

@@ -24,17 +24,23 @@ export function disagrees(homeWin: number | null | undefined, votes: VoteLike[],
   return homeWin != null && majority != null && (homeWin >= 0.5 ? home : away) !== majority;
 }
 
-/** Moves sorted positions apart until neighbours are `gap` away, each as little as possible, and all within lo–hi. */
-export function spread(xs: number[], gap: number, lo: number, hi: number): number[] {
-  // With i * gap taken off, "far enough apart" is "not falling": neighbours that fall share their average.
-  const groups: { sum: number; n: number }[] = [];
-  xs.forEach((x, i) => {
-    groups.push({ sum: x - i * gap, n: 1 });
-    for (let k = groups.length - 1; k > 0 && groups[k - 1].sum / groups[k - 1].n > groups[k].sum / groups[k].n; k--) {
-      const g = groups.pop()!;
-      groups[k - 1] = { sum: groups[k - 1].sum + g.sum, n: groups[k - 1].n + g.n };
-    }
-  });
-  const top = Math.max(lo, hi - (xs.length - 1) * gap);
-  return groups.flatMap((g) => new Array<number>(g.n).fill(Math.min(top, Math.max(lo, g.sum / g.n)))).map((x, i) => x + i * gap);
+/** Heights for icons whose places across are fixed: those that would cover each other move up or down, as far apart as
+ *  a box of this height allows. xs must be sorted. The same input always gives the same picture. */
+export function standApart(xs: number[], size: number, height: number): number[] {
+  const lo = size / 2, hi = height - size / 2;
+  // Start spread out in an order that puts neighbours far from each other, then push the ones that touch apart.
+  const ys = xs.map((_, i) => lo + ((0.5 + i * 0.618034) % 1) * (hi - lo));
+  for (let round = 0; round < 300; round++) {
+    const push = xs.map(() => 0);
+    for (let i = 0; i < xs.length; i++)
+      for (let k = i + 1; k < xs.length && xs[k] - xs[i] < size; k++) {
+        const dy = ys[k] - ys[i], near = size - Math.hypot(xs[k] - xs[i], dy);
+        if (near <= 0) continue;
+        const step = (dy < 0 ? -1 : 1) * near * 0.25;
+        push[i] -= step;
+        push[k] += step;
+      }
+    push.forEach((d, i) => { ys[i] = Math.min(hi, Math.max(lo, ys[i] + d)); });
+  }
+  return ys;
 }

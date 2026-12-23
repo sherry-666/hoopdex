@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { disagrees, hoopediaWin, spread, tally } from "../src/votes.ts";
+import { disagrees, hoopediaWin, standApart, tally } from "../src/votes.ts";
 
 const vote = (winner, home_win_prob) => ({ model: "m", name: "M", winner, home_win_prob });
 const three = [vote("LAL", 0.4), vote("LAL", 0.3), vote("DAL", 0.8), vote(null, null)];   // away, home, abstained
@@ -26,10 +26,11 @@ test("a started game uses the locked snapshot, never a later prediction", () => 
   assert.equal(hoopediaWin({ has_snapshot: false, snap_win: null, home_win: 0.7 }, false), 0.7);
 });
 
-test("icons are moved apart as little as possible and stay inside", () => {
-  assert.deepEqual(spread([10, 50, 90], 20, 0, 100), [10, 50, 90]);
-  assert.deepEqual(spread([50, 50, 50], 20, 0, 100), [30, 50, 70]);
-  assert.deepEqual(spread([95, 96, 97], 20, 0, 100), [60, 80, 100]);
-  assert.deepEqual(spread([1, 2, 80], 20, 0, 100), [0, 20, 80]);
-  assert.deepEqual(spread([], 20, 0, 100), []);
+test("icons on the court stay inside and none hides another", () => {
+  const xs = [68, 68, 68, 69, 69, 70, 70, 72, 72, 72, 72, 72, 72, 72, 72, 73, 74, 76, 78, 82].map((p) => p * 3.2);   // a real, crowded game
+  const ys = standApart(xs, 24, 170);
+  assert.ok(ys.every((y) => y >= 12 && y <= 158));
+  for (let i = 0; i < xs.length; i++) for (let k = 0; k < i; k++) assert.ok(Math.hypot(xs[i] - xs[k], ys[i] - ys[k]) > 7, `${i} and ${k}`);
+  assert.deepEqual(standApart([], 24, 170), []);
+  assert.equal(standApart([50], 24, 170).length, 1);
 });

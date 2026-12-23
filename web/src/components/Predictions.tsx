@@ -6,7 +6,7 @@ import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
 import { Icon } from "./ModelIcon";
-import { PickBanner } from "./PickBanner";
+import { PickPoster } from "./PickPoster";
 import { disagrees, hoopediaWin, tally } from "../votes";
 import "./predictions.css";
 
@@ -110,8 +110,8 @@ function SplitTag() {
 }
 
 function GameHero({ stars, away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
-  const { lang, t } = useLang();
-  const { n, mean } = tally(votes, away, home);
+  const { lang } = useLang();
+  const { n } = tally(votes, away, home);
   const split = disagrees(probability, votes, away, home);
   const l = palettes[away] ?? "#b0d6ff",
     r = palettes[home] ?? "#ffb9a9";
@@ -165,17 +165,13 @@ function GameHero({ stars, away, home, votes, probability, status, url, scores, 
         </div>
       </div>
       {n > 0 && (
-        <div className="hp-votes">
-          <PickBanner votes={votes} away={away} home={home} winner={winner} compact />
-        </div>
+        <PickPoster votes={votes} away={away} home={home} winner={winner} />
       )}
       <div className="hp-metrics">
-        {[probability, mean].map((p, i) => (
-          <div key={i}>
-            <small>{i ? t("AI 合议") : "Hoopedia"}</small>
-            <strong>{metric(p)}</strong>
-          </div>
-        ))}
+        <div>
+          <small>{lang === "zh" ? "Hoopedia 预测" : "Hoopedia's pick"}</small>
+          <strong>{metric(probability)}</strong>
+        </div>
         <b>→</b>
       </div>
     </article>

@@ -1,0 +1,35 @@
+/* The court of a game page */
+.pc-row { display: flex; justify-content: space-between; font-size: 14px; }
+.pc-row [data-won] { font-weight: 800; }
+.pc-court { position: relative; margin-top: 4px; border: 3px solid var(--ink); overflow: hidden; background: repeating-linear-gradient(90deg, #e9b36d 0 24px, #e3a95f 24px 48px); }
+.pc-court svg { position: absolute; inset: 0; fill: none; stroke: #fff; stroke-width: 2.5; }
+.pc-court .pc-lost { fill: #5c574f; fill-opacity: .5; stroke: none; }
+.pc-logo { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); }
+.pc-logo img { display: block !important; margin: 0 !important; }
+.pc-logo + .pc-logo { left: auto; right: 10px; }
+.pc-model { position: absolute; transform: translate(-50%, -50%); box-sizing: border-box; display: grid; place-items: center; padding: 3px; border: 1.5px solid #111; border-radius: 50%; background: #fff; color: #111; font: 700 11px/1 var(--font-body); cursor: pointer; }
+.pc-model img { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.pc-model small { position: absolute; right: -3px; bottom: -3px; width: 12px; border: 1px solid #111; border-radius: 50%; background: #ffea90; font: 700 9px/10px var(--font-body); text-align: center; }
+.pc-model:is(:hover, :focus-visible) { z-index: 1; background: #ffea90; }
+.pc-model[aria-pressed="true"] { z-index: 2; background: #ffd23f; box-shadow: 0 0 0 3px #111; transform: translate(-50%, -50%) scale(1.25); }
+.pc-axis { font: 700 12px/1.7 var(--font-num); color: var(--ink-soft); }
+.pc-axis span { flex: 0 0 0; display: flex; justify-content: center; white-space: nowrap; }
+.pc-axis span:first-child { justify-content: flex-start; }
+.pc-axis span:last-child { justify-content: flex-end; }
+.pc-picked { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.pc-picked img { width: 24px; height: 24px; padding: 2px; border-radius: 50%; background: #fff; border: 1.5px solid #111; }
+
+/* The poster of a game card */
+.pp { border-top: 2px solid var(--ink); }
+.pp-band { position: relative; display: flex; justify-content: space-between; align-items: center; height: 74px; padding: 0 12px; color: #fff; }
+.pp-side { display: grid; line-height: 1.15; }
+.pp-side:last-child { text-align: right; }
+.pp-side small { font-size: 13px; font-weight: 700; }
+.pp-side b { font: 800 17px/1.2 var(--font-num); }
+.pp-side[data-fav] b { font-size: 36px; line-height: 1; text-shadow: 2px 2px #111; }
+.pp-band em { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 1px 9px; background: #111; color: #ffd23f; font: 700 12px/1.6 var(--font-body); }
+.pp-strip { position: relative; height: 24px; border-block: 2px solid var(--ink); background: linear-gradient(90deg, transparent calc(50% - 1px), #8d867c 0 calc(50% + 1px), transparent 0) #fff; }
+.pp-strip i { position: absolute; top: 3px; bottom: 3px; width: 5px; margin-left: -2.5px; border-radius: 3px; opacity: .65; }
+.pp-ends { display: flex; justify-content: space-between; gap: 6px; padding: 5px 12px; font-size: 13px; font-weight: 700; }
+.pp-ends span { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pp-ends img { width: 18px; height: 18px; padding: 1px; border-radius: 50%; background: #fff; }

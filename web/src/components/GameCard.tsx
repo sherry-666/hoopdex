@@ -5,7 +5,7 @@ import { useLang } from "../i18n";
 import { tally } from "../votes";
 import { nickname, playerName } from "../teams";
 import { TeamLogo } from "./comic";
-import { PickBanner } from "./PickBanner";
+import { PickCourt } from "./PickCourt";
 import "./gamecard.css";
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
@@ -90,12 +90,12 @@ export function AnswerCard({ p, live, review }: { p: GamePrediction; live?: Live
         {mean != null && (
           <Row label={t("AI 合议")} wide>
             {winner && <>{mark((mean >= 0.5 ? p.home : p.away) === winner)} {(mean >= 0.5 ? p.home : p.away) === winner ? (zh ? "猜对" : "Right") : (zh ? "猜错" : "Wrong")}</>}
-            <PickBanner votes={ai.data?.picks ?? []} away={p.away} home={p.home} winner={winner ?? undefined} />
+            <PickCourt votes={ai.data?.picks ?? []} away={p.away} home={p.home} winner={winner ?? undefined} />
             {votes.majority
               ? zh ? `${votes.n} 个模型里 ${Math.max(votes.away, votes.home)} 个押${nickname(lead, lang)}`
                 : `${Math.max(votes.away, votes.home)} of ${votes.n} models pick the ${nickname(lead, lang)}`
               : zh ? `${votes.n} 个模型两队各半` : `${votes.n} models, evenly split`}
-            {zh ? "，平均胜率 " : ", average "}<i className="pb-key" aria-hidden="true" />{nickname(mean >= 0.5 ? p.home : p.away, lang)} {pct(Math.max(mean, 1 - mean))}
+            {zh ? "，平均胜率 " : ", average "}{nickname(mean >= 0.5 ? p.home : p.away, lang)} {pct(Math.max(mean, 1 - mean))}
           </Row>
         )}
         {!winner && <Row label={zh ? "关键伤病" : "Key injuries"}>
