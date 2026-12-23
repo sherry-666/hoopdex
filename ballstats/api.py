@@ -4,6 +4,7 @@ Run: .venv/bin/uvicorn ballstats.api:app --port 8000
 """
 
 import datetime as dt
+import logging
 import re
 import time
 from collections import defaultdict, deque
@@ -44,6 +45,7 @@ HEADLINE = ["pts_36", "reb_36", "ast_36", "ts_pct", "usg_pct", "fg3a_36", "stl_3
 SIDES = ("offense", "defense")
 
 # Reused connections: opening one per query is slow against a remote database.
+log = logging.getLogger(__name__)
 pool = ConnectionPool(config.DSN, min_size=1, max_size=8, kwargs={"row_factory": dict_row}, open=False)
 
 
@@ -983,7 +985,13 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         return seo.not_found(lang, path)
     season = explicit or default_season()
     if path == "/":
-        return seo.home(lang, season, player_list(season))
+        games, rec = [], None
+        try:   # today's games and the record are a bonus on the home page; never let them take it down
+            games = _schedule(dt.datetime.now(live.EASTERN).date(), 1, 0)
+            rec = _prediction_summary(int(time.time() // 60))["all"]
+        except Exception:
+            pass
+        return seo.home(lang, season, player_list(season), games, rec)
     if path == "/roles":
         return seo.roles_lab(lang, explicit)
     if path == "/players":
@@ -1018,10 +1026,52 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         page = seo.player(lang, season, bool(explicit), player(season, pid))
         return with_image(page, f"/portraits/{pid}.webp")
     if path == "/predict/record":
-        return seo.coming_soon(lang, path, "预测战绩", "Prediction record")
-    if path == "/predict" or re.fullmatch(r"/predict/(?:[0-9]+|[A-Z]{3}/[A-Z]{3})", path):
-        return seo.coming_soon(lang, path, "比赛预测", "Prediction")
+        rec = record()
+        latest = q("SELECT max(taken_at) AS t FROM live.prediction_snapshot s JOIN live.game g"
+                   " ON g.game_id = s.game_id AND g.home AND g.completed")[0]["t"]
+        return seo.record_page(lang, rec, ai_arena_board(full=True), latest.isoformat() if latest else None)
+    if path == "/predict":
+        today = dt.datetime.now(live.EASTERN).date()
+        games = _schedule(today, 1, 0)
+        latest = q("SELECT max(taken_at) AS t FROM live.prediction_snapshot WHERE game_date = %s", (today,))[0]["t"]
+        return seo.predict_index(lang, today, games, _prediction_summary(int(time.time() // 60))["all"],
+                                 latest.isoformat() if latest else None)
+    if m := re.fullmatch(r"/predict/([0-9]+)", path):
+        return game_page_seo(lang, m.group(1)) or seo.not_found(lang, path)
+    if m := re.fullmatch(r"/predict/([A-Z]{3})/([A-Z]{3})", path):
+        # Before a game has a stored prediction the app computes one live; the stored one, once there, is the page.
+        try:
+            day = dt.date.fromisoformat(params["date"]) if params.get("date") else dt.datetime.now(live.EASTERN).date()
+        except ValueError:
+            return seo.not_found(lang, path)
+        found = q("SELECT game_id FROM live.prediction_snapshot WHERE away = %s AND home = %s AND game_date = %s",
+                  (m.group(1), m.group(2), day))
+        page = game_page_seo(lang, found[0]["game_id"]) if found else None
+        return page or seo.coming_soon(lang, path, "比赛预测", "Prediction")
     return seo.not_found(lang, path)
+
+
+def game_page_seo(lang: str, game_id: str) -> seo.Page | None:
+    """The SEO page of one game with a stored prediction; None when there is none."""
+    games = q("SELECT game_id, game_date, tipoff, season, team AS home_team, opp AS away_team, completed,"
+              " team_score AS home_score, opp_score AS away_score FROM live.game WHERE game_id = %s AND home", (game_id,))
+    snap = q("SELECT prediction, taken_at FROM live.prediction_snapshot WHERE game_id = %s", (game_id,))
+    if not games or not snap:
+        return None
+    try:
+        ai = ai_arena_game(game_id)
+    except Exception:
+        ai = None
+    return seo.game(lang, games[0], snap[0]["prediction"], ai, snap[0]["taken_at"].isoformat())
+
+
+@app.get("/llms.txt", include_in_schema=False)
+def llms_txt(request: Request) -> PlainTextResponse:
+    try:
+        rec = _prediction_summary(int(time.time() // 60))["all"]
+    except Exception:
+        rec = None
+    return PlainTextResponse(seo.llms_txt(site_base(request), rec), media_type="text/markdown; charset=utf-8")
 
 
 @app.get("/robots.txt", include_in_schema=False)
@@ -1035,6 +1085,12 @@ def sitemap(request: Request) -> Response:
     pages += [(f"/teams/{r['team']}", {}) for r in q("SELECT DISTINCT team FROM feat.team_profile ORDER BY team")]
     ids = q("SELECT DISTINCT player_id FROM feat.player_stats WHERE season <> 'career' ORDER BY player_id")
     pages += [(f"/players/{r['player_id']}", {}) for r in ids]
+    today = dt.datetime.now(live.EASTERN).date()
+    pages += [("/predict", {}, today.isoformat()), ("/predict/record", {}, today.isoformat())]
+    # Every game of the newest season with a stored prediction, last change first.
+    pages += [(f"/predict/{r['game_id']}", {}, r["taken_at"].date().isoformat()) for r in q(
+        "SELECT game_id, taken_at FROM live.prediction_snapshot"
+        " WHERE season = (SELECT max(season) FROM live.prediction_snapshot) ORDER BY taken_at DESC")]
     return Response(seo.sitemap(site_base(request), pages), media_type="application/xml")
 
 
@@ -1070,5 +1126,10 @@ if WEB_DIST.is_dir():
             keep = {k: v for k, v in params.items() if k != "lang"}
             return RedirectResponse("/" + path + (f"?{urlencode(keep)}" if keep else ""), status_code=301)
         lang = "zh" if params.get("lang") == "zh" else "en"
-        page = page_for("/" + path.rstrip("/"), params, lang) if path else page_for("/", params, lang)
+        try:
+            page = page_for("/" + path.rstrip("/"), params, lang) if path else page_for("/", params, lang)
+        except Exception:
+            # The server-rendered summary is for crawlers; if building it fails, still serve the app to the visitor.
+            log.exception("SEO page for /%s failed", path)
+            page = seo.coming_soon(lang, "/" + path.rstrip("/"), "Hoopedia", "Hoopedia")
         return HTMLResponse(seo.render(index_html(), page, lang, site_base(request)), status_code=page.status)

@@ -1,0 +1,107 @@
+"""The server-rendered pages that crawlers and answer engines read (seo.py)."""
+
+import datetime as dt
+import json
+import re
+
+from ballstats import seo
+
+TEMPLATE = ('<!doctype html><html lang="en"><head><title>x</title><meta name="description" content="x" /></head>'
+            '<body><div id="root"></div></body></html>')
+TIP = dt.datetime(2026, 12, 24, 0, 0, tzinfo=dt.timezone.utc)   # 7:00 PM ET on Dec 23
+GAME = {"game_id": "0022600450", "game_date": dt.date(2026, 12, 23), "tipoff": TIP, "home_team": "OKC",
+        "away_team": "DET", "completed": False, "home_score": None, "away_score": None, "has_snapshot": True,
+        "home_win": 0.72, "ai": [{"name": "A", "winner": "OKC", "home_win_prob": 0.7},
+                                 {"name": "B", "winner": "DET", "home_win_prob": 0.4}]}
+PRED = {"home_win": 0.72, "margin": 6.4, "home_edge": 1.0, "team_rating": 3.1, "roster": 2.0, "rest": 0.0,
+        "altitude": 0.0, "matchup": 0.3,
+        "injuries": [{"team": "OKC", "name": "Jalen Williams", "status": "Out", "available": 0.0},
+                     {"team": "DET", "name": "Healthy Guy", "status": "Probable", "available": 1.0}],
+        "key_players": {"OKC": [{"player_id": 1628983, "name": "Shai Gilgeous-Alexander", "ovr": 97}],
+                        "DET": [{"player_id": 1630595, "name": "Cade Cunningham", "ovr": 92}]}}
+AI = {"picks": [{"model": "m1", "name": "Model One", "home_win_prob": 0.65, "abstained": False, "reason": "SGA vs Cade."},
+                {"model": "m2", "name": "Model Two", "home_win_prob": None, "abstained": True, "reason": None}]}
+REC = {"all": {"games": 300, "correct": 195, "home_correct": 153, "rank_correct": 187, "brier": 0.214},
+       "last7": {"games": 28, "correct": 15, "home_correct": 14, "rank_correct": 16, "brier": 0.24},
+       "calibration": [{"lo": 0.5, "hi": 0.6, "games": 100, "predicted": 0.55, "actual": 0.56},
+                       {"lo": 0.8, "hi": 1.0, "games": 0, "predicted": None, "actual": None}],
+       "games": [{"game_id": "0022600449", "game_date": dt.date(2026, 12, 22), "away": "DET", "home": "OKC",
+                  "away_score": 110, "home_score": 104, "pick": "OKC", "pick_win": 0.81, "correct": False}]}
+ARENA = {"models": [{"id": "m1", "name": "Model One"}],
+         "boards": {"season": {"models": {"m1": {"games": 50, "correct": 34, "hit_rate": 0.68, "brier": 0.2}},
+                               "hoopedia": {"games": 50, "correct": 33, "hit_rate": 0.66, "brier": 0.21},
+                               "consensus": {"games": 50, "correct": 32, "hit_rate": 0.64, "brier": 0.22},
+                               "home": {"games": 50, "correct": 26, "hit_rate": 0.52, "brier": None},
+                               "standings": {"games": 50, "correct": 31, "hit_rate": 0.62, "brier": None}}}}
+
+
+def jsonld(out: str) -> list[dict]:
+    return [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', out, re.S)]
+
+
+def text(out: str) -> str:
+    return re.sub(r"<[^>]+>", " ", out.split('<div id="root">', 1)[1])
+
+
+def test_game_page_answers_first_and_is_indexable():
+    page = seo.game("en", GAME, PRED, AI, "2026-12-23T23:10:00+00:00")
+    out = seo.render(TEMPLATE, page, "en", "https://hoopedia.xyz")
+    assert "noindex" not in out
+    assert "Pistons vs Thunder prediction (Dec 23, 2026): Thunder 72% to win" in out
+    body = text(out)
+    assert "Oklahoma City Thunder a 72% chance to win, by about 6.4 points" in body
+    assert body.index("72% chance") < body.index("Injuries")
+    assert "Jalen Williams" in body and "Healthy Guy" not in body
+    assert "7:00 PM ET" in body and "Model One" in body and "Model Two" not in body
+    kinds = {b["@type"] for b in jsonld(out)}
+    assert {"SportsEvent", "FAQPage", "BreadcrumbList"} <= kinds
+    ev = next(b for b in jsonld(out) if b["@type"] == "SportsEvent")
+    assert ev["homeTeam"]["name"] == "Oklahoma City Thunder" and ev["dateModified"].startswith("2026-12-23")
+    assert '<link rel="canonical" href="https://hoopedia.xyz/predict/0022600450" />' in out
+
+
+def test_finished_game_says_whether_the_pick_was_right():
+    done = {**GAME, "completed": True, "home_score": 104, "away_score": 110}
+    page = seo.game("zh", done, PRED, None)
+    assert page.description.startswith("终场：活塞 110-104 雷霆，底特律活塞获胜") or "没猜中" in page.description
+    assert "没猜中" in page.description
+
+
+def test_predict_index_lists_every_game_with_its_probability():
+    out = seo.render(TEMPLATE, seo.predict_index("en", dt.date(2026, 12, 23), [GAME], REC["all"]), "en", "https://h")
+    body = text(out)
+    assert "Detroit Pistons at Oklahoma City Thunder" in body and "Thunder a 72% chance" in body
+    assert "2 AI models average Thunder 55%" in body
+    assert "195 of 300" in body and "noindex" not in out
+    lst = next(b for b in jsonld(out) if b["@type"] == "ItemList")
+    assert lst["itemListElement"][0]["item"]["@type"] == "SportsEvent"
+
+
+def test_record_page_has_the_numbers_and_leaderboard():
+    out = seo.render(TEMPLATE, seo.record_page("en", REC, ARENA, "2026-12-23T05:00:00+00:00"), "en", "https://h")
+    body = text(out)
+    assert "picked 195 of 300 NBA games correctly (65.0%)" in body
+    assert "Model One, 34 of 50 (68%)" in body and "Always the home team" in body
+    assert "✗ wrong" in body and "noindex" not in out
+    kinds = {b["@type"] for b in jsonld(out)}
+    assert {"Dataset", "FAQPage"} <= kinds
+
+
+def test_home_page_lists_today_and_the_record():
+    out = seo.render(TEMPLATE, seo.home("zh", "2026-27", [], [GAME], REC["all"]), "zh", "https://h")
+    body = text(out)
+    assert "今日 NBA 比赛预测" in body and "雷霆胜率 72%" in body and "猜对 195 场" in body
+
+
+def test_robots_names_ai_crawlers_and_keeps_api_closed():
+    txt = seo.robots("https://h")
+    for bot in ("GPTBot", "ClaudeBot", "PerplexityBot", "OAI-SearchBot", "Google-Extended"):
+        assert f"User-agent: {bot}\n" in txt
+    assert txt.count("Disallow: /api/") == 2 and "Sitemap: https://h/sitemap.xml" in txt
+
+
+def test_llms_txt_and_sitemap_lastmod():
+    txt = seo.llms_txt("https://h", REC["all"])
+    assert txt.startswith("# Hoopedia\n") and "https://h/predict/record" in txt and "195 of 300" in txt
+    xml = seo.sitemap("https://h", [("/", {}), ("/predict", {}, "2026-12-23")])
+    assert "<lastmod>2026-12-23</lastmod>" in xml and xml.count("<url>") == 4

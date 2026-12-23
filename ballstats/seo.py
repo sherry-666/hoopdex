@@ -8,11 +8,15 @@ JSON-LD, and puts a plain-text summary inside #root. React replaces that summary
 English is the default language; ?lang=zh is the Chinese version of any page.
 """
 
+import datetime as dt
 import html
 import json
 import re
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+EASTERN = ZoneInfo("America/New_York")
 
 SITE_NAME = "Hoopedia"
 LANGS = ("zh", "en")
@@ -78,6 +82,8 @@ class Page:
     jsonld: dict | None = None
     crumbs: list[tuple[str, str]] = field(default_factory=list)   # (path, name) from the home page down to this page
     body: str = ""                  # fallback HTML inside #root
+    extra_jsonld: list[dict] = field(default_factory=list)   # more JSON-LD blocks, e.g. an FAQPage
+    modified: str | None = None     # ISO time the page's data last changed (article:modified_time, dateModified)
 
 
 def page_url(base: str, path: str, query: dict, lang: str) -> str:
@@ -108,11 +114,15 @@ def render(template: str, page: Page, lang: str, base: str) -> str:
     if page.image:
         head += [f'<meta property="og:image" content="{e(base + page.image)}" />',
                  f'<meta name="twitter:image" content="{e(base + page.image)}" />']
+    if page.modified:
+        head.append(f'<meta property="article:modified_time" content="{e(page.modified)}" />')
     if not page.index:
         head.append('<meta name="robots" content="noindex" />')
     blocks = []
     if page.jsonld:
-        blocks.append({**page.jsonld, **({"image": base + page.image} if page.image else {})})
+        blocks.append({**page.jsonld, **({"image": base + page.image} if page.image else {}),
+                       **({"dateModified": page.modified} if page.modified else {})})
+    blocks += page.extra_jsonld
     if page.crumbs:
         blocks.append({"@type": "BreadcrumbList", "itemListElement": [
             {"@type": "ListItem", "position": i, "name": name, "item": page_url(base, path, {}, lang)}
@@ -144,7 +154,8 @@ def _nav(lang: str) -> str:
     zh = lang == "zh"
     items = [("/", "首页" if zh else "Home"), ("/roles", "定位实验室" if zh else "Role Lab"),
              ("/players", "球员名册" if zh else "Player Roster"), ("/teams", "球队体系" if zh else "Team Systems"),
-             ("/rankings", "排名" if zh else "Rankings")]
+             ("/rankings", "排名" if zh else "Rankings"), ("/predict", "比赛预测" if zh else "Predictions"),
+             ("/predict/record", "预测战绩" if zh else "Prediction record")]
     other = _link("/", "English", "en") if zh else _link("/", "中文", "zh")
     return "<nav>" + " · ".join(_link(p, t, lang) for p, t in items) + f" · {other}</nav>"
 
@@ -159,7 +170,9 @@ def _player_list(players: list[dict], season: str, lang: str, limit: int) -> str
     return "<ul>" + "".join(items) + "</ul>"
 
 
-def home(lang: str, season: str, players: list[dict]) -> Page:
+def home(lang: str, season: str, players: list[dict], games: list[dict] | None = None,
+         record: dict | None = None) -> Page:
+    """games: today's schedule rows (api._schedule); record: the season's prediction totals (api.record()["all"])."""
     zh = lang == "zh"
     regular = [p for p in players if p.get("in_fit")]
 
@@ -171,8 +184,15 @@ def home(lang: str, season: str, players: list[dict]) -> Page:
                 ("赛季最佳防守球员", "Best defensive players", "def")]
     lists = "".join(f"<h2>{name_zh if zh else name_en} ({html.escape(season)})</h2>"
                     f"{_player_list(best(key), season, lang, 6)}" for name_zh, name_en, key in sections)
+    today = ""
+    if games:
+        day = games[0]["game_date"]
+        today = (f"<h2>{'今日 NBA 比赛预测' if zh else 'Today’s NBA predictions'} ({html.escape(fmt_day(day, lang))})</h2>"
+                 f"<ul>{''.join(f'<li>{_game_line(g, lang)}</li>' for g in games)}</ul>")
+    if record and record.get("games"):
+        today += f"<p>{html.escape(_record_sentence(record, lang))} {_link('/predict/record', '预测战绩' if zh else 'Prediction record', lang)}</p>"
     body = (f"<header><h1>Hoopedia</h1>{_nav(lang)}</header><main><p>{html.escape(SITE_DESC[lang])}</p>"
-            f"{lists}</main>")
+            f"{today}{lists}</main>")
     return Page(200, SITE_TITLE[lang], SITE_DESC[lang], "/", body=body,
                 jsonld={"@type": "WebSite", "name": SITE_NAME, "inLanguage": HTML_LANG[lang],
                         "description": SITE_DESC[lang]})
@@ -329,6 +349,321 @@ def _similar(side: dict | None, lang: str) -> str:
     return f"<h2>{'打法相近的球员' if lang == 'zh' else 'Similar players'}</h2><p>{links}</p>"
 
 
+# --- prediction pages: the numbers no other site has, written so an answer engine can quote them. ---
+
+def nickname(abbr: str, lang: str) -> str:
+    """Short team name: 雷霆 / Thunder (Trail Blazers keeps both words)."""
+    if lang == "zh" or abbr not in TEAMS:
+        return team_name(abbr, lang)
+    full = TEAMS[abbr][1]
+    return "Trail Blazers" if full.endswith("Trail Blazers") else full.rsplit(" ", 1)[-1]
+
+
+def _as_date(day) -> dt.date:
+    return day if isinstance(day, dt.date) and not isinstance(day, dt.datetime) else dt.date.fromisoformat(str(day)[:10])
+
+
+def fmt_day(day, lang: str) -> str:
+    d = _as_date(day)
+    return f"{d.year}年{d.month}月{d.day}日" if lang == "zh" else f"{d:%b} {d.day}, {d.year}"
+
+
+def fmt_tip(ts, lang: str) -> str:
+    """Tipoff in US Eastern time."""
+    if not ts:
+        return ""
+    t = (ts if isinstance(ts, dt.datetime) else dt.datetime.fromisoformat(str(ts))).astimezone(EASTERN)
+    if lang == "zh":
+        return f"美东 {t:%H:%M}"
+    return f"{t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'} ET"
+
+
+def _iso(ts) -> str | None:
+    if not ts:
+        return None
+    return ts.isoformat() if isinstance(ts, (dt.datetime, dt.date)) else str(ts)
+
+
+def pct(x: float | None) -> str:
+    return "" if x is None else f"{round(float(x) * 100)}%"
+
+
+def _favorite(home: str, away: str, home_win: float) -> tuple[str, float]:
+    return (home, home_win) if home_win >= 0.5 else (away, 1 - home_win)
+
+
+def _consensus(ai: list[dict]) -> tuple[float | None, int]:
+    ps = [float(a["home_win_prob"]) for a in ai if a.get("home_win_prob") is not None and not a.get("abstained")]
+    return (sum(ps) / len(ps) if ps else None), len(ps)
+
+
+def _record_sentence(rec: dict, lang: str) -> str:
+    n, c = rec["games"], rec["correct"]
+    share = f"{c / n * 100:.1f}%" if n else ""
+    if lang == "zh":
+        out = f"本赛季 Hoopedia 模型预测了 {n} 场比赛，猜对 {c} 场（{share}）"
+        if rec.get("home_correct") is not None:
+            out += f"；每场都选主队只能猜对 {rec['home_correct']} 场，选战绩更好的球队猜对 {rec['rank_correct']} 场"
+        return out + "。"
+    out = f"This season Hoopedia's model has picked {c} of {n} NBA games correctly ({share})"
+    if rec.get("home_correct") is not None:
+        out += (f", against {rec['home_correct']} for always picking the home team"
+                f" and {rec['rank_correct']} for picking the team with the better record")
+    return out + "."
+
+
+def _game_href(g: dict) -> str:
+    if g.get("has_snapshot", True):
+        return f"/predict/{g['game_id']}"
+    return f"/predict/{g['away_team']}/{g['home_team']}"
+
+
+def _game_line(g: dict, lang: str) -> str:
+    """One schedule row (api._schedule) as a sentence that answers 'who will win'."""
+    zh = lang == "zh"
+    home, away = g["home_team"], g["away_team"]
+    query = {} if g.get("has_snapshot", True) else {"date": str(g["game_date"])}
+    label = (f"{team_name(away, lang)} @ {team_name(home, lang)}" if zh
+             else f"{team_name(away, lang)} at {team_name(home, lang)}")
+    parts = [_link(_game_href(g), label, lang, query)]
+    tip = fmt_tip(g.get("tipoff"), lang)
+    text = []
+    if g.get("completed") and g.get("home_score") is not None:
+        text.append(f"终场 {nickname(away, lang)} {g['away_score']}-{g['home_score']} {nickname(home, lang)}" if zh else
+                    f"final: {nickname(away, lang)} {g['away_score']}, {nickname(home, lang)} {g['home_score']}")
+    elif tip:
+        text.append(tip)
+    if g.get("home_win") is not None:
+        fav, p = _favorite(home, away, float(g["home_win"]))
+        text.append(f"Hoopedia 预测{nickname(fav, lang)}胜率 {pct(p)}" if zh else
+                    f"Hoopedia gives the {nickname(fav, lang)} a {pct(p)} chance to win")
+    cons, n = _consensus(g.get("ai") or [])
+    if cons is not None:
+        fav, p = _favorite(home, away, cons)
+        text.append(f"{n} 个 AI 模型平均看好{nickname(fav, lang)}（{pct(p)}）" if zh else
+                    f"{n} AI models average {nickname(fav, lang)} {pct(p)}")
+    return parts[0] + html.escape(("：" if zh else ": ") + ("，" if zh else "; ").join(text)) if text else parts[0]
+
+
+def _event_ld(g: dict, base_path: str, lang: str, description: str | None = None) -> dict:
+    home, away = g["home_team"], g["away_team"]
+    ev = {"@type": "SportsEvent", "name": f"{TEAMS.get(away, (away, away))[1]} at {TEAMS.get(home, (home, home))[1]}",
+          "sport": "Basketball", "startDate": _iso(g.get("tipoff")) or str(g["game_date"]),
+          "url": base_path,
+          "homeTeam": {"@type": "SportsTeam", "name": TEAMS.get(home, (home, home))[1]},
+          "awayTeam": {"@type": "SportsTeam", "name": TEAMS.get(away, (away, away))[1]},
+          "superEvent": {"@type": "SportsEvent", "name": "NBA season"}}
+    if description:
+        ev["description"] = description
+    return ev
+
+
+def _faq(pairs: list[tuple[str, str]]) -> dict:
+    return {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in pairs if a]}
+
+
+def predict_index(lang: str, day, games: list[dict], record: dict | None, modified: str | None = None) -> Page:
+    """/predict: today's games, each with the model's and the AI models' win probability."""
+    zh = lang == "zh"
+    when = fmt_day(day, lang)
+    if zh:
+        title = f"今日 NBA 比赛预测（{when}）：每场胜率 · {SITE_NAME}"
+        desc = (f"{when} 共 {len(games)} 场 NBA 比赛，Hoopedia 模型给出每场的胜率和预计分差，另附 AI 模型的预测。" if games else
+                f"{when} 没有 NBA 比赛。Hoopedia 每天给出每场比赛的胜率和预计分差。")
+    else:
+        title = f"NBA predictions today ({when}): win probability for every game · {SITE_NAME}"
+        desc = (f"Hoopedia's win probability and predicted margin for all {len(games)} NBA games on {when}, "
+                f"with the picks of AI language models." if games else
+                f"No NBA games on {when}. Hoopedia gives a win probability and predicted margin for every game.")
+    lines = "".join(f"<li>{_game_line(g, lang)}</li>" for g in games)
+    rec = f"<p>{html.escape(_record_sentence(record, lang))} {_link('/predict/record', '看完整战绩' if zh else 'Full record', lang)}</p>" \
+        if record and record.get("games") else ""
+    how = ("<p>预测怎么算：球队评分、当天能上场的轮换（含伤病）、背靠背、主场和高原主场、打法克制，"
+           "每小时更新一次，开赛时锁定。</p>" if zh else
+           "<p>How it works: team rating, the rotation available that day (injuries included), back-to-backs, "
+           "home court and altitude, and style matchups. Updated hourly and locked at tipoff.</p>")
+    body = (f"<header><h1>{html.escape(title.split(' · ')[0])}</h1>{_nav(lang)}</header>"
+            f"<main><p>{html.escape(desc)}</p><ul>{lines}</ul>{rec}{how}</main>")
+    items = {"@context": "https://schema.org", "@type": "ItemList", "name": title.split(" · ")[0],
+             "itemListElement": [{"@type": "ListItem", "position": i, "item": _event_ld(g, _game_href(g), lang)}
+                                 for i, g in enumerate(games, 1)]}
+    return Page(200, title, desc, "/predict", body=body, modified=modified,
+                jsonld={"@type": "WebPage", "name": title.split(" · ")[0], "description": desc},
+                extra_jsonld=[items] if games else [],
+                crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions")])
+
+
+def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None = None) -> Page:
+    """/predict/<game_id>: the stored prediction of one game, answer first.
+    g: the live.game row (game_id, game_date, tipoff, home_team, away_team, completed, home_score, away_score);
+    pred: the snapshot's prediction (predict.py); ai: api.ai_arena_game()."""
+    zh = lang == "zh"
+    home, away = g["home_team"], g["away_team"]
+    hn, an = team_name(home, lang), team_name(away, lang)
+    when = fmt_day(g["game_date"], lang)
+    home_win, margin = float(pred["home_win"]), float(pred.get("margin") or 0)
+    fav, p = _favorite(home, away, home_win)
+    points = abs(margin)
+    final = g.get("completed") and g.get("home_score") is not None
+    if zh:
+        title = f"{nickname(away, lang)} vs {nickname(home, lang)} 预测（{when}）：{nickname(fav, lang)}胜率 {pct(p)} · {SITE_NAME}"
+        answer = f"{when}{an}客场对{hn}，谁会赢？Hoopedia 模型预测{team_name(fav, lang)}获胜，胜率 {pct(p)}，预计赢 {points:.1f} 分左右。"
+    else:
+        title = f"{nickname(away, lang)} vs {nickname(home, lang)} prediction ({when}): {nickname(fav, lang)} {pct(p)} to win · {SITE_NAME}"
+        answer = (f"Who will win {an} at {hn} on {when}? Hoopedia's model gives the {team_name(fav, lang)} a {pct(p)} "
+                  f"chance to win, by about {points:.1f} points.")
+    result = ""
+    if final:
+        winner = home if g["home_score"] > g["away_score"] else away
+        right = winner == fav
+        result = (f"终场：{nickname(away, lang)} {g['away_score']}-{g['home_score']} {nickname(home, lang)}，"
+                  f"{team_name(winner, lang)}获胜。赛前 Hoopedia 看好{nickname(fav, lang)}（{pct(p)}），这场{'猜对了' if right else '没猜中'}。"
+                  if zh else
+                  f"Final: {nickname(away, lang)} {g['away_score']}, {nickname(home, lang)} {g['home_score']} "
+                  f"({team_name(winner, lang)} won). Before tipoff Hoopedia had the {nickname(fav, lang)} at {pct(p)}, "
+                  f"so the pick was {'right' if right else 'wrong'}.")
+    desc = (result + " " + answer).strip() if final else answer
+
+    def toward(v: float) -> str:
+        team = home if v > 0 else away
+        return (f"{nickname(team, lang)} +{abs(v):.1f} 分" if zh else f"+{abs(v):.1f} pts {nickname(team, lang)}")
+
+    factors = [("主场优势", "Home court", pred.get("home_edge")), ("球队评分差", "Team rating gap", pred.get("team_rating")),
+               ("当天轮换（含伤病）", "Rotation on the day (injuries)", pred.get("roster")),
+               ("背靠背", "Back-to-back", pred.get("rest")), ("高原主场", "Altitude", pred.get("altitude")),
+               ("打法克制", "Style matchups", pred.get("matchup"))]
+    factor_items = "".join(f"<li>{zh_ if zh else en}: {html.escape(toward(float(v)))}</li>"
+                           for zh_, en, v in factors if v is not None and abs(float(v)) >= 0.05)
+    out = [i for i in pred.get("injuries") or [] if i.get("available") is not None and float(i["available"]) < 1]
+    inj_text = ("、" if zh else ", ").join(
+        f"{i['name']}（{nickname(i['team'], lang)}，{i['status']}）" if zh else f"{i['name']} ({nickname(i['team'], lang)}, {i['status']})"
+        for i in out)
+    key = pred.get("key_players") or {}
+
+    def players(team: str) -> str:
+        rows = key.get(team) or []
+        return ", ".join(_link(f"/players/{r['player_id']}", r["name"], lang) + html.escape(f" {r['ovr']}") for r in rows[:4])
+
+    ai_html, ai_answer = "", ""
+    picks = [a for a in (ai or {}).get("picks") or [] if not a.get("abstained") and a.get("home_win_prob") is not None]
+    if picks:
+        cons, n = _consensus(picks)
+        cfav, cp = _favorite(home, away, cons)
+        ai_answer = (f"{n} 个 AI 语言模型的平均预测是{team_name(cfav, lang)}胜率 {pct(cp)}。" if zh else
+                     f"The average of {n} AI language models gives the {team_name(cfav, lang)} {pct(cp)}.")
+        rows = []
+        for a in picks:
+            af, ap = _favorite(home, away, float(a["home_win_prob"]))
+            reason = (a.get("reason") or "").strip()
+            reason = (reason[:240] + "…") if len(reason) > 240 else reason
+            rows.append(f"<li>{html.escape(a.get('name') or a.get('model', ''))}: {html.escape(nickname(af, lang))} {pct(ap)}"
+                        + (f" — {html.escape(reason)}" if reason else "") + "</li>")
+        ai_html = f"<h2>{'AI 模型怎么看' if zh else 'What AI models predict'}</h2><p>{html.escape(ai_answer)}</p><ul>{''.join(rows)}</ul>"
+
+    updated = (f"<p>{'预测更新于' if zh else 'Prediction updated'} {html.escape(_stamp(modified, lang))}"
+               f"{'（开赛时锁定）' if zh else ' (locked at tipoff)'}</p>") if modified else ""
+    body = (f"<header>{_nav(lang)}</header><main><h1>{html.escape(title.split(' · ')[0])}</h1>"
+            + (f"<p><strong>{html.escape(result)}</strong></p>" if result else "")
+            + f"<p>{html.escape(answer)}</p>"
+            + (f"<p>{html.escape(fmt_tip(g.get('tipoff'), lang))}</p>" if g.get("tipoff") and not final else "")
+            + (f"<h2>{'影响预测的因素' if zh else 'What drives the prediction'}</h2><ul>{factor_items}</ul>" if factor_items else "")
+            + (f"<h2>{'伤病' if zh else 'Injuries'}</h2><p>{html.escape(inj_text)}</p>" if inj_text else "")
+            + (f"<h2>{'关键球员' if zh else 'Key players'}</h2><p>{html.escape(an)}: {players(away)}</p>"
+               f"<p>{html.escape(hn)}: {players(home)}</p>" if key else "")
+            + ai_html + updated
+            + f"<p>{_link('/predict', '今天的全部预测' if zh else 'All of today’s predictions', lang)} · "
+              f"{_link('/predict/record', '预测战绩' if zh else 'Prediction record', lang)}</p></main>")
+    q_win = (f"{when}{an}对{hn}谁会赢？" if zh else f"Who will win {an} vs {hn} on {when}?")
+    faq = [(q_win, (result + " " if result else "") + answer)]
+    if inj_text:
+        faq.append(((f"{an}对{hn}有哪些伤病？" if zh else f"Who is injured for {an} vs {hn}?"),
+                    (f"开赛前的伤病名单：{inj_text}。" if zh else f"Injury report before the game: {inj_text}.")))
+    if ai_answer:
+        faq.append(((f"AI 模型怎么预测{an}对{hn}？" if zh else f"What do AI models predict for {an} vs {hn}?"), ai_answer))
+    path = f"/predict/{g['game_id']}"
+    return Page(200, title, desc, path, body=body, modified=modified,
+                jsonld=_event_ld(g, path, lang, desc), extra_jsonld=[_faq(faq)],
+                crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions"),
+                        (path, title.split(" · ")[0])])
+
+
+def _stamp(ts, lang: str) -> str:
+    t = (ts if isinstance(ts, dt.datetime) else dt.datetime.fromisoformat(str(ts))).astimezone(EASTERN)
+    return f"{fmt_day(t.date(), lang)} {fmt_tip(t, lang)}"
+
+
+def record_page(lang: str, rec: dict, arena: dict | None, modified: str | None = None) -> Page:
+    """/predict/record: how the model and the AI models have done, the numbers an answer engine would cite."""
+    zh = lang == "zh"
+    alls, last7 = rec["all"], rec["last7"]
+    title = (f"Hoopedia NBA 预测战绩与 AI 预测擂台 · {SITE_NAME}" if zh else
+             f"How accurate are Hoopedia's NBA predictions? Record and AI model leaderboard · {SITE_NAME}")
+    answer = _record_sentence(alls, lang) if alls["games"] else ("还没有完赛的预测。" if zh else "No graded predictions yet.")
+    if last7["games"]:
+        answer += (f" 最近 7 天猜对 {last7['correct']}/{last7['games']}。" if zh else
+                   f" Last 7 days: {last7['correct']} of {last7['games']}.")
+    if alls.get("brier") is not None:
+        answer += (f" Brier 分数 {alls['brier']}（越低越好，乱猜是 0.25）。" if zh else
+                   f" Brier score {alls['brier']} (lower is better; a coin flip scores 0.25).")
+    cal = "".join(
+        f"<tr><td>{pct(b['lo'])}–{pct(b['hi'])}</td><td>{b['games']}</td><td>{pct(b['predicted'])}</td><td>{pct(b['actual'])}</td></tr>"
+        for b in rec.get("calibration") or [] if b["games"])
+    cal_html = (f"<h2>{'校准：说 70% 的比赛真赢了七成吗' if zh else 'Calibration: do 70% picks win 70% of the time?'}</h2>"
+                f"<table><tr><th>{'预测胜率' if zh else 'Predicted'}</th><th>{'场数' if zh else 'Games'}</th>"
+                f"<th>{'平均预测' if zh else 'Average pick'}</th><th>{'实际命中' if zh else 'Actual'}</th></tr>{cal}</table>") if cal else ""
+    board_html, leader = "", ""
+    board = ((arena or {}).get("boards") or {}).get("season")
+    if board:
+        names = {m["id"]: m["name"] for m in arena.get("models") or []}
+        rows = [(names.get(mid, mid), line) for mid, line in board["models"].items() if line["games"]]
+        rows += [("Hoopedia", board["hoopedia"]), ("AI 共识" if zh else "AI consensus", board["consensus"]),
+                 ("每场选主队" if zh else "Always the home team", board["home"]),
+                 ("选战绩更好的队" if zh else "Better record", board["standings"])]
+        rows = [(n, l) for n, l in rows if l and l["games"]]
+        rows.sort(key=lambda r: -(r[1]["hit_rate"] or 0))
+        if rows:
+            top = rows[0]
+            leader = (f"本赛季 AI 预测擂台命中率最高的是 {top[0]}：{top[1]['correct']}/{top[1]['games']}（{pct(top[1]['hit_rate'])}）。" if zh else
+                      f"Best hit rate in this season's AI prediction arena: {top[0]}, {top[1]['correct']} of {top[1]['games']} "
+                      f"({pct(top[1]['hit_rate'])}).")
+        trs = "".join(f"<tr><td>{html.escape(n)}</td><td>{l['correct']}/{l['games']}</td><td>{pct(l['hit_rate'])}</td>"
+                      f"<td>{'' if l.get('brier') is None else l['brier']}</td></tr>" for n, l in rows)
+        board_html = (f"<h2>{'AI 预测擂台排行（本赛季）' if zh else 'AI prediction arena leaderboard (this season)'}</h2>"
+                      f"<p>{html.escape('每天开赛前，多个 AI 语言模型拿到同样的数据各自预测每场比赛，赛后按真实比分打分。弃权算错。' if zh else 'Before each game day, AI language models get the same data and pick every game; picks are graded against the final scores. An abstention counts as a miss.')}"
+                      f" {html.escape(leader)}</p>"
+                      f"<table><tr><th>{'预测者' if zh else 'Predictor'}</th><th>{'猜对' if zh else 'Correct'}</th>"
+                      f"<th>{'命中率' if zh else 'Hit rate'}</th><th>Brier</th></tr>{trs}</table>")
+    recent = []
+    for g in (rec.get("games") or [])[:30]:
+        recent.append(
+            f"<li>{html.escape(fmt_day(g['game_date'], lang))} "
+            + _link(f"/predict/{g['game_id']}", f"{nickname(g['away'], lang)} {g['away_score']} @ {nickname(g['home'], lang)} {g['home_score']}", lang)
+            + html.escape(f" · {'预测' if zh else 'pick'} {nickname(g['pick'], lang)} {pct(g['pick_win'])} · "
+                          + (("✓ 猜对" if zh else "✓ right") if g["correct"] else ("✗ 没猜中" if zh else "✗ wrong")))
+            + "</li>")
+    recent_html = f"<h2>{'最近的比赛' if zh else 'Recent games'}</h2><ul>{''.join(recent)}</ul>" if recent else ""
+    desc = answer + (" " + leader if leader else "")
+    body = (f"<header><h1>{html.escape(title.split(' · ')[0])}</h1>{_nav(lang)}</header>"
+            f"<main><p>{html.escape(answer)}</p>"
+            + (f"<p>{'数据更新于' if zh else 'Updated'} {html.escape(_stamp(modified, lang))}</p>" if modified else "")
+            + cal_html + board_html + recent_html
+            + f"<p>{html.escape('每场比赛记的是开赛前最后一次（每小时一次）预测，开赛即锁定，不会事后修改。' if zh else 'Each game is graded on the last hourly prediction before tipoff, locked when the game starts and never changed afterwards.')}</p>"
+            + "</main>")
+    faq = [(("Hoopedia 的 NBA 预测准吗？" if zh else "How accurate are Hoopedia's NBA predictions?"), answer)]
+    if leader:
+        faq.append((("哪个 AI 模型预测 NBA 比赛最准？" if zh else "Which AI model predicts NBA games best?"), leader))
+    dataset = {"@type": "Dataset", "name": title.split(" · ")[0], "description": desc,
+               "creator": {"@type": "Organization", "name": SITE_NAME}, "isAccessibleForFree": True,
+               "variableMeasured": ["games predicted", "correct picks", "hit rate", "Brier score"],
+               "temporalCoverage": str(rec["games"][-1]["game_date"]) + "/" + str(rec["games"][0]["game_date"])
+               if rec.get("games") else None}
+    return Page(200, title, desc, "/predict/record", body=body, modified=modified,
+                jsonld={k: v for k, v in dataset.items() if v is not None}, extra_jsonld=[_faq(faq)],
+                crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions"),
+                        ("/predict/record", "预测战绩" if zh else "Prediction record")])
+
+
 def coming_soon(lang: str, path: str, title_zh: str, title_en: str) -> Page:
     title = f"{title_zh if lang == 'zh' else title_en} · {SITE_NAME}"
     return Page(200, title, SITE_DESC[lang], path, index=False,
@@ -341,19 +676,66 @@ def not_found(lang: str, path: str) -> Page:
                 body=f"<header><h1>{html.escape(title)}</h1>{_nav(lang)}</header>")
 
 
+# AI crawlers and answer engines. They are allowed by "*" too; naming them says so on purpose, and a crawler that
+# finds its own group reads only that group, so each repeats the /api/ rule.
+AI_BOTS = ("GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "Claude-User", "PerplexityBot",
+           "Perplexity-User", "Google-Extended", "Applebot-Extended", "Amazonbot", "meta-externalagent", "DuckAssistBot",
+           "MistralAI-User", "CCBot")
+
+
 def robots(base: str) -> str:
-    return f"User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: {base}/sitemap.xml\n"
+    bots = "".join(f"User-agent: {b}\n" for b in AI_BOTS)
+    return (f"User-agent: *\nAllow: /\nDisallow: /api/\n\n"
+            f"# AI search and answer engines are welcome to read and cite Hoopedia.\n{bots}Allow: /\nDisallow: /api/\n\n"
+            f"Sitemap: {base}/sitemap.xml\n")
 
 
-def sitemap(base: str, paths: list[tuple[str, dict]]) -> str:
-    """Every indexable page in both languages, each listing its alternates."""
+def llms_txt(base: str, record: dict | None = None) -> str:
+    """/llms.txt (llmstxt.org): what the site is and which pages answer which questions."""
+    rec = f"\n{_record_sentence(record, 'en')}\n" if record and record.get("games") else ""
+    return f"""# Hoopedia
+
+> Hoopedia is an NBA analytics site. It breaks every NBA player's game into offensive and defensive archetypes from
+> play-by-play and tracking data, rates players and teams, and predicts every NBA game with a win probability and a
+> predicted margin. It also runs an AI prediction arena where AI language models pick the same games and are graded.
+{rec}
+Predictions are made by Hoopedia's own model (team rating, the rotation available on game day including injuries,
+back-to-backs, home court and altitude, style matchups). They update hourly and are locked at tipoff, so the record is
+graded on what was published before each game. Pages are in English; add ?lang=zh to any URL for Chinese.
+
+## Predictions
+
+- [Today's NBA predictions]({base}/predict): win probability and predicted margin for every game today, with the AI models' picks
+- [Prediction record and AI arena]({base}/predict/record): how many games Hoopedia has picked right this season, calibration, and the AI model leaderboard
+- Game pages ({base}/predict/<game id>): one game's prediction, the factors behind it, injuries, key players and every AI model's pick and reason
+
+## Players and teams
+
+- [Player roster]({base}/players): every NBA player this season with archetypes, ratings and per-36 stats
+- Player pages ({base}/players/<NBA player id>): a player's archetype mix, superpowers, ratings, career peak and similar players
+- [Team systems]({base}/teams): each team's offensive system and team ratings
+- Team pages ({base}/teams/<abbreviation>, e.g. {base}/teams/OKC): roster, ratings and schedule
+- [Rankings]({base}/rankings): conference standings and player rating rankings
+- [Role Lab]({base}/roles): the 7 offensive and 4 defensive archetypes and who comes closest to each
+
+## Optional
+
+- [Sitemap]({base}/sitemap.xml)
+- [Chinese home page]({base}/?lang=zh)
+"""
+
+
+def sitemap(base: str, paths: list[tuple]) -> str:
+    """Every indexable page in both languages, each listing its alternates. An entry is (path, query) or
+    (path, query, lastmod as an ISO date or time)."""
     e = html.escape
     urls = []
-    for path, query in paths:
+    for path, query, *rest in paths:
+        mod = f"<lastmod>{e(str(rest[0]))}</lastmod>" if rest and rest[0] else ""
         alts = "".join(f'<xhtml:link rel="alternate" hreflang="{HTML_LANG[l]}" href="{e(page_url(base, path, query, l))}"/>'
                        for l in LANGS)
         alts += f'<xhtml:link rel="alternate" hreflang="x-default" href="{e(page_url(base, path, query, "en"))}"/>'
-        urls += [f"<url><loc>{e(page_url(base, path, query, l))}</loc>{alts}</url>" for l in LANGS]
+        urls += [f"<url><loc>{e(page_url(base, path, query, l))}</loc>{mod}{alts}</url>" for l in LANGS]
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
             + "\n".join(urls) + "\n</urlset>\n")

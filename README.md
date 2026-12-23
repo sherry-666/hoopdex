@@ -112,6 +112,13 @@ default; `?lang=zh` is the Chinese version of any page (old `?lang=en` links 301
 languages) are generated. Set `BALLSTATS_SITE_URL` (e.g. `https://hoopedia.app`) so canonical URLs use the
 public domain. Only the built app on :8000 does this; the Vite dev server doesn't.
 
+For answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude), the prediction pages are server-rendered too,
+answer first: `/predict` (today's games with win probabilities, ItemList of SportsEvent), `/predict/<game_id>`
+(the stored prediction, its factors, injuries, key players and the AI models' picks; SportsEvent + FAQPage) and
+`/predict/record` (season record, calibration and the AI arena leaderboard; Dataset + FAQPage), all in the sitemap
+with `lastmod`. `/robots.txt` names the AI crawlers and `/llms.txt` describes the site and its key pages. If building
+a page's summary fails, the app is still served (logged, no summary).
+
 ## Deploy (Railway)
 
 The `Dockerfile` builds the frontend and serves it plus the API from one FastAPI process; `railway.json`
