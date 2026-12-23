@@ -23,3 +23,18 @@ export function disagrees(homeWin: number | null | undefined, votes: VoteLike[],
   const { majority } = tally(votes, away, home);
   return homeWin != null && majority != null && (homeWin >= 0.5 ? home : away) !== majority;
 }
+
+/** Moves sorted positions apart until neighbours are `gap` away, each as little as possible, and all within lo–hi. */
+export function spread(xs: number[], gap: number, lo: number, hi: number): number[] {
+  // With i * gap taken off, "far enough apart" is "not falling": neighbours that fall share their average.
+  const groups: { sum: number; n: number }[] = [];
+  xs.forEach((x, i) => {
+    groups.push({ sum: x - i * gap, n: 1 });
+    for (let k = groups.length - 1; k > 0 && groups[k - 1].sum / groups[k - 1].n > groups[k].sum / groups[k].n; k--) {
+      const g = groups.pop()!;
+      groups[k - 1] = { sum: groups[k - 1].sum + g.sum, n: groups[k - 1].n + g.n };
+    }
+  });
+  const top = Math.max(lo, hi - (xs.length - 1) * gap);
+  return groups.flatMap((g) => new Array<number>(g.n).fill(Math.min(top, Math.max(lo, g.sum / g.n)))).map((x, i) => x + i * gap);
+}

@@ -12,11 +12,9 @@
 .gc-answer small { display: block; font: 700 14px/1.6 var(--font-body); color: var(--ink-soft); }
 .gc dl { margin: 0; padding: 0 14px; }
 .gc-row { display: grid; grid-template-columns: 6.5em minmax(0,1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+.gc-row[data-wide] { grid-template-columns: minmax(0,1fr); gap: 6px; }
 .gc-row dt { font-weight: 700; }
 .gc-row dd { margin: 0; }
-.gc-votes { display: flex; height: 22px; border: 2px solid var(--ink); margin-bottom: 4px; max-width: 420px; }
-.gc-votes i { display: grid; place-items: center; min-width: 1.6em; flex-basis: 0; background: #205ad7; color: #fff; font: 700 13px/1 var(--font-body); }
-.gc-votes i[data-home] { background: #c8372c; }
 @media (max-width: 640px) {
   .gc-row { grid-template-columns: 1fr; gap: 2px; }
   .gc-side { font-size: 17px; gap: 6px; }

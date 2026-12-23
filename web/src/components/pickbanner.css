@@ -1,0 +1,26 @@
+.pb-sides, .pb-axis { display: flex; justify-content: space-between; }
+.pb-sides { font-size: 14px; margin-bottom: 4px; }
+.pb-sides [data-won] { font-weight: 800; }
+.pb-plot { position: relative; }
+.pb-band { --away: #205ad7; --home: #c8372c; position: absolute; inset-inline: 0; box-sizing: border-box; border: 2px solid var(--ink); background: linear-gradient(90deg, var(--away) calc(50% - 1px), #fff 0 calc(50% + 1px), var(--home) 0); }
+.pb-band[data-lost="away"] { --away: #77716a; }
+.pb-band[data-lost="home"] { --home: #77716a; }
+.pb-plot svg { position: absolute; inset: 0; overflow: visible; }
+.pb-plot line { stroke: var(--ink); stroke-width: 1; opacity: .55; }
+.pb-plot circle { fill: #fff; stroke: #111; stroke-width: 1.5; }
+.pb-plot line[data-on] { stroke-width: 3; opacity: 1; }
+.pb-plot circle[data-on] { fill: #ffd23f; stroke-width: 3; }
+.pb-mean, .pb-key { fill: #ffd23f; stroke: #111; stroke-width: 1; }
+.pb-key { display: inline-block; width: 6px; height: 14px; margin-right: 5px; vertical-align: -2px; background: #ffd23f; border: 1px solid #111; }
+.pb-icon { position: absolute; transform: translateX(-50%); box-sizing: border-box; display: grid; place-items: center; padding: 3px; border: 1.5px solid #111; border-radius: 50%; background: #fff; color: #111; font: 700 11px/1 var(--font-body); }
+.pb-icon img { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.pb-icon small { position: absolute; right: -2px; bottom: -2px; width: 12px; border: 1px solid #111; border-radius: 50%; background: #ffea90; font: 700 9px/10px var(--font-body); text-align: center; }
+.pb[data-compact] .pb-icon { padding: 2px; border-width: 1px; }
+button.pb-icon { cursor: pointer; }
+button.pb-icon:is(:hover, :focus-visible, [aria-pressed="true"]) { z-index: 1; background: #ffea90; box-shadow: 0 0 0 2px #111; }
+.pb-axis { padding: 0 6px; font: 700 12px/1.5 var(--font-num); color: var(--ink-soft); }
+.pb-axis span { flex: 0 0 0; display: flex; justify-content: center; white-space: nowrap; }
+.pb-axis span:first-child { justify-content: flex-start; }
+.pb-axis span:last-child { justify-content: flex-end; }
+.pb-picked { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+.pb-picked img { width: 22px; height: 22px; padding: 2px; border-radius: 50%; background: #fff; border: 1.5px solid #111; }

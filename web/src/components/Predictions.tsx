@@ -5,49 +5,12 @@ import { Rounds, ArenaPick, ArenaGame, ArenaLine, ArenaRanking, FeaturedStars, S
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
-import { VoteBar } from "./GameCard";
+import { Icon } from "./ModelIcon";
+import { PickBanner } from "./PickBanner";
 import { disagrees, hoopediaWin, tally } from "../votes";
 import "./predictions.css";
 
-const icons: Record<string, string> = {
-  thinkingmachines: "inkling",
-  liquid: "liquid",
-  minimax: "minimax-color",
-  mistralai: "mistral-color",
-  baidu: "baidu-color",
-  tencent: "hunyuan-color",
-  "bytedance-seed": "bytedance-color",
-  nvidia: "nvidia-color",
-  "prime-intellect": "intellect",
-  deepseek: "deepseek-color",
-  qwen: "qwen-color",
-  anthropic: "claude-color",
-  google: "gemini-color",
-  "z-ai": "zhipu-color",
-  openai: "openai",
-  "x-ai": "grok",
-  moonshotai: "kimi-color",
-  "meta-llama": "meta-color",
-};
-const variants: Record<string, string> = {
-  "deepseek/deepseek-v4-pro-0813": "P",
-  "deepseek/deepseek-v4.1-flash-1214": "F",
-  "google/gemini-3.8-flash": "F",
-  "google/gemini-4-hydrogen": "H",
-  "openai/gpt-6-luna": "L",
-  "openai/gpt-6.2-sol": "S",
-  "anthropic/claude-haiku-5.5": "H",
-  "anthropic/claude-sonnet-5.5": "S",
-};
 const pct = (n: number) => (n * 100).toFixed(1) + "%";
-export function Icon({ id }: { id: string }) {
-  const file = id.startsWith("google/gemma-") ? "gemma-color" : icons[id.split("/")[0]];
-  return file ? (
-    <img alt="" src={`/models/${file}.svg`} />
-  ) : (
-    <b>{id === "hoopedia" ? "H!" : id === "consensus" ? "Σ" : id[0].toUpperCase()}</b>
-  );
-}
 const average = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const palettes: Record<string, string> = {
   POR: "#ffb8ac",
@@ -148,12 +111,8 @@ function SplitTag() {
 
 function GameHero({ stars, away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
   const { lang, t } = useLang();
-  const [hint, setHint] = useState("");
-  const zh = lang === "zh";
-  const { n, away: a, home: h, majority, mean } = tally(votes, away, home);
+  const { n, mean } = tally(votes, away, home);
   const split = disagrees(probability, votes, away, home);
-  // The models on the smaller side; the larger one is only counted.
-  const minority = majority ? votes.filter((v) => v.winner && v.home_win_prob != null && v.winner !== majority) : [];
   const l = palettes[away] ?? "#b0d6ff",
     r = palettes[home] ?? "#ffb9a9";
   const metric = (p: number | null | undefined) => {
@@ -207,28 +166,7 @@ function GameHero({ stars, away, home, votes, probability, status, url, scores, 
       </div>
       {n > 0 && (
         <div className="hp-votes">
-          <div className="hp-tally">
-            {[[away, a], [home, h]].map(([team, count]) => (
-              <span key={team}>{teamName(String(team), lang)} <b>{count}</b>{zh ? " 票" : count === 1 ? " vote" : " votes"}</span>
-            ))}
-          </div>
-          <VoteBar away={away} home={home} a={a} h={h} />
-          {minority.length > 0 && (
-            <div className="hp-icons">
-              <small>{zh ? "少数派" : "Minority"}</small>
-              {minority.map((v) => {
-                const label = `${v.name} · ${teamName(v.winner!, lang)} ${pct(v.winner === home ? v.home_win_prob! : 1 - v.home_win_prob!)}`;
-                return (
-                  <button type="button" key={v.model} aria-label={label} title={label}
-                    onClick={() => setHint(label)} onFocus={() => setHint(label)} onMouseEnter={() => setHint(label)}>
-                    <Icon id={v.model} />
-                    {variants[v.model] && <span aria-hidden="true" className="hp-variant">{variants[v.model]}</span>}
-                  </button>
-                );
-              })}
-              {hint && <output>{hint}</output>}
-            </div>
-          )}
+          <PickBanner votes={votes} away={away} home={home} winner={winner} compact />
         </div>
       )}
       <div className="hp-metrics">

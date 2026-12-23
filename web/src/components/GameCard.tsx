@@ -5,22 +5,11 @@ import { useLang } from "../i18n";
 import { tally } from "../votes";
 import { nickname, playerName } from "../teams";
 import { TeamLogo } from "./comic";
+import { PickBanner } from "./PickBanner";
 import "./gamecard.css";
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 const INJURIES_SHOWN = 3;
-
-/** Votes for the away team on the left, for the home team on the right. */
-export function VoteBar({ away, home, a, h }: { away: string; home: string; a: number; h: number }) {
-  const { lang } = useLang();
-  const label = (team: string, n: number) => `${nickname(team, lang)} ${n}${lang === "zh" ? " 票" : ""}`;
-  return (
-    <span className="gc-votes" role="img" aria-label={`${label(away, a)} · ${label(home, h)}`}>
-      {a > 0 && <i style={{ flexGrow: a }}>{a}</i>}
-      {h > 0 && <i data-home style={{ flexGrow: h }}>{h}</i>}
-    </span>
-  );
-}
 
 function Side({ team, score }: { team: string; score?: number | null }) {
   const { lang } = useLang();
@@ -33,8 +22,8 @@ function Side({ team, score }: { team: string; score?: number | null }) {
   );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="gc-row"><dt>{label}</dt><dd>{children}</dd></div>;
+function Row({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
+  return <div className="gc-row" data-wide={wide}><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
 function Injuries({ p, team }: { p: GamePrediction; team: string }) {
@@ -99,14 +88,14 @@ export function AnswerCard({ p, live, review }: { p: GamePrediction; live?: Live
       )}
       <dl>
         {mean != null && (
-          <Row label={t("AI 合议")}>
+          <Row label={t("AI 合议")} wide>
             {winner && <>{mark((mean >= 0.5 ? p.home : p.away) === winner)} {(mean >= 0.5 ? p.home : p.away) === winner ? (zh ? "猜对" : "Right") : (zh ? "猜错" : "Wrong")}</>}
-            <VoteBar away={p.away} home={p.home} a={votes.away} h={votes.home} />
+            <PickBanner votes={ai.data?.picks ?? []} away={p.away} home={p.home} winner={winner ?? undefined} />
             {votes.majority
               ? zh ? `${votes.n} 个模型里 ${Math.max(votes.away, votes.home)} 个押${nickname(lead, lang)}`
                 : `${Math.max(votes.away, votes.home)} of ${votes.n} models pick the ${nickname(lead, lang)}`
               : zh ? `${votes.n} 个模型两队各半` : `${votes.n} models, evenly split`}
-            {zh ? "，平均胜率 " : ", average "}{nickname(mean >= 0.5 ? p.home : p.away, lang)} {pct(Math.max(mean, 1 - mean))}
+            {zh ? "，平均胜率 " : ", average "}<i className="pb-key" aria-hidden="true" />{nickname(mean >= 0.5 ? p.home : p.away, lang)} {pct(Math.max(mean, 1 - mean))}
           </Row>
         )}
         {!winner && <Row label={zh ? "关键伤病" : "Key injuries"}>
