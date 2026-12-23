@@ -27,7 +27,7 @@ import re
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import requests
 from nba_api.stats.static import teams as nba_teams
@@ -103,11 +103,16 @@ def model_fault(error: str | None) -> bool:
     return not any(marker in (error or "") for marker in NOT_MODEL)
 
 
-def reserve_usd(model: "Model", prompt: str) -> float:
-    """Budget held for one call before it is made: the whole prompt in and a full MAX_TOKENS out, so that the calls in
+def reserve_usd(model: "Model", prompt: str, max_tokens: int | None = None) -> float:
+    """Budget held for one call before it is made: the whole prompt in and a full max_tokens out, so that the calls in
     flight can never take the day past the cap."""
     tokens_in = (len(SYSTEM) + len(prompt)) / CHARS_PER_TOKEN
-    return (tokens_in * model.price_in + MAX_TOKENS * model.price_out) / 1e6
+    return (tokens_in * model.price_in + (max_tokens or MAX_TOKENS) * model.price_out) / 1e6
+
+
+# A model whose thinking used up MAX_TOKENS without an answer (finish_reason length) gets its retry with thinking off and
+# RETRY_MAX_TOKENS of room (Dec 22: Hy4 Flash, Nemotron 3.5 Lightning and DeepSeek V4 Pro ran out this way every try).
+RETRY_MAX_TOKENS = 8000
 
 FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
 ALIASES = {**live.TEAM_ABBR, "PHO": "PHX", "BRK": "BKN", "NOR": "NOP", "CHO": "CHA"}
@@ -372,7 +377,11 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
            "served_model": None, "abstained": True, "error": None, "winner": None, "home_win_prob": None, "reason": None}
     reserve = reserve_usd(model, prompt)
     errors, model_failed = [], 0
+    call_model, max_tokens = model, MAX_TOKENS
     for attempt in (1, 2):
+        if attempt == 2 and errors and "finish_reason length" in errors[-1]:
+            call_model, max_tokens = replace(model, reasoning=(("enabled", False),)), RETRY_MAX_TOKENS
+            reserve = reserve_usd(model, prompt, max_tokens)
         if not budget.reserve(reserve):
             if attempt == 1:
                 return None
@@ -381,7 +390,7 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
         cost = 0.0
         try:
             out["attempts"] = attempt
-            text, usage, served = _call(model, prompt, key)
+            text, usage, served = _call(call_model, prompt, key, max_tokens=max_tokens)
             cost = _cost(model, usage)
             out["prompt_tokens"] += usage.get("prompt_tokens") or 0
             out["completion_tokens"] += usage.get("completion_tokens") or 0

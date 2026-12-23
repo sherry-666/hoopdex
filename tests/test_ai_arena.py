@@ -200,3 +200,34 @@ class RunRetries(unittest.TestCase):
         self.assertIn(f"ai-arena gave up: g1 {stuck}", text)
         self.assertIn(f"ai-arena abstained: g1 {bad[0].id}: attempt 1: no JSON", text)
         self.assertIn("ai-arena cost by model:", text)
+
+
+class LengthRetry(unittest.TestCase):
+    def test_out_of_room_retries_without_thinking_and_more_tokens(self):
+        model = arena.MODELS[0]
+        calls = []
+
+        def fake(m, prompt, key, **kw):
+            calls.append((dict(m.reasoning), kw.get("max_tokens")))
+            if len(calls) == 1:
+                raise ValueError("empty reply (finish_reason length)", {"cost": 0.001}, m.id)
+            return '{"winner":"CHA","home_win_prob":0.6,"reason":"x"}', {"cost": 0.001}, m.id
+
+        with patch.object(arena, "_call", side_effect=fake):
+            r = arena.ask(model, {"home": "CHA", "away": "POR"}, "brief", "key", arena.Budget(0, 1))
+        self.assertFalse(r["abstained"])
+        self.assertEqual(calls[0], (dict(model.reasoning), arena.MAX_TOKENS))
+        self.assertEqual(calls[1], ({"enabled": False}, arena.RETRY_MAX_TOKENS))
+
+    def test_other_failures_retry_unchanged(self):
+        model = arena.MODELS[0]
+        calls = []
+
+        def fake(m, prompt, key, **kw):
+            calls.append((dict(m.reasoning), kw.get("max_tokens")))
+            return "no json", {}, m.id
+
+        with patch.object(arena, "_call", side_effect=fake):
+            r = arena.ask(model, {"home": "CHA", "away": "POR"}, "brief", "key", arena.Budget(0, 1))
+        self.assertTrue(r["abstained"])
+        self.assertEqual(calls[1], (dict(model.reasoning), arena.MAX_TOKENS))
