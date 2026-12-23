@@ -1,17 +1,24 @@
 """Pregame role expansion evidence. No ratings or outcomes from the target game."""
 import datetime as dt
+import logging
 from collections import defaultdict
 from statistics import mean
 
 from ballstats import athleticism, live
 
+log = logging.getLogger(__name__)
 OUT = {"out", "suspended", "inactive"}
 UNCERTAIN = {"questionable", "day-to-day", "doubtful", "game time decision"}
 
 
 def load(conn, team, season, day, cutoff):
     from psycopg.rows import dict_row
-    left, joined = moves(conn, team, season, day)
+    try:
+        with conn.transaction():
+            left, joined = moves(conn, team, season, day)
+    except Exception:
+        log.exception("Roster moves unavailable for %s; using box scores as they are", team)
+        left, joined = set(), {}
     with conn.cursor(row_factory=dict_row) as c:
         c.execute("""SELECT g.game_id,g.game_date,g.player_id,coalesce(p.name,
                     (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,g.started,g.min,g.pts,g.reb,
