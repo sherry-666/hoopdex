@@ -646,25 +646,37 @@ def record_page(lang: str, rec: dict, arena: dict | None, modified: str | None =
     board_html, leader = "", ""
     board = ((arena or {}).get("boards") or {}).get("season")
     if board:
-        names = {m["id"]: m["name"] for m in arena.get("models") or []}
-        rows = [(names.get(mid, mid), line) for mid, line in board["models"].items() if line["games"]]
-        rows += [("Hoopedia", board["hoopedia"]), ("AI 共识" if zh else "AI consensus", board["consensus"]),
-                 ("每场选主队" if zh else "Always the home team", board["home"]),
-                 ("选战绩更好的队" if zh else "Better record", board["standings"])]
-        rows = [(n, l) for n, l in rows if l and l["games"]]
-        rows.sort(key=lambda r: -(r[1]["hit_rate"] or 0))
-        if rows:
-            top = rows[0]
-            leader = (f"本赛季 AI 预测擂台命中率最高的是 {top[0]}：{top[1]['correct']}/{top[1]['games']}（{pct(top[1]['hit_rate'])}）。" if zh else
-                      f"Best hit rate in this season's AI prediction arena: {top[0]}, {top[1]['correct']} of {top[1]['games']} "
-                      f"({pct(top[1]['hit_rate'])}).")
-        trs = "".join(f"<tr><td>{html.escape(n)}</td><td>{l['correct']}/{l['games']}</td><td>{pct(l['hit_rate'])}</td>"
-                      f"<td>{'' if l.get('brier') is None else l['brier']}</td></tr>" for n, l in rows)
+        names = {m["id"]: m["name"] for m in arena.get("models") or []} | {
+            "hoopedia": "Hoopedia", "consensus": "AI 合议" if zh else "AI consensus"}
+        ranking = board["ranking"]
+        ranked = [(names.get(i, i), ranking["lines"][i]) for i in ranking["order"]]
+        rows = ranked + [(n, l) for n, l in (("每场选主队" if zh else "Always the home team", ranking["home"]),
+                                             ("选战绩更好的队" if zh else "Better record", ranking["standings"])) if ranked and l["games"]]
+        few = [f"{m['name']} ({board['models'][m['id']]['games']})" for m in arena.get("models") or []
+               if m["id"] not in ranking["lines"]]
+        low, n_games = ranking["min_games"], ranking["games"]
+        rule = (("按 Brier 分数排名，越低越好。" + (f"上榜的都用同一批 {n_games} 场比赛来比" if ranking["shared"] else
+                 "共同预测过的比赛还不够，暂时各按自己预测过的场次计算") + f"，至少预测过 {low} 场才上榜。") if zh else
+                ("Ranked by Brier score, lower is better. " + (f"Everyone ranked is compared on the same {n_games} games" if ranking["shared"] else
+                 "There are too few shared games yet, so each is scored on its own games") + f"; at least {low} games to be ranked."))
+        few_html = (f"<p>{'场数不足' if zh else 'Not enough games'}: {html.escape(', '.join(few))}</p>" if few else "")
+        if ranked:
+            top = ranked[0]
+            leader = (f"本赛季 AI 预测擂台 Brier 分数最好的是 {top[0]}：{top[1]['brier']:.3f}，猜对 {top[1]['correct']}/{top[1]['games']}（{pct(top[1]['hit_rate'])}）。" if zh else
+                      f"Best Brier score in this season's AI prediction arena: {top[0]}, {top[1]['brier']:.3f}, with "
+                      f"{top[1]['correct']} of {top[1]['games']} picks right ({pct(top[1]['hit_rate'])}).")
+            best = next((i for i in ranking["order"] if i not in ("hoopedia", "consensus")), None)
+            if best and best != ranking["order"][0]:
+                score = f"{ranking['lines'][best]['brier']:.3f}"
+                leader += f"语言模型里最好的是 {names[best]}（{score}）。" if zh else f" Best language model: {names[best]} ({score})."
+        trs = "".join(f"<tr><td>{html.escape(n)}</td><td>{'' if l.get('brier') is None else l['brier']}</td>"
+                      f"<td>{l['correct']}/{l['games']}</td><td>{pct(l['hit_rate'])}</td>"
+                      f"<td>{'' if l.get('upsets') is None else l['upsets']}</td></tr>" for n, l in rows)
         board_html = (f"<h2>{'AI 预测擂台排行（本赛季）' if zh else 'AI prediction arena leaderboard (this season)'}</h2>"
-                      f"<p>{html.escape('每天开赛前，多个 AI 语言模型拿到同样的数据各自预测每场比赛，赛后按真实比分打分。弃权算错。' if zh else 'Before each game day, AI language models get the same data and pick every game; picks are graded against the final scores. An abstention counts as a miss.')}"
+                      f"<p>{html.escape('每天开赛前，多个 AI 语言模型拿到同样的数据各自预测每场比赛，赛后按真实比分打分。弃权算错。' + rule if zh else 'Before each game day, AI language models get the same data and pick every game; picks are graded against the final scores. An abstention counts as a miss. ' + rule)}"
                       f" {html.escape(leader)}</p>"
-                      f"<table><tr><th>{'预测者' if zh else 'Predictor'}</th><th>{'猜对' if zh else 'Correct'}</th>"
-                      f"<th>{'命中率' if zh else 'Hit rate'}</th><th>Brier</th></tr>{trs}</table>")
+                      f"<table><tr><th>{'预测者' if zh else 'Predictor'}</th><th>Brier</th><th>{'猜对' if zh else 'Correct'}</th>"
+                      f"<th>{'命中率' if zh else 'Hit rate'}</th><th>{'逆着多数票猜对' if zh else 'Right against the majority'}</th></tr>{trs}</table>" + few_html)
     recent = []
     for g in (rec.get("games") or [])[:30]:
         recent.append(
@@ -737,7 +749,7 @@ graded on what was published before each game. Pages are in English; add ?lang=z
 ## Predictions
 
 - [Today's NBA predictions]({base}/predict): win probability and predicted margin for every game today, with the AI models' picks
-- [Prediction record and AI arena]({base}/predict/record): how many games Hoopedia has picked right this season, calibration, and the AI model leaderboard
+- [Prediction record and AI arena]({base}/predict/record): how many games Hoopedia has picked right this season, calibration, and the AI model leaderboard, ranked by Brier score on the games every ranked model has picked
 - Game pages ({base}/predict/<game id>): one game's prediction, the factors behind it, injuries, key players and every AI model's pick and reason
 
 ## Players and teams

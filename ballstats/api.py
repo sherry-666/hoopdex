@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
-from ballstats import athleticism, featured, opportunity, review, teams as team_model
+from ballstats import arena_rank, athleticism, featured, opportunity, review, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -631,17 +631,6 @@ def record() -> dict:
 
 # ---------------------------------------------------------------- AI arena (ai_arena.py)
 
-def _arena_line(rows: list[tuple[bool | None, float | None, bool]], brier: bool = True) -> dict:
-    """Hit rate and Brier of (picked the home team, home win probability, home team won); None, None for an
-    abstention, which counts as a miss and as a 50% guess in the Brier score, so passing on hard games gains nothing."""
-    n = len(rows)
-    correct = sum(pick is not None and pick == won for pick, _, won in rows)
-    error = sum(((0.5 if p is None else p) - won) ** 2 for _, p, won in rows) if brier else None
-    return {"games": n, "correct": correct, "hit_rate": round(correct / n, 4) if n else None,
-            "abstained": sum(pick is None for pick, _, _ in rows),
-            "error_sum": error, "brier": round(error / n, 4) if n and error is not None else None}
-
-
 def _latest_scored_picks(rows):
     """One grading entry per model/game. Infrastructure failures are not submissions."""
     latest = {}
@@ -658,7 +647,7 @@ def _latest_scored_picks(rows):
 def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     """Leaderboard of the language models' picks against the final scores, over the season and the last 7 days, with
     Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
-    the same games."""
+    the same games. Each board's "ranking" is the leaderboard itself (arena_rank.py)."""
     today = dt.datetime.now(live.EASTERN).date()
     picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.error, p.predicted_at, g.season, g.game_date,"
               " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score, g.completed"
@@ -701,7 +690,7 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
 
     def board(gs: list[dict]) -> dict:
         won = lambda g: g["winner"] == g["home"]
-        lines = {m.id: _arena_line([(*(g["picks"][m.id] or (None, None)), won(g)) for g in gs if m.id in g["picks"]])
+        lines = {m.id: arena_rank.line([(*(g["picks"][m.id] or (None, None)), won(g)) for g in gs if m.id in g["picks"]])
                  for m in models}
         cons = []
         for g in gs:
@@ -709,10 +698,11 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
             if ps:
                 p = sum(ps) / len(ps)
                 cons.append((p >= 0.5, p, won(g)))
-        return {"models": lines, "consensus": _arena_line(cons),
-                "hoopedia": _arena_line([(hoop[g["game_id"]] >= 0.5, hoop[g["game_id"]], won(g)) for g in gs if g["game_id"] in hoop]),
-                "home": _arena_line([(True, None, won(g)) for g in gs], brier=False),
-                "standings": _arena_line([(g["rank_pick_ok"] == won(g), None, won(g)) for g in gs], brier=False)}
+        return {"ranking": arena_rank.rank(gs, [m.id for m in models], hoop),
+                "models": lines, "consensus": arena_rank.line(cons),
+                "hoopedia": arena_rank.line([(hoop[g["game_id"]] >= 0.5, hoop[g["game_id"]], won(g)) for g in gs if g["game_id"] in hoop]),
+                "home": arena_rank.line([(True, None, won(g)) for g in gs], brier=False),
+                "standings": arena_rank.line([(g["rank_pick_ok"] == won(g), None, won(g)) for g in gs], brier=False)}
 
     spend = q("SELECT (predicted_at AT TIME ZONE 'America/New_York')::date AS day, sum(cost_usd)::float AS usd"
               " FROM live.ai_all_picks GROUP BY 1 ORDER BY 1 DESC LIMIT 7")

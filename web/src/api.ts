@@ -318,7 +318,11 @@ export interface MatchupItem { team: string; effect: number; points: number; off
 
 /* AI arena (ballstats/ai_arena.py): language models' picks through OpenRouter, graded against the final scores. */
 export interface ArenaLine { error_sum: number | null; games: number; correct: number; hit_rate: number | null; abstained: number; brier: number | null }
-export interface ArenaBoard { models: Record<string, ArenaLine>; consensus: ArenaLine; hoopedia: ArenaLine; home: ArenaLine; standings: ArenaLine }
+/** The leaderboard (ballstats/arena_rank.py): predictors with enough games, best Brier first. `shared`: all compared on
+ *  the same `games`; false while too few such games exist and each is scored on its own. */
+export type RankLine = ArenaLine & { upsets: number | null };
+export interface ArenaRanking { min_games: number; shared: boolean; games: number; order: string[]; lines: Record<string, RankLine>; home: ArenaLine; standings: ArenaLine }
+export interface ArenaBoard { ranking: ArenaRanking; models: Record<string, ArenaLine>; consensus: ArenaLine; hoopedia: ArenaLine; home: ArenaLine; standings: ArenaLine }
 export interface ArenaGame {
   game_id: string; game_date: string; home: string; away: string; home_score: number; away_score: number; winner: string;
   picks: Record<string, { home: boolean; prob: number } | null>; hoopedia: number | null;
@@ -368,7 +372,37 @@ function useFinals<T extends WithBoards>(query: import("@tanstack/react-query").
   return { ...query, data: query.data && withFinals(query.data, scores) };
 }
 
-// Mirror _arena_line on a copy. No score supplied by a browser is persisted.
+/** Whether the pick was right and against what most AI models picked (ballstats/arena_rank.py). */
+export function upset(picks: ArenaGame["picks"], home: boolean, won: boolean) {
+  const votes = Object.values(picks).filter((v) => v != null);
+  const forHome = votes.filter((v) => v.home).length * 2;
+  return home === won && forHome !== votes.length && forHome > votes.length !== home;
+}
+
+type AddLine = (line: ArenaLine, home: boolean | null, prob?: number) => void;
+/** Adds one more final to the ranking. Who is ranked, and on which kind of sample, stays as the server decided. */
+function rankFinal(r: ArenaRanking, g: PendingGame, won: boolean, add: AddLine) {
+  const picks: Record<string, { home: boolean; prob: number } | null> = { ...g.picks };
+  const probs = Object.values(g.picks).flatMap((v) => (v ? [v.prob] : []));
+  if (probs.length) {
+    const prob = probs.reduce((x, y) => x + y) / probs.length;
+    picks.consensus = { home: prob >= 0.5, prob };
+  }
+  if (g.hoopedia != null) picks.hoopedia = { home: g.hoopedia >= 0.5, prob: g.hoopedia };
+  if (r.shared && r.order.some((id) => !(id in picks))) return;
+  r.games++;
+  for (const id of r.order) {
+    if (!(id in picks)) continue;
+    const pick = picks[id], line = r.lines[id];
+    add(line, pick?.home ?? null, pick?.prob);
+    if (pick && line.upsets != null && upset(g.picks, pick.home, won)) line.upsets++;
+  }
+  add(r.home, true);
+  add(r.standings, g.rank_home);
+  r.order.sort((x, y) => (r.lines[x].brier ?? 9) - (r.lines[y].brier ?? 9) || (r.lines[y].hit_rate ?? 0) - (r.lines[x].hit_rate ?? 0));
+}
+
+// Mirror arena_rank.line on a copy. No score supplied by a browser is persisted.
 export function withFinals<T extends WithBoards>(base: T, scores: Record<string, LiveScore>) {
   const seen = new Set(base.games?.map(g => g.game_id));
   const finals: ArenaGame[] = [];
@@ -407,6 +441,7 @@ export function withFinals<T extends WithBoards>(base: T, scores: Record<string,
       if (g.hoopedia != null) add(b.hoopedia, g.hoopedia >= 0.5, g.hoopedia);
       add(b.home, true);
       add(b.standings, g.rank_home);
+      rankFinal(b.ranking, g, won, add);
     }
   }
   if (!finals.length) return base;

@@ -1,7 +1,7 @@
 import { PagedGames } from "./PagedGames";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Rounds, ArenaPick, ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
+import { Rounds, ArenaPick, ArenaGame, ArenaLine, ArenaRanking, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
@@ -423,6 +423,14 @@ export function PickTable({ p }: { p: GamePrediction }) {
   );
 }
 
+/** How the leaderboard is ranked, in a sentence or two. */
+function RankRule({ r }: { r: ArenaRanking }) {
+  const zh = useLang().lang === "zh";
+  return <span>{zh
+    ? `按 Brier 分数排名，越低越好。${r.shared ? `上榜的都用同一批 ${r.games} 场比赛来比` : "共同预测过的比赛还不够，暂时各按自己预测过的场次计算"}，至少预测过 ${r.min_games} 场才上榜。`
+    : `Ranked by Brier score, lower is better. ${r.shared ? `Everyone ranked is compared on the same ${r.games} games` : "There are too few shared games yet, so each is scored on its own games"}; at least ${r.min_games} games to be ranked.`}</span>;
+}
+
 export function ModelRecord() {
   const { lang, t } = useLang(),
     zh = lang === "zh";
@@ -435,11 +443,13 @@ export function ModelRecord() {
   if (!data) return <Loading what={t("预测战绩")} />;
   const b = data.boards[period],
     games = data.games.slice(0, b.home.games);
-  const rows = [
-    { id: "hoopedia", name: "Hoopedia", line: b.hoopedia },
-    { id: "consensus", name: t("AI 合议"), line: b.consensus },
-    ...data.models.map((m) => ({ ...m, line: b.models[m.id] })),
-  ].sort((a, b) => (b.line.hit_rate ?? -1) - (a.line.hit_rate ?? -1) || (a.line.brier ?? 9) - (b.line.brier ?? 9));
+  const rank = b.ranking;
+  const named = [{ id: "hoopedia", name: "Hoopedia" }, { id: "consensus", name: t("AI 合议") }, ...data.models];
+  const ranked = rank.order.map((id) => ({ ...named.find((n) => n.id === id)!, line: rank.lines[id] }));
+  const few = named.filter((n) => !(n.id in rank.lines)).map((n) => ({
+    ...n, line: n.id === "hoopedia" ? b.hoopedia : n.id === "consensus" ? b.consensus : b.models[n.id],
+  }));
+  const rows = [...ranked, ...few];
   const current = games.find((g) => g.game_id === match) ?? games[0];
   const score = (g: ArenaGame) =>
     `${g.game_date.slice(5)}　${teamName(g.away, lang)} ${g.away_score} – ${g.home_score} ${teamName(g.home, lang)}`;
@@ -463,7 +473,7 @@ export function ModelRecord() {
       <section className="panel hp-table">
         <div className="panel-head">
           <h2>
-            {zh ? "模型命中率" : "Model accuracy"} · {games.length}
+            {zh ? "模型排行" : "Model ranking"}
           </h2>
           <PeriodSwitch
             value={period}
@@ -472,20 +482,24 @@ export function ModelRecord() {
         </div>
         <PendingFinals count={data.provisional} />
         {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
-        <div className="hp-row hp-rank">
+        {games.length > 0 && <RankRule r={rank} />}
+        {ranked.length > 0 && <div className="hp-row hp-rank">
           <b>{zh ? "模型" : "Model"}</b>
-          <b>{t("命中率")}</b>
           <b>Brier ↓</b>
+          <b>{t("命中率")}</b>
+          <b title={zh ? "大多数 AI 模型押另一队，自己猜对的次数" : "Right picks when most AI models took the other team"}>{zh ? "逆多数猜对" : "Beat the majority"}</b>
           <b>{zh ? "近 10 场" : "Last 10"}</b>
-        </div>
-        {rows.map((r) => (
+        </div>}
+        {ranked.map((r, i) => (
           <div className="hp-row hp-rank" key={r.id}>
             <strong>
+              <span className="hp-place">{i + 1}</span>
               <Icon id={r.id} />
               {r.name}
             </strong>
+            <b>{r.line.brier?.toFixed(3) ?? "—"}</b>
             <div><Rate line={r.line} />{r.line.abstained>0 && <small> · {t("弃权 {n}",{n:r.line.abstained})}</small>}</div>
-            <span>{r.line.brier?.toFixed(4) ?? "—"}</span>
+            <span>{r.line.upsets ?? "—"}</span>
             <span className="hp-form">
               {games
                 .filter(g => r.id==="hoopedia" ? g.hoopedia!=null : r.id==="consensus" ? gamePick(g,r.id)!=null : r.id in g.picks)
@@ -502,7 +516,13 @@ export function ModelRecord() {
             </span>
           </div>
         ))}
-        {games.length>0 && <p>{t("按战绩押（胜率高的一方）")} <Rate line={b.standings}/> · {t("永远猜主队")} <Rate line={b.home}/></p>}
+        {games.length>0 && <p>{t("按战绩押（胜率高的一方）")} <Rate line={rank.standings}/> · {t("永远猜主队")} <Rate line={rank.home}/></p>}
+        {games.length > 0 && few.length > 0 && <div className="hp-few">
+          <h3>{zh ? "场数不足" : "Not enough games"} <small>{zh ? `不满 ${rank.min_games} 场，不参与排名` : `under ${rank.min_games} games, not ranked`}</small></h3>
+          <div className="hp-grid">{few.map((r) => (
+            <div key={r.id}><strong><Icon id={r.id} />{r.name}</strong><span>{r.line.games ? <Rate line={r.line} /> : (zh ? "0 场" : "0 games")}</span></div>
+          ))}</div>
+        </div>}
         <p className="note">{zh ? "每个模型每场只计最后一次预测。没有临场记录时，沿用首轮。" : "Only the latest pick per model and game counts. Missing final picks fall back to early picks."}</p>
         <details>
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
@@ -579,9 +599,12 @@ export function PredictionSummary() {
   const { data } = usePredictionSummary();
   if (!data) return null;
   const board = data.boards[period];
-  const ranked = data.models.map(model => ({ ...model, line: board.models[model.id] }))
-    .sort((a, b) => (b.line.hit_rate ?? -1) - (a.line.hit_rate ?? -1)
-      || (a.line.brier ?? 9) - (b.line.brier ?? 9));
+  const rank = board.ranking;
+  const ranked = rank.order.flatMap(id => {
+    const model = data.models.find(m => m.id === id);
+    return model ? [{ ...model, line: rank.lines[id] }] : [];
+  });
+  const few = data.models.length - ranked.length;
   return (
     <section className="hp-summary">
       <div className="panel hp-accuracy">
@@ -607,20 +630,17 @@ export function PredictionSummary() {
         </div>
         <PendingFinals count={data.provisional} />
         <ol>
-          {ranked.map(({ id, name, line }) => {
-            const rank = ranked.findIndex(r => r.line.hit_rate === line.hit_rate) + 1;
-            return (
-              <li key={id}>
-                <span className="hp-place">{line.games ? "#"+rank : "—"}</span>
-                <strong><Icon id={id} />{name}</strong>
-                <Rate line={line} />
-              </li>
-            );
-          })}
+          {ranked.map(({ id, name, line }, i) => (
+            <li key={id}>
+              <span className="hp-place">#{i + 1}</span>
+              <strong><Icon id={id} />{name}</strong>
+              <span><b>{line.brier?.toFixed(3)}</b> <small>{line.correct}/{line.games}</small></span>
+            </li>
+          ))}
         </ol>
         <div className="hp-consensus">
-          <b>{t("AI 合议")}　<Rate line={board.consensus} /></b>
-          <small>{zh ? "同命中率并列，按 Brier 从低到高排列" : "Ties share rank, lower Brier shown first"}</small>
+          <b>{t("AI 合议")}　<Rate line={rank.lines.consensus ?? board.consensus} /></b>
+          <small><RankRule r={rank} />{few > 0 && (zh ? ` ${few} 个模型场数不足。` : ` Short of games: ${few}.`)}</small>
         </div>
       </div>
     </section>

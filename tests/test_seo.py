@@ -27,12 +27,17 @@ REC = {"all": {"games": 300, "correct": 195, "home_correct": 153, "rank_correct"
                        {"lo": 0.8, "hi": 1.0, "games": 0, "predicted": None, "actual": None}],
        "games": [{"game_id": "0022600449", "game_date": dt.date(2026, 12, 22), "away": "DET", "home": "OKC",
                   "away_score": 110, "home_score": 104, "pick": "OKC", "pick_win": 0.81, "correct": False}]}
-ARENA = {"models": [{"id": "m1", "name": "Model One"}],
-         "boards": {"season": {"models": {"m1": {"games": 50, "correct": 34, "hit_rate": 0.68, "brier": 0.2}},
-                               "hoopedia": {"games": 50, "correct": 33, "hit_rate": 0.66, "brier": 0.21},
-                               "consensus": {"games": 50, "correct": 32, "hit_rate": 0.64, "brier": 0.22},
-                               "home": {"games": 50, "correct": 26, "hit_rate": 0.52, "brier": None},
-                               "standings": {"games": 50, "correct": 31, "hit_rate": 0.62, "brier": None}}}}
+_LINES = {"m1": {"games": 50, "correct": 34, "hit_rate": 0.68, "brier": 0.21, "upsets": 3},
+          "hoopedia": {"games": 50, "correct": 33, "hit_rate": 0.66, "brier": 0.2, "upsets": 5},
+          "consensus": {"games": 50, "correct": 32, "hit_rate": 0.64, "brier": 0.22, "upsets": None}}
+_HOME = {"games": 50, "correct": 26, "hit_rate": 0.52, "brier": None}
+_RECORDS = {"games": 50, "correct": 31, "hit_rate": 0.62, "brier": None}
+ARENA = {"models": [{"id": "m1", "name": "Model One"}, {"id": "m2", "name": "Late Model"}],
+         "boards": {"season": {"models": {"m1": _LINES["m1"], "m2": {"games": 4, "correct": 4, "hit_rate": 1.0, "brier": 0.1}},
+                               "hoopedia": _LINES["hoopedia"], "consensus": _LINES["consensus"],
+                               "home": _HOME, "standings": _RECORDS,
+                               "ranking": {"min_games": 10, "shared": True, "games": 50, "order": ["hoopedia", "m1", "consensus"],
+                                           "lines": _LINES, "home": _HOME, "standings": _RECORDS}}}}
 
 
 def jsonld(out: str) -> list[dict]:
@@ -84,7 +89,9 @@ def test_record_page_has_the_numbers_and_leaderboard():
     out = seo.render(TEMPLATE, seo.record_page("en", REC, ARENA, "2026-12-23T05:00:00+00:00"), "en", "https://h")
     body = text(out)
     assert "picked 195 of 300 NBA games correctly (65.0%)" in body
-    assert "Model One, 34 of 50 (68%)" in body and "Always the home team" in body
+    assert "Hoopedia, 0.200, with 33 of 50 picks right (66%). Best language model: Model One (0.210)." in body
+    assert "compared on the same 50 games; at least 10 games to be ranked" in body and "Always the home team" in body
+    assert "Not enough games: Late Model (4)" in body
     assert "✗ wrong" in body and "noindex" not in out
     kinds = {b["@type"] for b in jsonld(out)}
     assert {"Dataset", "FAQPage"} <= kinds
