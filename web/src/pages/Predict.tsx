@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useSchedule, useScores } from "../api";
 import { Failed, Loading } from "../components/comic";
 import { Game } from "../components/Predictions";
+import { disagrees, hoopediaWin } from "../votes";
 import { useLang, usePageTitle } from "../i18n";
 
 /** "2026-10-28" as a weekday and date; parsed as a calendar date so the time zone cannot shift it. */
@@ -34,7 +35,11 @@ export default function Predict() {
   const days = nearbyDays(1, 2);
   const today = days[1];
   const [pick, setPick] = useState(today);
-  const games = (sched.data ?? []).filter((g) => g.game_date === pick);
+  const [onlySplit, setOnlySplit] = useState(false);
+  const all = (sched.data ?? []).filter((g) => g.game_date === pick);
+  const split = all.filter((g) =>
+    disagrees(hoopediaWin(g, g.completed || new Date(g.tipoff) < new Date()), g.ai ?? [], g.away_team, g.home_team));
+  const games = onlySplit ? split : all;
   return (
     <>
       <section
@@ -44,8 +49,8 @@ export default function Predict() {
         <h1 style={{ fontSize: "var(--size-h1)" }}>{t("比赛预测")}</h1>
         <p style={{ margin: "6px 0 0" }}>
           {lang === "zh"
-            ? "模型图标在各自看好的球队下方，点击查看预测胜率。"
-            : "Tap a model under its pick to see its win probability."}{" "}
+            ? "每场比赛的 Hoopedia 预测和 AI 模型票数。两边押的队不同时标“分歧”。"
+            : "Hoopedia's pick and the AI vote for every game. “Split” marks the games where they differ."}{" "}
           <Link to="/predict/record" style={{ color: "inherit", fontWeight: 700 }}>
             {t("预测战绩")} →
           </Link>
@@ -63,13 +68,21 @@ export default function Predict() {
         <Loading what={t("赛程")} />
       ) : sched.error ? (
         <Failed error={sched.error} />
-      ) : games.length === 0 ? (
+      ) : all.length === 0 ? (
         <p>{t("这一天没有比赛。")}</p>
       ) : (
         <section style={{ display: "grid", gap: 10 }}>
-          <h2>
-            <small>{t("{n} 场", { n: games.length })}</small>
-          </h2>
+          <div className="seg hp-filter" role="group" aria-label={lang === "zh" ? "筛选" : "Filter"}>
+            <button type="button" aria-pressed={!onlySplit} onClick={() => setOnlySplit(false)}>
+              {lang === "zh" ? "全部" : "All"} {all.length}
+            </button>
+            <button type="button" aria-pressed={onlySplit} onClick={() => setOnlySplit(true)}>
+              {lang === "zh" ? "只看分歧" : "Split only"} {split.length}
+            </button>
+          </div>
+          {games.length === 0 && (
+            <p>{lang === "zh" ? "这一天 Hoopedia 和多数 AI 模型的看法一致。" : "Hoopedia and most AI models agree on every game this day."}</p>
+          )}
           <div className="hp-cards">
             {games.map((g) => (
               <Game key={g.game_id} g={g} live={scores?.[g.game_id]} />

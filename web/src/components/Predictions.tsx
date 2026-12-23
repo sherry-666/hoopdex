@@ -5,6 +5,8 @@ import { Rounds, ArenaPick, ArenaGame, ArenaLine, ArenaRanking, FeaturedStars, S
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
+import { VoteBar } from "./GameCard";
+import { disagrees, hoopediaWin, tally } from "../votes";
 import "./predictions.css";
 
 const icons: Record<string, string> = {
@@ -46,9 +48,7 @@ export function Icon({ id }: { id: string }) {
     <b>{id === "hoopedia" ? "H!" : id === "consensus" ? "Σ" : id[0].toUpperCase()}</b>
   );
 }
-function average(values: number[]) {
-  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-}
+const average = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const palettes: Record<string, string> = {
   POR: "#ffb8ac",
   CHA: "#99e1df",
@@ -92,7 +92,7 @@ export function Game({ g, live, stars }: { g: ScheduledGame; live?: LiveScore; s
       votes={g.ai ?? []}
       away={g.away_team}
       home={g.home_team}
-      probability={g.has_snapshot ? (g.snap_win ?? g.home_win) : playing || done ? undefined : g.home_win}
+      probability={hoopediaWin(g, playing || done)}
       scores={[awayScore, homeScore]}
       ratings={[g.away_ovr, g.home_ovr]}
       winner={winner}
@@ -108,7 +108,7 @@ interface HeroProps extends Duo {
   votes: Vote[];
   probability?: number;
   status: string;
-  url?: string;
+  url: string;
   scores?: (number | null)[];
   ratings?: (number | null)[];
   winner?: string;
@@ -140,11 +140,20 @@ function PlayerPoster({ star, team, color }: { star: FeaturedStars[string]; team
   );
 }
 
-export function GameHero({ stars, away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
+/** Marks a game where Hoopedia and most AI models pick different teams. */
+function SplitTag() {
+  const zh = useLang().lang === "zh";
+  return <mark className="hp-split" title={zh ? "Hoopedia 和多数 AI 模型押的队不同" : "Hoopedia and most AI models pick different teams"}>{zh ? "分歧" : "Split"}</mark>;
+}
+
+function GameHero({ stars, away, home, votes, probability, status, url, scores, ratings, winner }: HeroProps) {
   const { lang, t } = useLang();
   const [hint, setHint] = useState("");
-  const valid = votes.filter((v) => v.winner && v.home_win_prob != null);
-  const mean = average(valid.map((v) => v.home_win_prob!));
+  const zh = lang === "zh";
+  const { n, away: a, home: h, majority, mean } = tally(votes, away, home);
+  const split = disagrees(probability, votes, away, home);
+  // The models on the smaller side; the larger one is only counted.
+  const minority = majority ? votes.filter((v) => v.winner && v.home_win_prob != null && v.winner !== majority) : [];
   const l = palettes[away] ?? "#b0d6ff",
     r = palettes[home] ?? "#ffb9a9";
   const metric = (p: number | null | undefined) => {
@@ -153,14 +162,12 @@ export function GameHero({ stars, away, home, votes, probability, status, url, s
     return `${winner ? (winner === team ? "✓ " : "× ") : ""}${teamName(team, lang)} ${pct(Math.max(p, 1 - p))}`;
   };
   return (
-    <article className={stars ? "panel hp-card hp-feature" : "panel hp-card"}>
-      {url && (
-        <Link
-          className="hp-open"
-          to={url}
-          aria-label={`${teamName(away, lang, true)} @ ${teamName(home, lang, true)}`}
-        />
-      )}
+    <article className={stars ? "panel hp-card hp-feature" : "panel hp-card"} data-split={split || undefined}>
+      <Link
+        className="hp-open"
+        to={url}
+        aria-label={`${teamName(away, lang, true)} @ ${teamName(home, lang, true)}`}
+      />
       {stars && <div className="hp-banner">
         <h2>{lang === "zh" ? "焦点之战" : "Game of the Day"}</h2>
         <span>{lang === "zh" ? "比赛详情" : "Game details"} →</span>
@@ -173,9 +180,7 @@ export function GameHero({ stars, away, home, votes, probability, status, url, s
       >
         <div className="hp-top">
           <strong>{status}</strong>
-          {valid.length > 0 && (
-            <output>{hint || (lang === "zh" ? "点图标查看预测" : "Tap a model for its pick")}</output>
-          )}
+          {split && <SplitTag />}
         </div>
         <div className="hp-duel">
           {[away, home].map((team, i) => {
@@ -192,36 +197,40 @@ export function GameHero({ stars, away, home, votes, probability, status, url, s
             );
             return (
               <div key={team} className="hp-side">
-                {url ? <div>{title}</div> : <Link to={`/teams/${team}`}>{title}</Link>}
+                <div>{title}</div>
                 {scores?.[i] != null && <b className="num">{scores[i]}</b>}
-                {valid.length > 0 && (
-                  <div className="hp-icons">
-                    {valid
-                      .filter((v) => v.winner === team)
-                      .map((v) => {
-                        const label = `${v.name} · ${teamName(team, lang)} ${pct(i ? v.home_win_prob! : 1 - v.home_win_prob!)}`;
-                        return (
-                          <button
-                            type="button"
-                            key={v.model}
-                            aria-label={label}
-                            onClick={() => setHint(label)}
-                            onFocus={() => setHint(label)}
-                            onMouseEnter={() => setHint(label)}
-                          >
-                            <Icon id={v.model} />
-                            {variants[v.model] && <span aria-hidden="true" className="hp-variant">{variants[v.model]}</span>}
-                          </button>
-                        );
-                      })}
-                  </div>
-                )}
               </div>
             );
           })}
           <b className="hp-vs">VS</b>
         </div>
       </div>
+      {n > 0 && (
+        <div className="hp-votes">
+          <div className="hp-tally">
+            {[[away, a], [home, h]].map(([team, count]) => (
+              <span key={team}>{teamName(String(team), lang)} <b>{count}</b>{zh ? " 票" : count === 1 ? " vote" : " votes"}</span>
+            ))}
+          </div>
+          <VoteBar away={away} home={home} a={a} h={h} />
+          {minority.length > 0 && (
+            <div className="hp-icons">
+              <small>{zh ? "少数派" : "Minority"}</small>
+              {minority.map((v) => {
+                const label = `${v.name} · ${teamName(v.winner!, lang)} ${pct(v.winner === home ? v.home_win_prob! : 1 - v.home_win_prob!)}`;
+                return (
+                  <button type="button" key={v.model} aria-label={label} title={label}
+                    onClick={() => setHint(label)} onFocus={() => setHint(label)} onMouseEnter={() => setHint(label)}>
+                    <Icon id={v.model} />
+                    {variants[v.model] && <span aria-hidden="true" className="hp-variant">{variants[v.model]}</span>}
+                  </button>
+                );
+              })}
+              {hint && <output>{hint}</output>}
+            </div>
+          )}
+        </div>
+      )}
       <div className="hp-metrics">
         {[probability, mean].map((p, i) => (
           <div key={i}>
@@ -229,18 +238,7 @@ export function GameHero({ stars, away, home, votes, probability, status, url, s
             <strong>{metric(p)}</strong>
           </div>
         ))}
-        {url ? (
-          <b>→</b>
-        ) : (
-          valid.length > 0 && (
-            <div>
-              <small>{lang === "zh" ? "AI 票数 · 客 / 主" : "AI votes · Away / Home"}</small>
-              <strong>
-                {[away, home].map((team) => valid.filter((v) => v.winner === team).length).join(" : ")}
-              </strong>
-            </div>
-          )
-        )}
+        <b>→</b>
       </div>
     </article>
   );

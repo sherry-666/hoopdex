@@ -50,16 +50,10 @@
     bold 13px Arial,
     sans-serif;
 }
-.hp-top strong,
-.hp-top output {
+.hp-top strong {
   background: #111;
   color: white;
   padding: 6px 10px;
-}
-.hp-top output {
-  background: #fffe;
-  color: #111;
-  border-radius: 4px;
 }
 .hp-duel {
   display: grid;
@@ -278,10 +272,6 @@
   }
   .hp-side strong {
     font-size: 16px;
-  }
-  .hp-icons {
-    max-width: 140px;
-    gap: 3px;
   }
   .hp-icons button {
     width: 25px;
@@ -532,3 +522,13 @@
 }
 .hp-rank .hp-place { flex: none; min-width: 1.4em; text-align: right; }
 .hp-leaders .hp-place { font-size: 17px; }
+
+.hp-votes { padding: 10px 16px; border-top: 2px solid var(--ink); }
+.hp-tally { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 3px; }
+.hp-votes .gc-votes { max-width: none; }
+.hp-votes .hp-icons { max-width: none; margin: 6px 0 0; justify-content: flex-start; align-items: center; }
+.hp-votes output { font-size: 13px; font-weight: 700; }
+.hp-split { background: #111; color: #ffd23f; padding: 6px 10px; font: 700 14px/1.2 var(--font-body); }
+.hp-card.panel[data-split] { outline: 3px solid var(--pop-red); outline-offset: 2px; }
+.hp-filter { justify-self: start; }
+@container (max-width: 450px) { .hp-votes { padding: 8px 8px; } }

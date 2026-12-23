@@ -2,24 +2,13 @@ import { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GamePrediction, GameReview, LiveScore, ShotLine, useAiPicks } from "../api";
 import { useLang } from "../i18n";
+import { tally } from "../votes";
 import { nickname, playerName } from "../teams";
 import { TeamLogo } from "./comic";
 import "./gamecard.css";
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 const INJURIES_SHOWN = 3;
-
-type VoteLike = { winner: string | null; home_win_prob: number | null };
-/** How the models split on one game: abstentions are left out, the average is of their home win probabilities. */
-export function tally(votes: VoteLike[], away: string, home: string) {
-  const valid = votes.filter((v) => v.winner && v.home_win_prob != null);
-  const count = (team: string) => valid.filter((v) => v.winner === team).length;
-  const a = count(away), h = count(home);
-  return {
-    n: valid.length, away: a, home: h, majority: a === h ? null : a > h ? away : home,
-    mean: valid.length ? valid.reduce((s, v) => s + v.home_win_prob!, 0) / valid.length : null,
-  };
-}
 
 /** Votes for the away team on the left, for the home team on the right. */
 export function VoteBar({ away, home, a, h }: { away: string; home: string; a: number; h: number }) {
