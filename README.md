@@ -186,16 +186,13 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 
 ### Web push notifications
 
-`ballstats/push.py` sends browser notifications with standard Web Push and VAPID (pywebpush), no third-party service. They go out at
-the end of the hourly `snapshot` run, so there is no extra cron service:
+`ballstats/push.py` sends browser notifications with standard Web Push and VAPID (pywebpush), no third-party service. Each device gets at
+most one a day, 30 to 90 minutes before the first tipoff, at the end of the hourly `snapshot` run (so there is no extra cron service). It says
+how many games there are and names up to three: the followed teams' own first, then one where Hoopedia and most AI models differ, the closest
+game and the surest pick, each with the win probability and a star who is out.
 
-- the day's predictions, to every subscriber, in the last run 30 to 90 minutes before the first tipoff;
-- a followed team's player newly Out or Doubtful on a game day (compared with the last injury report before today), once per game and player;
-- a followed team's result, with whether the locked prediction was right.
-
-A device gets at most 3 a day (US Eastern); until the daily note is out, one of the three is kept for it. What does not fit is dropped, not
-postponed. `live.push_log` records what each device has been told. A 404 or 410 from the push service deletes the subscription, any other
-error counts, and the fifth in a row deletes it.
+`live.push_log` holds one row per device and US Eastern day, which is what keeps it to one. A 404 or 410 from the push service deletes the
+subscription, any other error counts and is retried in the next run before the tipoff, and the fifth in a row deletes it.
 
 The tables (`live.push_subscriptions`, `live.push_log`, `ballstats/sql/017_push.sql`) are created when the web app starts and by every snapshot
 run; `python -m ballstats init-db` does it by hand. The page side is `web/public/sw.js`, `web/src/push.ts` and `web/src/components/PushToggle.tsx`.

@@ -1,7 +1,7 @@
-"""Web push notifications: the day's predictions, injury news and results of followed teams.
+"""Web push notifications: one a day, before the first game, with the day's predictions and what to watch.
 
-Runs at the end of the hourly snapshot cron (`run`). `plan` decides who gets what and touches nothing, so
-the rules (once each, at most DAILY_CAP a day) can be tested without a database; `deliver` sends.
+Runs at the end of the hourly snapshot cron (`run`). `compose` writes the text from plain rows; live.push_log
+holds one row per device and day, which is what keeps it to one.
 """
 
 import base64
@@ -21,15 +21,11 @@ from ballstats.live import EASTERN
 
 log = logging.getLogger(__name__)
 
-DAILY_CAP = 3            # notifications per device per US Eastern day
 MAX_FAILURES = 5         # failures in a row before a subscription is dropped
 # The cron runs once an hour, so this window always holds one run 30 to 90 minutes before the first tipoff.
-DAILY_LEAD = dt.timedelta(minutes=90)
-RESULT_WINDOW = dt.timedelta(hours=12)       # after tipoff; an older result is no longer news
-GAME_LENGTH = dt.timedelta(hours=2, minutes=30)
-BASELINE_DAYS = 3        # the last injury report before today must be this recent to say what is new
-LISTED = {"out", "doubtful"}
-NAMES_SHOWN = 4
+LEAD = dt.timedelta(minutes=90)
+LINES = 3                # games named in one notification
+STAR_OVR = 85            # an absence worth a mention
 WORKERS = 8
 LOCK = 7_017_001         # advisory lock: one run at a time
 
@@ -40,7 +36,7 @@ PUSH_DOMAINS = (".push.apple.com", ".notify.windows.com", ".push.services.mozill
 
 @dataclass(frozen=True)
 class Message:
-    keys: tuple[str, ...]        # what it tells, see live.push_log
+    tag: str
     title: str
     body: str
     url: str
@@ -99,109 +95,65 @@ def valid_keys(p256dh: str, auth: str) -> bool:
     return len(point) == 65 and point[0] == 4 and len(secret) == 16
 
 
-# --- texts ---
+# --- the text ---
 
 def _url(path: str, lang: str) -> str:
     return path + ("?lang=zh" if lang == "zh" else "")
 
 
-def daily_message(lang: str, day: dt.date, n: int, first: dt.datetime, now: dt.datetime) -> Message:
-    evening = first.astimezone(EASTERN).hour >= 17
-    if lang == "zh":
-        title, body = f"{'今晚' if evening else '今天'} {n} 场比赛", "Hoopedia 预测已出，点开看每场的胜率。"
-    else:
-        title = f"{n} game{'' if n == 1 else 's'} {'tonight' if evening else 'today'}"
-        body = "Hoopedia's predictions are in. See who is favored."
-    return Message((f"daily:{day}",), title, body, _url("/predict", lang), _seconds(first - now))
+def ai_pick(g: dict) -> str | None:
+    """The team most AI models name; None on a tie or without votes."""
+    home, away = g["ai"].count(g["home"]), g["ai"].count(g["away"])
+    return None if home == away else g["home"] if home > away else g["away"]
 
 
-def injury_message(lang: str, g: dict, players: list[dict], now: dt.datetime) -> Message:
-    zh = lang == "zh"
-    teams = [t for t in (g["away"], g["home"]) if any(p["team"] == t for p in players)]
-    status = {"out": "伤停" if zh else "out", "doubtful": "大概率缺阵" if zh else "doubtful"}
-    names = [f"{seo.player_name(p['name'], lang)} {status[p['status'].lower()]}" for p in players]
-    text = ("，" if zh else ", ").join(names[:NAMES_SHOWN])
-    if len(names) > NAMES_SHOWN:
-        text += f" 等 {len(names)} 人" if zh else f" and {len(names) - NAMES_SHOWN} more"
-    who = ("、" if zh else " and ").join(seo.nickname(t, lang) for t in teams)
-    away, home = seo.nickname(g["away"], lang), seo.nickname(g["home"], lang)
-    return Message(tuple(f"injury:{g['game_id']}:{p['player_id']}" for p in players),
-                   f"{who}伤病更新" if zh else f"{who} injury update",
-                   f"{text}。今天 {away} @ {home}" if zh else f"{text}. {away} at {home} today",
-                   _url(f"/predict/{g['game_id']}", lang), _seconds(g["tipoff"] - now))
+def is_split(g: dict) -> bool:
+    return ai_pick(g) not in (None, seo._favorite(g["home"], g["away"], g["home_win"])[0])
 
 
-def result_message(lang: str, g: dict) -> Message:
+def highlights(games: list[dict], teams: set[str]) -> list[tuple[str, dict]]:
+    """The games to name, best first, as (why, game): the followed teams' own, one where Hoopedia and the AI models
+    differ, the closest one, the surest pick. Each game once."""
+    by_edge = sorted(games, key=lambda g: abs(g["home_win"] - 0.5))
+    picks = [("", g) for g in games if teams & {g["home"], g["away"]}][:2]
+    picks += [("split", g) for g in reversed(by_edge) if is_split(g)][:1]
+    if len(games) > 1:
+        picks += [("closest", by_edge[0]), ("surest", by_edge[-1])]
+    out, used = [], set()
+    for why, g in picks + [("", g) for g in by_edge]:       # the rest fill up, without a label
+        if g["game_id"] not in used:
+            used.add(g["game_id"])
+            out.append((why, g))
+    return out[:LINES]
+
+
+def _line(lang: str, why: str, g: dict) -> str:
     zh = lang == "zh"
     pick, p = seo._favorite(g["home"], g["away"], g["home_win"])
-    winner = g["home"] if g["home_score"] > g["away_score"] else g["away"]
-    away, home = seo.nickname(g["away"], lang), seo.nickname(g["home"], lang)
-    right = pick == winner
-    score = f"{away} {g['away_score']}–{g['home_score']} {home}"
-    verdict = ("猜对 ✓" if right else "猜错 ×") if zh else ("Right ✓" if right else "Wrong ×")
-    body = (f"赛前 Hoopedia 看好{seo.nickname(pick, lang)}（{seo.pct(p)}），点开看复盘。" if zh else
-            f"Hoopedia had the {seo.nickname(pick, lang)} at {seo.pct(p)}. See the review.")
-    return Message((f"result:{g['game_id']}",), f"{verdict} {score}", body,
-                   _url(f"/predict/{g['game_id']}", lang), 6 * 3600)
+    name = lambda t: seo.nickname(t, lang)          # noqa: E731
+    label = {"": ("", ""), "split": ("分歧：", "Split: "), "closest": ("最接近：", "Closest: "), "surest": ("最有把握：", "Surest: ")}
+    text = label[why][0 if zh else 1]
+    text += (f"{name(g['away'])} @ {name(g['home'])}，{name(pick)}胜率 {seo.pct(p)}" if zh else
+             f"{name(g['away'])} at {name(g['home'])}, {name(pick)} {seo.pct(p)}")
+    if is_split(g):
+        return text + (f"，多数 AI 看好{name(ai_pick(g))}" if zh else f", most AI models say {name(ai_pick(g))}")
+    out = [i for i in g["injuries"] if i.get("available") == 0 and (i.get("ovr") or 0) >= STAR_OVR]
+    if out:
+        star = seo.player_name(max(out, key=lambda i: i["ovr"])["name"], lang)
+        text += f"，{star} 缺阵" if zh else f", {star} out"
+    return text
 
 
-def _seconds(left: dt.timedelta) -> int:
-    return max(60, int(left.total_seconds()))
-
-
-# --- who gets what ---
-
-def new_injuries(injuries: list[dict], before: dict[int, str] | None) -> list[dict]:
-    """Players now Out or Doubtful who were neither in the last report before today. Nothing without one to compare
-    with: every long-term absence would look new."""
-    if before is None:
-        return []
-    return [i for i in injuries if i["status"].lower() in LISTED and before.get(i["player_id"], "").lower() not in LISTED]
-
-
-def plan(subs: list[dict], games: list[dict], injuries: list[dict], seen: dict[int, set[str]], sent: dict[int, int],
-         now: dt.datetime) -> tuple[dict[int, list[Message]], dict[int, list[Message]]]:
-    """(messages to send, messages dropped at the daily limit), by subscription id.
-
-    games: today's and yesterday's with a stored prediction. injuries: new ones, see new_injuries. seen: the keys each
-    device already has; sent: how many notifications it got today. Until the day's predictions are out one place is
-    kept for them, so injury news cannot use up the day.
-    """
-    day = now.astimezone(EASTERN).date()
-    today = [g for g in games if g["game_date"] == day]
-    first = min((g["tipoff"] for g in today), default=None)
-    ahead = first is not None and now < first
-    results = [g for g in games if g["completed"] and g["home_score"] is not None and g["away_score"] is not None
-               and now - g["tipoff"] <= RESULT_WINDOW]
-    upcoming = [g for g in today if not g["completed"] and now < g["tipoff"]]
-    out, dropped = {}, {}
-    for s in subs:
-        lang, teams, known, used = s["language"], set(s["followed_teams"]), seen.get(s["id"], set()), sent.get(s["id"], 0)
-        daily_key = f"daily:{day}"
-        news: list[Message] = []
-        if ahead and daily_key not in known and first - now <= DAILY_LEAD:
-            news.append(daily_message(lang, day, len(today), first, now))
-        for g in results:
-            # A device that signed up after the final has no use for it.
-            if teams & {g["home"], g["away"]} and s["created_at"] < g["tipoff"] + GAME_LENGTH:
-                news.append(result_message(lang, g))
-        for g in upcoming:
-            hurt = [i for i in injuries if i["team"] in teams and i["team"] in (g["home"], g["away"])
-                    and f"injury:{g['game_id']}:{i['player_id']}" not in known]
-            if hurt:
-                news.append(injury_message(lang, g, hurt, now))
-        reserve = 1 if ahead and daily_key not in known else 0
-        for m in news:
-            if set(m.keys) <= known:
-                continue
-            if m.keys[0] == daily_key:
-                reserve = 0
-            if used + reserve < DAILY_CAP:
-                out.setdefault(s["id"], []).append(m)
-                used += 1
-            else:
-                dropped.setdefault(s["id"], []).append(m)
-    return out, dropped
+def compose(lang: str, teams: set[str], games: list[dict], now: dt.datetime) -> Message:
+    """The day's notification. games: all of the day's with a stored prediction, earliest first."""
+    first, n = games[0]["tipoff"], len(games)
+    evening = first.astimezone(EASTERN).hour >= 17
+    if lang == "zh":
+        title = f"{'今晚' if evening else '今天'} {n} 场比赛：预测和看点"
+    else:
+        title = f"{n} game{'' if n == 1 else 's'} {'tonight' if evening else 'today'}: picks and what to watch"
+    return Message("daily", title, "\n".join(_line(lang, *h) for h in highlights(games, teams)), _url("/predict", lang),
+                   max(60, int((first - now).total_seconds())))
 
 
 # --- sending ---
@@ -211,7 +163,7 @@ def post(sub: dict, message: Message, creds) -> str:
     from pywebpush import WebPushException, webpush
 
     key, subject = creds
-    data = json.dumps({"title": message.title, "body": message.body, "url": message.url, "tag": message.keys[0]},
+    data = json.dumps({"title": message.title, "body": message.body, "url": message.url, "tag": message.tag},
                       ensure_ascii=False)
     try:
         webpush({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}}, data,
@@ -238,25 +190,17 @@ def record(conn, sub_id: int, result: str) -> None:
         conn.execute("DELETE FROM live.push_subscriptions WHERE id = %s AND failure_count >= %s", (sub_id, MAX_FAILURES))
 
 
-def _log(conn, sub_id: int, m: Message, day: dt.date, sent: bool) -> None:
-    conn.execute("INSERT INTO live.push_log (subscription_id, key, message, day, sent)"
-                 " SELECT s.id, k, %s, %s, %s FROM live.push_subscriptions s, unnest(%s::text[]) k WHERE s.id = %s"
-                 " ON CONFLICT DO NOTHING", (m.keys[0], day, sent, list(m.keys), sub_id))
-
-
-def deliver(conn, sub: dict, messages: list[Message], day: dt.date, creds) -> int:
-    """Send one device its messages; how many arrived. Each is logged before it goes out, so a run that dies cannot
-    repeat it; a failed one is taken off the log for the next run to try again."""
-    n = 0
-    for m in messages:
-        _log(conn, sub["id"], m, day, True)
-        result = post(sub, m, creds)
-        record(conn, sub["id"], result)
-        if result != "ok":
-            conn.execute("DELETE FROM live.push_log WHERE subscription_id = %s AND key = ANY(%s)", (sub["id"], list(m.keys)))
-            break
-        n += 1
-    return n
+def deliver(conn, sub: dict, message: Message, day: dt.date, creds) -> bool:
+    """Send one device its notification. The day is logged first, so a run that dies cannot repeat it; after a failure
+    it is taken off the log for the next run to try again."""
+    if not conn.execute("INSERT INTO live.push_log (subscription_id, day) SELECT id, %s FROM live.push_subscriptions WHERE id = %s"
+                        " ON CONFLICT DO NOTHING", (day, sub["id"])).rowcount:
+        return False
+    result = post(sub, message, creds)
+    record(conn, sub["id"], result)
+    if result != "ok":
+        conn.execute("DELETE FROM live.push_log WHERE subscription_id = %s AND day = %s", (sub["id"], day))
+    return result == "ok"
 
 
 def _rows(conn, sql: str, params: tuple = ()) -> list[dict]:
@@ -264,51 +208,42 @@ def _rows(conn, sql: str, params: tuple = ()) -> list[dict]:
         return cur.execute(sql, params).fetchall()
 
 
-def load(conn, day: dt.date) -> tuple[list[dict], list[dict]]:
-    """(games, new injuries) as plan() takes them."""
-    games = _rows(conn, "SELECT g.game_id, g.game_date, g.tipoff, g.team AS home, g.opp AS away, g.completed,"
-                        " g.team_score AS home_score, g.opp_score AS away_score, s.home_win FROM live.game g"
-                        " JOIN live.prediction_snapshot s USING (game_id)"
-                        " WHERE g.home AND g.game_date BETWEEN %s AND %s ORDER BY g.tipoff, g.game_id",
-                  (day - dt.timedelta(days=1), day))
-    injuries = _rows(conn, "SELECT player_id, name, team, status FROM live.injury"
-                           " WHERE player_id IS NOT NULL AND team IS NOT NULL ORDER BY team, name")
-    before = _rows(conn, "SELECT player_id, status FROM live.injury_history WHERE observed_on ="
-                         " (SELECT max(observed_on) FROM live.injury_history WHERE observed_on BETWEEN %s AND %s)",
-                   (day - dt.timedelta(days=BASELINE_DAYS), day - dt.timedelta(days=1)))
-    return games, new_injuries(injuries, {r["player_id"]: r["status"] for r in before} if before else None)
+def load(conn, day: dt.date) -> list[dict]:
+    """The day's games with a stored prediction, as compose() takes them."""
+    games = _rows(conn, "SELECT g.game_id, g.tipoff, g.team AS home, g.opp AS away, s.home_win, s.injuries FROM live.game g"
+                        " JOIN live.prediction_snapshot s USING (game_id) WHERE g.home AND g.game_date = %s"
+                        " ORDER BY g.tipoff, g.game_id", (day,))
+    votes: dict[str, list[str]] = {}
+    if conn.execute("SELECT to_regclass('live.ai_display_picks')").fetchone()[0]:
+        for r in _rows(conn, "SELECT game_id, winner FROM live.ai_display_picks WHERE game_id = ANY(%s) AND NOT abstained",
+                       ([g["game_id"] for g in games],)):
+            votes.setdefault(r["game_id"], []).append(r["winner"])
+    for g in games:
+        g["ai"] = votes.get(g["game_id"], [])
+    return games
 
 
 def run(conn, now: dt.datetime | None = None) -> dict:
-    """Send everything that is due. Safe to call at any time: nothing goes out twice."""
+    """Send the day's notification if it is time. Safe to call at any time: nobody gets it twice."""
     creds = credentials()
     if creds is None:
         return {"skipped": "VAPID keys not set"}
+    now = now or dt.datetime.now(dt.timezone.utc)
+    day = now.astimezone(EASTERN).date()
+    games = load(conn, day)
+    if not games or not dt.timedelta(0) < games[0]["tipoff"] - now <= LEAD:
+        return {"skipped": "not the hour before the first game"}
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:
         return {"skipped": "another run is sending"}
     try:
-        now = now or dt.datetime.now(dt.timezone.utc)
-        day = now.astimezone(EASTERN).date()
         conn.execute("DELETE FROM live.push_log WHERE day < %s", (day - dt.timedelta(days=30),))
-        subs = _rows(conn, "SELECT * FROM live.push_subscriptions ORDER BY id")
-        if not subs:
-            return {"subscriptions": 0}
-        seen: dict[int, set[str]] = {}
-        for r in _rows(conn, "SELECT subscription_id, key FROM live.push_log"):
-            seen.setdefault(r["subscription_id"], set()).add(r["key"])
-        sent = {r["subscription_id"]: r["n"] for r in _rows(
-            conn, "SELECT subscription_id, count(DISTINCT message) AS n FROM live.push_log WHERE sent AND day = %s"
-                  " GROUP BY 1", (day,))}
-        due, dropped = plan(subs, *load(conn, day), seen, sent, now)
-        for sub_id, messages in dropped.items():
-            for m in messages:
-                _log(conn, sub_id, m, day, False)
-        by_id = {s["id"]: s for s in subs}
+        subs = _rows(conn, "SELECT * FROM live.push_subscriptions s WHERE NOT EXISTS"
+                           " (SELECT 1 FROM live.push_log l WHERE l.subscription_id = s.id AND l.day = %s) ORDER BY id", (day,))
         # psycopg connections can be shared between threads: statements queue, the slow HTTP calls do not.
         with ThreadPoolExecutor(WORKERS) as ex:
-            ok = sum(ex.map(lambda i: deliver(conn, by_id[i], due[i], day, creds), due))
-        return {"subscriptions": len(subs), "due": sum(map(len, due.values())), "sent": ok,
-                "over_limit": sum(map(len, dropped.values()))}
+            ok = sum(ex.map(lambda s: deliver(conn, s, compose(s["language"], set(s["followed_teams"]), games, now), day, creds),
+                            subs))
+        return {"due": len(subs), "sent": ok}
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
 
@@ -322,7 +257,7 @@ def send_test(conn, endpoint: str) -> str:
     if not subs:
         raise ValueError("no subscription with that endpoint")
     zh = subs[0]["language"] == "zh"
-    result = post(subs[0], Message(("test",), "Hoopedia 测试通知" if zh else "Hoopedia test notification",
+    result = post(subs[0], Message("test", "Hoopedia 测试通知" if zh else "Hoopedia test notification",
                                    "收到这条就说明通知正常。" if zh else "Notifications are working on this device.",
                                    _url("/predict", subs[0]["language"]), 600), creds)
     record(conn, subs[0]["id"], result)

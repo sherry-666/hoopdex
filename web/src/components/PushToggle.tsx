@@ -59,9 +59,9 @@ export function PushToggle({ teams = [] }: { teams?: string[] }) {
       <div className="row">
         {on ? <>
           <b className="push-on">✓ {t("通知已开启")}</b>
-          <span className="note">
-            {on.followed_teams.length ? on.followed_teams.map((x) => teamName(x, lang)).join(lang === "zh" ? "、" : ", ") : t("只收每日预测")}
-          </span>
+          {on.followed_teams.length > 0 && (
+            <span className="note">{on.followed_teams.map((x) => teamName(x, lang)).join(lang === "zh" ? "、" : ", ")}</span>
+          )}
           <button type="button" className="btn" aria-expanded={open} onClick={toggle}>{t("选择球队")}</button>
           <button type="button" className="btn" disabled={busy} onClick={disable}>{t("关闭通知")}</button>
         </> : (
@@ -70,7 +70,7 @@ export function PushToggle({ teams = [] }: { teams?: string[] }) {
       </div>
       {open && (
         <div className="panel push-panel">
-          <p>{t("每天首场开赛前约 1 小时提醒当天预测。选了球队，还会收到伤病变化和赛后结果。每天最多 3 条。")}</p>
+          <p>{t("每天最多一条：首场开赛前约 1 小时，发当天的预测和看点。选了球队，它们的比赛排在最前面。")}</p>
           <div className="push-teams" role="group" aria-label={t("关注的球队（可不选）")}>
             <span className="note">{t("关注的球队（可不选）")}</span>
             {[...teams, ...TEAMS.filter((x) => !teams.includes(x))].map((x) => (

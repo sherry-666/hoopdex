@@ -7,9 +7,9 @@ export type Lang = "zh" | "en";
 const UI_EN: Record<string, string> = {
   // notifications
   "通知": "Notifications", "开启通知": "Get notifications", "通知已开启": "Notifications on", "关闭通知": "Turn off",
-  "选择球队": "Choose teams", "只收每日预测": "Daily predictions only", "关注的球队（可不选）": "Teams to follow (optional)",
-  "每天首场开赛前约 1 小时提醒当天预测。选了球队，还会收到伤病变化和赛后结果。每天最多 3 条。":
-    "A daily note about an hour before the first tipoff, when the predictions are in. Follow teams to also get their injury news and results. At most 3 a day.",
+  "选择球队": "Choose teams", "关注的球队（可不选）": "Teams to follow (optional)",
+  "每天最多一条：首场开赛前约 1 小时，发当天的预测和看点。选了球队，它们的比赛排在最前面。":
+    "One a day at most: the day's picks and what to watch, about an hour before the first tipoff. Follow teams to see their games first.",
   "开启": "Turn on", "保存": "Save", "取消": "Cancel", "没有成功，请稍后再试。": "That didn't work. Please try again later.",
   "浏览器没有允许通知。可以在浏览器的网站设置里打开。": "Your browser is not allowing notifications. You can turn them on in its site settings.",
   "在 iPhone 上需先添加到主屏幕才能收通知": "On iPhone, add Hoopedia to your Home Screen first to get notifications",

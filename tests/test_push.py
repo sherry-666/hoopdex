@@ -1,4 +1,4 @@
-"""Web push: who gets what (push.plan), the subscription API, and what a failed send does (pywebpush is mocked).
+"""Web push: the daily text (push.compose), the subscription API, and what a failed send does (pywebpush is mocked).
 
 The database tests use BALLSTATS_TEST_DSN (an empty database) or start a throwaway Postgres when initdb is installed.
 """
@@ -25,115 +25,64 @@ AUTH = base64.urlsafe_b64encode(b"s" * 16).decode().rstrip("=")
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc"
 
 
-def game(gid="g1", away="LAL", home="DAL", tip=TIP, day=DAY, score=None, home_win=0.4):
-    return {"game_id": gid, "game_date": day, "tipoff": tip, "home": home, "away": away, "completed": score is not None,
-            "away_score": score and score[0], "home_score": score and score[1], "home_win": home_win}
+def game(gid="g1", away="LAL", home="DAL", home_win=0.4, ai=(), injuries=(), tip=TIP):
+    return {"game_id": gid, "tipoff": tip, "home": home, "away": away, "home_win": home_win, "ai": list(ai),
+            "injuries": list(injuries)}
 
 
-def sub(i=1, teams=(), lang="en", created=TIP - dt.timedelta(days=9)):
-    return {"id": i, "language": lang, "followed_teams": list(teams), "created_at": created}
+SLATE = [game(), game("g2", "BOS", "NYK", 0.52), game("g3", "MIA", "ORL", 0.45, ["ORL", "ORL", "MIA"]), game("g4", "UTA", "OKC", 0.91)]
 
 
-def hurt(pid, team="LAL", status="Out"):
-    return {"player_id": pid, "name": f"Player {chr(64 + pid)}", "team": team, "status": status}
+def body_of(teams=(), lang="en", games=SLATE):
+    return push.compose(lang, set(teams), games, NOW).body.split("\n")
 
 
-def keys(messages, i=1):
-    return [m.keys for m in messages.get(i, [])]
+# --- the text ---
+
+def test_the_day_in_one_notification():
+    m = push.compose("en", set(), SLATE, NOW)
+    assert (m.title, m.url, m.ttl) == ("4 games tonight: picks and what to watch", "/predict", 3000)
+    assert m.body.split("\n") == ["Split: Heat at Magic, Heat 55%, most AI models say Magic", "Closest: Celtics at Knicks, Knicks 52%",
+                                  "Surest: Jazz at Thunder, Thunder 91%"]
+    m = push.compose("zh", set(), SLATE, NOW)
+    assert (m.title, m.url) == ("今晚 4 场比赛：预测和看点", "/predict?lang=zh")
+    assert m.body.split("\n") == ["分歧：热火 @ 魔术，热火胜率 55%，多数 AI 看好魔术", "最接近：凯尔特人 @ 尼克斯，尼克斯胜率 52%",
+                                  "最有把握：爵士 @ 雷霆，雷霆胜率 91%"]
 
 
-# --- the rules ---
-
-def test_the_daily_note_goes_to_everyone_once_shortly_before_the_first_tipoff():
-    games = [game(), game("g2", "BOS", "NYK", TIP + dt.timedelta(hours=2))]
-    out, _ = push.plan([sub(), sub(2, ["MIA"], "zh")], games, [], {}, {}, NOW)
-    assert keys(out) == keys(out, 2) == [(f"daily:{DAY}",)]
-    assert (out[1][0].title, out[1][0].url) == ("2 games tonight", "/predict")
-    assert (out[2][0].title, out[2][0].url) == ("今晚 2 场比赛", "/predict?lang=zh")
-    assert push.plan([sub()], games, [], {1: {f"daily:{DAY}"}}, {1: 1}, NOW) == ({}, {})
+def test_followed_teams_come_first():
+    assert body_of(["LAL"])[0] == "Lakers at Mavericks, Lakers 60%"
+    assert [x.split(":")[0] for x in body_of(["LAL", "OKC"])] == ["Lakers at Mavericks, Lakers 60%", "Jazz at Thunder, Thunder 91%", "Split"]
+    assert body_of(["DEN"]) == body_of()                    # not playing today
 
 
-@pytest.mark.parametrize("minutes,sent", [(150, 0), (91, 0), (90, 1), (30, 1), (0, 0), (-10, 0)])
-def test_the_daily_window(minutes, sent):
-    out, _ = push.plan([sub()], [game()], [], {}, {}, TIP - dt.timedelta(minutes=minutes))
-    assert len(out.get(1, [])) == sent
+def test_each_game_is_named_once_and_small_days_work():
+    for n in range(1, 5):
+        lines = body_of(games=SLATE[:n])
+        assert len(lines) == min(n, 3)
+        assert len({x.split(", ")[0].split(": ")[-1] for x in lines}) == len(lines)
+    noon = dt.datetime(2026, 12, 25, 17, 0, tzinfo=UTC)
+    assert push.compose("en", set(), [game(tip=noon)], noon - dt.timedelta(minutes=50)).title == "1 game today: picks and what to watch"
+    assert push.compose("zh", set(), [game(tip=noon)], noon - dt.timedelta(minutes=50)).title == "今天 1 场比赛：预测和看点"
 
 
-@pytest.mark.parametrize("minute", range(0, 60, 5))
-def test_an_hourly_run_always_hits_the_daily_window(minute):
-    tip = TIP + dt.timedelta(minutes=minute)
-    runs = [TIP - dt.timedelta(hours=h) + dt.timedelta(minutes=10) for h in range(-1, 5)]
-    assert any(push.plan([sub()], [game(tip=tip)], [], {}, {}, r)[0] for r in runs)
+def test_only_the_closest_game_is_called_that():
+    games = [game("a", "LAL", "DAL", 0.51, ["LAL"]), game("b", "BOS", "NYK", 0.6), game("c", "UTA", "OKC", 0.9)]
+    assert body_of(games=games) == ["Split: Lakers at Mavericks, Mavericks 51%, most AI models say Lakers",
+                                    "Surest: Jazz at Thunder, Thunder 90%", "Celtics at Knicks, Knicks 60%"]
 
 
-def test_an_afternoon_first_game_is_today_and_no_games_means_nothing():
-    tip = dt.datetime(2026, 12, 23, 17, 0, tzinfo=UTC)
-    out, _ = push.plan([sub()], [game(tip=tip)], [], {}, {}, tip - dt.timedelta(minutes=50))
-    assert out[1][0].title == "1 game today"
-    assert push.plan([sub()], [], [], {}, {}, NOW) == ({}, {})
+def test_a_missing_star_is_mentioned():
+    out = [{"name": "Role Player", "ovr": 74, "available": 0}, {"name": "Big Star", "ovr": 91, "available": 0},
+           {"name": "Bigger Star", "ovr": 95, "available": 1}]
+    assert body_of(games=[game(injuries=out)]) == ["Lakers at Mavericks, Lakers 60%, Big Star out"]
+    assert body_of(lang="zh", games=[game(injuries=out)]) == ["湖人 @ 独行侠，湖人胜率 60%，Big Star 缺阵"]
+    assert body_of(games=[game(injuries=out[:1])]) == ["Lakers at Mavericks, Lakers 60%"]
 
 
-def test_only_a_change_since_the_last_report_is_injury_news():
-    now = [hurt(1), hurt(2), hurt(3, status="Doubtful"), hurt(4, status="Questionable"), hurt(5)]
-    new = push.new_injuries(now, {1: "Out", 2: "Questionable", 5: "Doubtful"})
-    assert [i["player_id"] for i in new] == [2, 3]
-    assert push.new_injuries(now, None) == []
-
-
-def test_injuries_reach_followers_once_per_player_and_game():
-    early = TIP - dt.timedelta(hours=6)
-    subs = [sub(1, ["LAL"]), sub(2, ["BOS"]), sub(3)]
-    out, _ = push.plan(subs, [game()], [hurt(1), hurt(2, status="Doubtful")], {}, {}, early)
-    assert list(out) == [1] and keys(out) == [("injury:g1:1", "injury:g1:2")]
-    m = out[1][0]
-    assert (m.title, m.url) == ("Lakers injury update", "/predict/g1")
-    assert m.body == "Player A out, Player B doubtful. Lakers at Mavericks today"
-    seen = {1: {"injury:g1:1", "injury:g1:2"}}
-    out, _ = push.plan(subs, [game()], [hurt(1), hurt(2), hurt(3)], seen, {1: 1}, early)
-    assert keys(out) == [("injury:g1:3",)]
-    assert push.plan(subs, [game()], [hurt(1)], {}, {}, TIP + dt.timedelta(minutes=5))[0] == {}      # tipped off
-
-
-def test_injury_text_in_chinese():
-    out, _ = push.plan([sub(1, ["LAL", "DAL"], "zh")], [game()], [hurt(i) for i in range(1, 6)] + [hurt(6, "DAL")], {}, {},
-                       TIP - dt.timedelta(hours=6))
-    assert out[1][0].title == "湖人、独行侠伤病更新"
-    assert out[1][0].body.endswith("Player D 伤停 等 6 人。今天 湖人 @ 独行侠")
-
-
-def test_results_say_whether_the_locked_pick_was_right():
-    late = TIP + dt.timedelta(hours=3)
-    out, _ = push.plan([sub(1, ["DAL"]), sub(2, ["LAL"], "zh"), sub(3, ["BOS"])], [game(score=(112, 105))], [], {}, {}, late)
-    assert sorted(out) == [1, 2]
-    assert out[1][0].title == "Right ✓ Lakers 112–105 Mavericks" and "Lakers at 60%" in out[1][0].body
-    assert out[2][0].title == "猜对 ✓ 湖人 112–105 独行侠" and out[2][0].url == "/predict/g1?lang=zh"
-    out, _ = push.plan([sub(1, ["DAL"])], [game(score=(99, 105))], [], {}, {}, late)
-    assert out[1][0].title.startswith("Wrong ×")
-    assert push.plan([sub(1, ["DAL"])], [game(score=(99, 105))], [], {1: {"result:g1"}}, {}, late) == ({}, {})
-    # Old results, and ones from before the sign-up, are not news.
-    assert push.plan([sub(1, ["DAL"])], [game(score=(99, 105))], [], {}, {}, TIP + dt.timedelta(hours=13)) == ({}, {})
-    assert push.plan([sub(1, ["DAL"], created=late)], [game(score=(99, 105))], [], {}, {}, late) == ({}, {})
-
-
-def test_no_more_than_three_a_day():
-    late = TIP + dt.timedelta(hours=3)
-    teams = ["LAL", "BOS", "MIA", "DEN"]
-    done = [game(f"g{i}", t, h, score=(100, 90)) for i, (t, h) in enumerate(zip(teams, ["DAL", "NYK", "ORL", "UTA"]))]
-    out, dropped = push.plan([sub(1, teams)], done, [], {}, {}, late)
-    assert len(out[1]) == 3 and keys(dropped) == [("result:g3",)]
-    out, dropped = push.plan([sub(1, teams)], done, [], {}, {1: 2}, late)
-    assert len(out[1]) == 1 and len(dropped[1]) == 3
-
-
-def test_a_place_is_kept_for_the_days_predictions():
-    games = [game(), game("g2", "BOS", "NYK"), game("g3", "MIA", "ORL")]
-    news = [hurt(1), hurt(2, "BOS"), hurt(3, "MIA")]
-    s = [sub(1, ["LAL", "BOS", "MIA"])]
-    out, dropped = push.plan(s, games, news, {}, {}, TIP - dt.timedelta(hours=6))
-    assert len(out[1]) == 2 and len(dropped[1]) == 1
-    seen = {1: {k for m in out[1] + dropped[1] for k in m.keys}}
-    out, dropped = push.plan(s, games, news, seen, {1: 2}, NOW)
-    assert keys(out) == [(f"daily:{DAY}",)] and not dropped
+def test_a_tied_vote_is_no_split():
+    assert not push.is_split(game(ai=["LAL", "DAL"])) and not push.is_split(game())
+    assert push.is_split(game(ai=["DAL", "DAL", "LAL"])) and not push.is_split(game(ai=["LAL"]))
 
 
 # --- configuration and input checks ---
@@ -217,7 +166,7 @@ def dsn():
 def conn(dsn):
     with psycopg.connect(dsn, autocommit=True) as c:
         c.execute("DROP SCHEMA IF EXISTS live CASCADE")
-        for f in ("007_live.sql", "012_prediction_snapshot.sql", "015_injury_history.sql", "017_push.sql", "017_push.sql"):
+        for f in ("007_live.sql", "012_prediction_snapshot.sql", "014_ai_arena.sql", "017_push.sql", "017_push.sql"):
             db.init_schema(c, only=f)
         yield c
 
@@ -258,11 +207,10 @@ def body(**kw):
     return {"endpoint": ENDPOINT, "keys": {"p256dh": P256DH, "auth": AUTH}, **kw}
 
 
-def add_game(c, gid="g1", away="LAL", home="DAL", tip=TIP, score=None):
-    for team, opp, is_home, a, b in ((home, away, True, 1, 0), (away, home, False, 0, 1)):
-        c.execute("INSERT INTO live.game (season, season_type, game_id, team, opp, home, tipoff, game_date, completed, team_score,"
-                  " opp_score) VALUES ('2026-27', 2, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                  (gid, team, opp, is_home, tip, DAY, bool(score), score and score[a], score and score[b]))
+def add_game(c, gid="g1", away="LAL", home="DAL", tip=TIP):
+    for team, opp, is_home in ((home, away, True), (away, home, False)):
+        c.execute("INSERT INTO live.game (season, season_type, game_id, team, opp, home, tipoff, game_date, completed)"
+                  " VALUES ('2026-27', 2, %s, %s, %s, %s, %s, %s, false)", (gid, team, opp, is_home, tip, DAY))
     c.execute("INSERT INTO live.prediction_snapshot (game_id, snapshot_date, game_date, season, home, away, margin, home_win,"
               " components, inputs, injuries, prediction) VALUES (%s, %s, %s, '2026-27', %s, %s, -3, 0.4, '{}', '{}', '[]', '{}')",
               (gid, DAY, DAY, home, away))
@@ -308,39 +256,38 @@ def test_calls_are_rate_limited(client):
     assert codes == [200] * api.PUSH_LIMIT + [429]
 
 
-def test_a_day_of_runs_sends_each_thing_once(conn, vapid, pushes):
+def test_one_notification_a_day(conn, vapid, pushes):
     add_sub(conn, ["LAL"])
     add_sub(conn, [], ENDPOINT + "2")
     add_game(conn)
-    conn.execute("INSERT INTO live.injury_history VALUES (%s, 1, 11, 'Out')", (DAY - dt.timedelta(days=1),))
-    conn.execute("INSERT INTO live.injury (espn_id, player_id, name, team, status) VALUES (1, 11, 'Old News', 'LAL', 'Out'),"
-                 " (2, 12, 'New Name', 'LAL', 'Doubtful'), (3, 13, 'Other Team', 'DAL', 'Out')")
-    early = TIP - dt.timedelta(hours=6)
-    assert push.run(conn, early) == {"subscriptions": 2, "due": 1, "sent": 1, "over_limit": 0}
-    assert "New Name" in pushes.calls[0][1] and "Old News" not in pushes.calls[0][1]
-    assert push.run(conn, early + dt.timedelta(hours=1))["due"] == 0
-    assert push.run(conn, NOW)["sent"] == 2 and push.run(conn, NOW)["due"] == 0
-    conn.execute("UPDATE live.game SET completed = true, team_score = CASE WHEN home THEN 105 ELSE 112 END,"
-                 " opp_score = CASE WHEN home THEN 112 ELSE 105 END")
-    late = TIP + dt.timedelta(hours=3)
-    assert push.run(conn, late)["sent"] == 1 and "Right ✓ Lakers 112–105 Mavericks" in pushes.calls[-1][1]
-    assert push.run(conn, late)["due"] == 0
-    assert len(pushes.calls) == 4 and stored(conn, "bool_and(last_success_at IS NOT NULL)") == (True,)
+    add_game(conn, "g2", "BOS", "NYK", TIP + dt.timedelta(hours=2))
+    for hour in range(-6, 8):                                                     # the whole evening, two runs an hour
+        for minute in (10, 40):
+            push.run(conn, TIP + dt.timedelta(hours=hour, minutes=minute))
+    assert sorted(c[0] for c in pushes.calls) == [ENDPOINT, ENDPOINT + "2"]
+    assert all("2 games tonight" in c[1] for c in pushes.calls)
+    assert stored(conn, "bool_and(last_success_at IS NOT NULL)") == (True,)
+    conn.execute("UPDATE live.game SET game_date = game_date + 1, tipoff = tipoff + interval '1 day'")
+    assert push.run(conn, NOW + dt.timedelta(days=1)) == {"due": 2, "sent": 2}
 
 
-def test_the_limit_holds_across_runs(conn, vapid, pushes):
-    add_sub(conn, ["LAL", "BOS", "MIA", "DEN"])
-    pairs = [("LAL", "DAL"), ("BOS", "NYK"), ("MIA", "ORL"), ("DEN", "UTA")]
-    for i, (a, h) in enumerate(pairs[:2]):
-        add_game(conn, f"g{i}", a, h, score=(100, 90))
-    late = TIP + dt.timedelta(hours=3)
-    assert push.run(conn, late)["sent"] == 2
-    for i, (a, h) in enumerate(pairs[2:], 2):
-        add_game(conn, f"g{i}", a, h, score=(100, 90))
-    assert push.run(conn, late)["over_limit"] == 1
-    # Dropped for good: a new day does not bring yesterday's leftovers.
-    assert push.run(conn, late + dt.timedelta(hours=3))["due"] == 0
-    assert len(pushes.calls) == 3
+@pytest.mark.parametrize("minutes,sent", [(150, 0), (91, 0), (90, 1), (30, 1), (0, 0), (-10, 0)])
+def test_it_goes_out_shortly_before_the_first_tipoff(conn, vapid, pushes, minutes, sent):
+    add_sub(conn)
+    add_game(conn)
+    push.run(conn, TIP - dt.timedelta(minutes=minutes))
+    assert len(pushes.calls) == sent
+
+
+def test_an_hourly_run_always_hits_the_window():
+    for first in range(0, 60, 5):
+        left = [dt.timedelta(minutes=first - 10 + 60 * h) for h in range(-1, 5)]      # the cron runs at :10
+        assert any(dt.timedelta(minutes=30) <= x <= push.LEAD for x in left)
+
+
+def test_a_day_without_games_sends_nothing(conn, vapid, pushes):
+    add_sub(conn)
+    assert "skipped" in push.run(conn, NOW) and not pushes.calls
 
 
 @pytest.mark.parametrize("status", [404, 410])
