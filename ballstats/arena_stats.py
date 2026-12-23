@@ -135,8 +135,12 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
         """, dict(team=team, season=season, day=day))
     keys = [c.name for c in cur.description]
     rows = [dict(zip(keys, row)) for row in cur]
-    left, joined = opportunity.moves(conn, team, season, day)
-    elsewhere = defaultdict(list)
+    left, joined, elsewhere = set(), {}, defaultdict(list)
+    try:
+        with conn.transaction():
+            left, joined = opportunity.moves(conn, team, season, day)
+    except Exception:
+        logging.exception("Roster moves unavailable for %s; using box scores as they are", team)
     if joined:
         cur = conn.execute("""
             SELECT g.game_id, g.game_date, false AS mine, g.player_id, coalesce(p.name,
