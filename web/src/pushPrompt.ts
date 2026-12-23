@@ -1,6 +1,6 @@
 // When to invite a visitor to turn on notifications (components/PushPrompt.tsx).
 
-export const ASK_AFTER_S = 60;          // seconds with the site on screen, added up over visits
+export const ASK_AFTER_S = 30;          // seconds with the site on screen, added up over visits
 export const SNOOZE_DAYS = 30;          // after "Not now", a refusal, or turning notifications off
 export const MAX_ASKS = 3;              // then never again
 
