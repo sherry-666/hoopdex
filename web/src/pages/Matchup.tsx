@@ -1,6 +1,7 @@
 import { Rotation } from "../components/Opportunity";
 import { RecentPanel } from "../components/Recent";
 import { AnswerCard, ReviewPanel } from "../components/GameCard";
+import { MarketPanel } from "../components/MarketPanel";
 import { PickTable } from "../components/Predictions";
 import { PushToggle } from "../components/PushToggle";
 import { ReactNode } from "react";
@@ -303,6 +304,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
         review: review && <ReviewPanel r={review} />,
         analysis: pred.data && <>
           <Prediction p={pred.data} />
+          <MarketPanel p={pred.data} />
           <Rotation key={away+home+pred.data.date} p={pred.data} />
         </>,
         form: <>

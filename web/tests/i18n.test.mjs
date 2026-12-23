@@ -29,6 +29,11 @@ test("a nameless player is never shown as his id", async () => {
   assert.equal(playerName("LeBron James", "en"), "LeBron James");
 });
 
-test("no betting or prediction-market feed is read", () => {
-  for (const f of files) assert.doesNotMatch(read(f), /polymarket|sportsbook|kalshi|"\/api\/odds/i, f);
+test("Polymarket is only for the game page: the server and the AI models never get it", () => {
+  const may = new Set(["market.ts", "components/MarketPanel.tsx"]);
+  for (const f of files) assert.doesNotMatch(read(f), may.has(f) ? /sportsbook|kalshi/i : /polymarket\.com|sportsbook|kalshi|"\/api\/odds/i, f);
+  const server = new URL("../../ballstats/", import.meta.url);
+  for (const f of readdirSync(server, { recursive: true }).filter((f) => /\.(py|sql|md|txt|json)$/.test(f)))
+    assert.doesNotMatch(readFileSync(new URL(f, server), "utf8"), /polymarket|kalshi/i, f);
+  assert.doesNotMatch(read("market.ts"), /POST|\/api\//);      // read from Polymarket, sent nowhere
 });
