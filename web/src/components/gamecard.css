@@ -17,8 +17,6 @@
 .gc-votes { display: flex; height: 22px; border: 2px solid var(--ink); margin-bottom: 4px; max-width: 420px; }
 .gc-votes i { display: grid; place-items: center; min-width: 1.6em; flex-basis: 0; background: #205ad7; color: #fff; font: 700 13px/1 var(--font-body); }
 .gc-votes i[data-home] { background: #c8372c; }
-.gc-fold > summary { cursor: pointer; list-style: none; font: 20px var(--font-display); }
-.gc-fold[open] > summary { margin-bottom: 10px; }
 @media (max-width: 640px) {
   .gc-row { grid-template-columns: 1fr; gap: 2px; }
   .gc-side { font-size: 17px; gap: 6px; }
@@ -56,3 +54,11 @@
 .rf-head { font-size: 13px; font-weight: 700; border-top: 0; margin-top: 4px; }
 .rf summary { cursor: pointer; }
 .rf-log { font-size: 13px; color: var(--ink-soft); padding: 4px 0 4px 12px; border-top-style: dotted; }
+.gc-tab { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.gc-tab[hidden] { display: none; }
+.gc-tab > .panel { margin: 0; }
+.gc-tab > .panel > h2 { margin-bottom: 12px; }
+.seg.gc-tabs button { padding: 10px 8px; font-size: 20px; min-width: 0; white-space: nowrap; }
+@media (max-width: 640px) { .seg.gc-tabs button { flex: 1 1 auto; padding: 10px 2px; font-size: 15px; } }
+.gc-ratings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, auto) minmax(0, 1fr); gap: 12px; padding: 10px 0; }
+@media (max-width: 640px) { .gc-ratings { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px 6px; } .gc-ratings .note { font-size: 12px; } }

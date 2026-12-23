@@ -2,25 +2,41 @@ import { Rotation } from "../components/Opportunity";
 import { RecentPanel } from "../components/Recent";
 import { AnswerCard, ReviewPanel } from "../components/GameCard";
 import { PickTable } from "../components/Predictions";
-import { ReactNode, useState } from "react";
+import { ReactNode } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useScores, usePrediction, usePredictionById, useReview, useTeamPage } from "../api";
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
 import { OffDef, OvrBadge } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
+import { GameTab, gameTabs, openTab } from "../gameTabs";
 import { playerName, teamName } from "../teams";
 import { InjuryMark } from "./TeamPage";
 
 const ROSTER_SHOWN = 10;
 
 /** A long section that starts open on a desktop and folded on a phone, so the page there stays short. */
-function Fold({ title, children }: { title: ReactNode; children: ReactNode }) {
-  const [wide] = useState(() => window.matchMedia("(min-width: 641px)").matches);
+const TAB_LABELS: Record<GameTab, [string, string]> = {
+  review: ["复盘", "Review"], analysis: ["分析", "Analysis"], form: ["近况", "Form"], teams: ["阵容", "Teams"], ai: ["AI", "AI picks"],
+};
+
+/** The sections of a game page under the answer card, one at a time. The open one is in the address (?tab=), and the
+ *  others stay mounted, so what was opened or ticked in them is kept. */
+function GameTabs({ sections }: { sections: Partial<Record<GameTab, ReactNode>> }) {
+  const { lang } = useLang();
+  const [params, setParams] = useSearchParams();
+  const tabs = gameTabs(!!sections.analysis, !!sections.review);
+  const open = openTab(params.get("tab"), tabs);
+  const pick = (tab: GameTab) => setParams((old) => { const next = new URLSearchParams(old); next.set("tab", tab); return next; },
+    { replace: true, preventScrollReset: true });
   return (
-    <details className="panel gc-fold" open={wide}>
-      <summary><span className="tri" aria-hidden="true">▸</span>{title}</summary>
-      {children}
-    </details>
+    <>
+      <div className="seg seg-lg gc-tabs" role="group" aria-label={lang === "zh" ? "比赛内容" : "Game sections"}>
+        {tabs.map((tab) => (
+          <button key={tab} type="button" aria-pressed={tab === open} onClick={() => pick(tab)}>{TAB_LABELS[tab][lang === "zh" ? 0 : 1]}</button>
+        ))}
+      </div>
+      {tabs.map((tab) => <div key={tab} className="gc-tab" hidden={tab !== open}>{sections[tab]}</div>)}
+    </>
   );
 }
 
@@ -281,56 +297,62 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
       <p><Link to="/predict">← {t("比赛预测")}</Link></p>
       {pred.data && <AnswerCard p={pred.data} live={live} review={review} />}
       <Scoreboard gameId={pred.data?.game_id} />
-      {review && <ReviewPanel r={review} />}
-
-      {pred.data && <Prediction p={pred.data} />}
-      {pred.data && <Rotation key={away+home+pred.data.date} p={pred.data} />}
-      {pred.data && <RecentPanel p={pred.data} />}
-
-      {(best.away || best.home) && (
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{t("最强球员")}</span>
-          <div className="gc-stars">
-            {best.away && <Star r={best.away} season={season} team={away} />}
-            {best.home && <Star r={best.home} season={season} team={home} />}
-          </div>
-        </section>
-      )}
-
-      <Fold title={t("球队对比")}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 16, alignItems: "center" }}>
-          <Head data={a.data} team={away} align="left" />
-          <span className="caption">@</span>
-          <Head data={h.data} team={home} align="right" />
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 12, padding: "10px 0" }}>
-          <span style={{ textAlign: "right" }}><OvrBadge ovr={pa.ovr} size={44} /></span>
-          <span className="note" style={{ minWidth: 96, textAlign: "center", alignSelf: "center" }}>{t("综合")}</span>
-          <span><OvrBadge ovr={ph.ovr} size={44} /></span>
-          <span style={{ textAlign: "right" }}><OffDef off={pa.off} def={pa.def} /></span>
-          <span className="note" style={{ textAlign: "center" }}>{t("攻 / 守")}</span>
-          <span><OffDef off={ph.off} def={ph.def} /></span>
-        </div>
-        <Line label={t("进攻效率")} a={pa.ortg} b={ph.ortg} />
-        <Line label={t("防守效率")} a={pa.drtg} b={ph.drtg} higherIsBetter={false} />
-        {sa && sh && <Line label={t("场均得分")} a={sa.pts_for} b={sh.pts_for} />}
-        {sa && sh && <Line label={t("场均失分")} a={sa.pts_against} b={sh.pts_against} higherIsBetter={false} />}
-        {sa && sh && <Line label={t("胜率")} a={sa.win_pct == null ? null : sa.win_pct * 100} b={sh.win_pct == null ? null : sh.win_pct * 100} digits={0} />}
-        {cmp && <MoreCompare cmp={cmp} away={away} home={home} sa={sa} sh={sh} />}
-      </Fold>
-
-      <Fold title={t("阵容")}>
-        <div style={{ display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" }}>
-          {[a.data, h.data].map((d) => (
-            <section key={d.team} style={{ minWidth: 0 }}>
-              <h3 style={{ marginBottom: 6 }}>{teamName(d.team, lang, true)}</h3>
-              <Roster data={d} />
+      <GameTabs sections={{
+        review: review && <ReviewPanel r={review} />,
+        analysis: pred.data && <>
+          <Prediction p={pred.data} />
+          <Rotation key={away+home+pred.data.date} p={pred.data} />
+        </>,
+        form: <>
+          {pred.data && <RecentPanel p={pred.data} />}
+          {(best.away || best.home) && (
+            <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{t("最强球员")}</span>
+              <div className="gc-stars">
+                {best.away && <Star r={best.away} season={season} team={away} />}
+                {best.home && <Star r={best.home} season={season} team={home} />}
+              </div>
             </section>
-          ))}
-        </div>
-      </Fold>
+          )}
+        </>,
+        teams: <>
+          <section className="panel">
+            <h2>{t("球队对比")}</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 16, alignItems: "center" }}>
+              <Head data={a.data} team={away} align="left" />
+              <span className="caption">@</span>
+              <Head data={h.data} team={home} align="right" />
+            </div>
+            <div className="gc-ratings">
+              <span style={{ textAlign: "right" }}><OvrBadge ovr={pa.ovr} size={44} /></span>
+              <span className="note" style={{ textAlign: "center", alignSelf: "center" }}>{t("综合")}</span>
+              <span><OvrBadge ovr={ph.ovr} size={44} /></span>
+              <span style={{ textAlign: "right" }}><OffDef off={pa.off} def={pa.def} /></span>
+              <span className="note" style={{ textAlign: "center" }}>{t("攻 / 守")}</span>
+              <span><OffDef off={ph.off} def={ph.def} /></span>
+            </div>
+            <Line label={t("进攻效率")} a={pa.ortg} b={ph.ortg} />
+            <Line label={t("防守效率")} a={pa.drtg} b={ph.drtg} higherIsBetter={false} />
+            {sa && sh && <Line label={t("场均得分")} a={sa.pts_for} b={sh.pts_for} />}
+            {sa && sh && <Line label={t("场均失分")} a={sa.pts_against} b={sh.pts_against} higherIsBetter={false} />}
+            {sa && sh && <Line label={t("胜率")} a={sa.win_pct == null ? null : sa.win_pct * 100} b={sh.win_pct == null ? null : sh.win_pct * 100} digits={0} />}
+            {cmp && <MoreCompare cmp={cmp} away={away} home={home} sa={sa} sh={sh} />}
+          </section>
 
-      {pred.data && <PickTable p={pred.data} />}
+          <section className="panel">
+            <h2>{t("阵容")}</h2>
+            <div style={{ display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" }}>
+              {[a.data, h.data].map((d) => (
+                <section key={d.team} style={{ minWidth: 0 }}>
+                  <h3 style={{ marginBottom: 6 }}>{teamName(d.team, lang, true)}</h3>
+                  <Roster data={d} />
+                </section>
+              ))}
+            </div>
+          </section>
+        </>,
+        ai: pred.data && <PickTable p={pred.data} />,
+      }} />
     </>
   );
 }
