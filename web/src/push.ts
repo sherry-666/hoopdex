@@ -3,7 +3,7 @@ import type { Lang } from "./i18n";
 
 /** "ios-install": iPhone and iPad only offer push to a site opened from the Home Screen. */
 export type PushSupport = "yes" | "no" | "ios-install";
-export interface PushState { followed_teams: string[] }
+export interface PushState { language: Lang }
 
 interface Env { userAgent: string; platform: string; touchPoints: number; standalone: boolean; hasPush: boolean }
 
@@ -40,9 +40,7 @@ async function send<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** Store the subscription; without teams the server keeps the ones it has. */
-const store = (sub: PushSubscription, language: Lang, teams?: string[]) =>
-  send<PushState>("subscribe", { ...sub.toJSON(), language, followed_teams: teams ?? null });
+const store = (sub: PushSubscription, language: Lang) => send<PushState>("subscribe", { ...sub.toJSON(), language });
 
 export async function currentSubscription(): Promise<PushSubscription | null> {
   const reg = await navigator.serviceWorker.getRegistration("/");
@@ -58,8 +56,8 @@ export async function restore(publicKey: string, language: Lang): Promise<PushSt
   return store(sub, language);
 }
 
-/** Subscribe this device, or change its teams. Call it from a click, with the permission already granted. */
-export async function subscribe(publicKey: string, language: Lang, teams: string[]): Promise<PushState> {
+/** Subscribe this device. Call it from a click, with the permission already granted. */
+export async function subscribe(publicKey: string, language: Lang): Promise<PushState> {
   await navigator.serviceWorker.register("/sw.js");
   const reg = await navigator.serviceWorker.ready;
   const key = keyBytes(publicKey);
@@ -69,7 +67,7 @@ export async function subscribe(publicKey: string, language: Lang, teams: string
     sub = null;
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  return store(sub, language, teams);
+  return store(sub, language);
 }
 
 export async function unsubscribe(): Promise<void> {

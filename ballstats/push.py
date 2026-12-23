@@ -1,4 +1,4 @@
-"""Web push notifications: one a day, before the first game, with the day's predictions and what to watch.
+"""Web push notifications: one a day, before the first game: the day's top game, the AI pick and the win probability.
 
 Runs at the end of the hourly snapshot cron (`run`). `compose` writes the text from plain rows; live.push_log
 holds one row per device and day, which is what keeps it to one.
@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from psycopg.rows import dict_row
 
-from ballstats import seo
+from ballstats import featured, seo
 from ballstats.live import EASTERN
 
 log = logging.getLogger(__name__)
@@ -24,8 +24,6 @@ log = logging.getLogger(__name__)
 MAX_FAILURES = 5         # failures in a row before a subscription is dropped
 # The cron runs once an hour, so this window always holds one run 30 to 90 minutes before the first tipoff.
 LEAD = dt.timedelta(minutes=90)
-LINES = 3                # games named in one notification
-STAR_OVR = 85            # an absence worth a mention
 WORKERS = 8
 LOCK = 7_017_001         # advisory lock: one run at a time
 
@@ -101,59 +99,42 @@ def _url(path: str, lang: str) -> str:
     return path + ("?lang=zh" if lang == "zh" else "")
 
 
-def ai_pick(g: dict) -> str | None:
-    """The team most AI models name; None on a tie or without votes."""
-    home, away = g["ai"].count(g["home"]), g["ai"].count(g["away"])
-    return None if home == away else g["home"] if home > away else g["away"]
-
-
-def is_split(g: dict) -> bool:
-    return ai_pick(g) not in (None, seo._favorite(g["home"], g["away"], g["home_win"])[0])
-
-
-def highlights(games: list[dict], teams: set[str]) -> list[tuple[str, dict]]:
-    """The games to name, best first, as (why, game): the followed teams' own, one where Hoopedia and the AI models
-    differ, the closest one, the surest pick. Each game once."""
-    by_edge = sorted(games, key=lambda g: abs(g["home_win"] - 0.5))
-    picks = [("", g) for g in games if teams & {g["home"], g["away"]}][:2]
-    picks += [("split", g) for g in reversed(by_edge) if is_split(g)][:1]
-    if len(games) > 1:
-        picks += [("closest", by_edge[0]), ("surest", by_edge[-1])]
-    out, used = [], set()
-    for why, g in picks + [("", g) for g in by_edge]:       # the rest fill up, without a label
-        if g["game_id"] not in used:
-            used.add(g["game_id"])
-            out.append((why, g))
-    return out[:LINES]
-
-
-def _line(lang: str, why: str, g: dict) -> str:
+def _ai_line(lang: str, g: dict) -> str | None:
+    """What the AI models say about the game; None without votes."""
     zh = lang == "zh"
-    pick, p = seo._favorite(g["home"], g["away"], g["home_win"])
+    home, away = g["home_team"], g["away_team"]
+    votes = [p["winner"] for p in g["ai"]]
+    n, h, a = len(votes), votes.count(home), votes.count(away)
     name = lambda t: seo.nickname(t, lang)          # noqa: E731
-    label = {"": ("", ""), "split": ("分歧：", "Split: "), "closest": ("最接近：", "Closest: "), "surest": ("最有把握：", "Surest: ")}
-    text = label[why][0 if zh else 1]
-    text += (f"{name(g['away'])} @ {name(g['home'])}，{name(pick)}胜率 {seo.pct(p)}" if zh else
-             f"{name(g['away'])} at {name(g['home'])}, {name(pick)} {seo.pct(p)}")
-    if is_split(g):
-        return text + (f"，多数 AI 看好{name(ai_pick(g))}" if zh else f", most AI models say {name(ai_pick(g))}")
-    out = [i for i in g["injuries"] if i.get("available") == 0 and (i.get("ovr") or 0) >= STAR_OVR]
-    if out:
-        star = seo.player_name(max(out, key=lambda i: i["ovr"])["name"], lang)
-        text += f"，{star} 缺阵" if zh else f", {star} out"
-    return text
-
-
-def compose(lang: str, teams: set[str], games: list[dict], now: dt.datetime) -> Message:
-    """The day's notification. games: all of the day's with a stored prediction, earliest first."""
-    first, n = games[0]["tipoff"], len(games)
-    evening = first.astimezone(EASTERN).hour >= 17
-    if lang == "zh":
-        title = f"{'今晚' if evening else '今天'} {n} 场比赛：预测和看点"
+    if not n:
+        return None
+    if h == a:
+        return f"AI 意见五五开：{name(away)} {a} 票，{name(home)} {h} 票" if zh else f"AI models are split {a}–{h}"
+    pick, k = (home, h) if h > a else (away, a)
+    mean = sum(p["home_win_prob"] for p in g["ai"]) / n
+    p = mean if pick == home else 1 - mean
+    if zh:
+        text = f"AI 预测{name(pick)}赢：" + (f"{n} 个模型全部看好" if k == n else f"{n} 个模型里 {k} 个看好")
     else:
-        title = f"{n} game{'' if n == 1 else 's'} {'tonight' if evening else 'today'}: picks and what to watch"
-    return Message("daily", title, "\n".join(_line(lang, *h) for h in highlights(games, teams)), _url("/predict", lang),
-                   max(60, int((first - now).total_seconds())))
+        text = f"AI pick: {name(pick)}, " + (f"all {n} models" if k == n else f"{k} of {n} models")
+    # A few confident models can pull the average to the other side; it would only confuse next to the pick.
+    return text + ((f"，平均胜率 {seo.pct(p)}" if zh else f", {seo.pct(p)} to win on average") if p >= 0.5 else "")
+
+
+def compose(lang: str, g: dict, now: dt.datetime) -> Message:
+    """The day's notification, about its top game."""
+    zh = lang == "zh"
+    evening = g["tipoff"].astimezone(EASTERN).hour >= 17
+    away, home = seo.nickname(g["away_team"], lang), seo.nickname(g["home_team"], lang)
+    pick, p = seo._favorite(g["home_team"], g["away_team"], g["snap_win"])
+    if zh:
+        title = f"{'今晚' if evening else '今天'}焦点：{away} @ {home}"
+        ours = f"Hoopedia 预测：{seo.nickname(pick, lang)}胜率 {seo.pct(p)}"
+    else:
+        title = f"{'Tonight' if evening else 'Today'}'s top game: {away} at {home}"
+        ours = f"Hoopedia: {seo.nickname(pick, lang)} {seo.pct(p)} to win"
+    return Message("daily", title, "\n".join(filter(None, (_ai_line(lang, g), ours))), _url(f"/predict/{g['game_id']}", lang),
+                   max(60, int((g["tipoff"] - now).total_seconds())))
 
 
 # --- sending ---
@@ -208,19 +189,25 @@ def _rows(conn, sql: str, params: tuple = ()) -> list[dict]:
         return cur.execute(sql, params).fetchall()
 
 
-def load(conn, day: dt.date) -> list[dict]:
-    """The day's games with a stored prediction, as compose() takes them."""
-    games = _rows(conn, "SELECT g.game_id, g.tipoff, g.team AS home, g.opp AS away, s.home_win, s.injuries FROM live.game g"
-                        " JOIN live.prediction_snapshot s USING (game_id) WHERE g.home AND g.game_date = %s"
+def first_tipoff(conn, day: dt.date) -> dt.datetime | None:
+    return conn.execute("SELECT min(tipoff) FROM live.game WHERE home AND game_date = %s", (day,)).fetchone()[0]
+
+
+def top_game(conn, day: dt.date) -> dict | None:
+    """The day's featured game, picked the way the home page does (featured.py), from the stored predictions."""
+    games = _rows(conn, "SELECT g.game_id, g.game_date, g.tipoff, g.season_type, g.team AS home_team, g.opp AS away_team,"
+                        " s.home_win::float8 AS snap_win, s.prediction->'key_players' AS players FROM live.game g"
+                        " JOIN live.prediction_snapshot s USING (game_id) WHERE g.home AND g.game_date = %s AND NOT g.completed"
                         " ORDER BY g.tipoff, g.game_id", (day,))
-    votes: dict[str, list[str]] = {}
-    if conn.execute("SELECT to_regclass('live.ai_display_picks')").fetchone()[0]:
-        for r in _rows(conn, "SELECT game_id, winner FROM live.ai_display_picks WHERE game_id = ANY(%s) AND NOT abstained",
-                       ([g["game_id"] for g in games],)):
-            votes.setdefault(r["game_id"], []).append(r["winner"])
+    ovr = {r["team"]: r["ovr"] for r in _rows(conn, featured.OVR_SQL)}
+    votes: dict[str, list[dict]] = {}
+    for r in _rows(conn, "SELECT game_id, winner, home_win_prob::float8 FROM live.ai_display_picks"
+                         " WHERE game_id = ANY(%s) AND NOT abstained", ([g["game_id"] for g in games],)):
+        votes.setdefault(r["game_id"], []).append(r)
     for g in games:
-        g["ai"] = votes.get(g["game_id"], [])
-    return games
+        g.update(ai=votes.get(g["game_id"], []), players=g["players"] or {},
+                 home_ovr=ovr.get(g["home_team"]), away_ovr=ovr.get(g["away_team"]))
+    return featured.select(day, games, featured.wins(_rows(conn, featured.HISTORY_SQL, (day, day - dt.timedelta(days=45)))))
 
 
 def run(conn, now: dt.datetime | None = None) -> dict:
@@ -230,9 +217,12 @@ def run(conn, now: dt.datetime | None = None) -> dict:
         return {"skipped": "VAPID keys not set"}
     now = now or dt.datetime.now(dt.timezone.utc)
     day = now.astimezone(EASTERN).date()
-    games = load(conn, day)
-    if not games or not dt.timedelta(0) < games[0]["tipoff"] - now <= LEAD:
+    first = first_tipoff(conn, day)
+    if first is None or not dt.timedelta(0) < first - now <= LEAD:
         return {"skipped": "not the hour before the first game"}
+    game = top_game(conn, day)
+    if game is None:
+        return {"skipped": "no stored prediction"}
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:
         return {"skipped": "another run is sending"}
     try:
@@ -241,9 +231,8 @@ def run(conn, now: dt.datetime | None = None) -> dict:
                            " (SELECT 1 FROM live.push_log l WHERE l.subscription_id = s.id AND l.day = %s) ORDER BY id", (day,))
         # psycopg connections can be shared between threads: statements queue, the slow HTTP calls do not.
         with ThreadPoolExecutor(WORKERS) as ex:
-            ok = sum(ex.map(lambda s: deliver(conn, s, compose(s["language"], set(s["followed_teams"]), games, now), day, creds),
-                            subs))
-        return {"due": len(subs), "sent": ok}
+            ok = sum(ex.map(lambda s: deliver(conn, s, compose(s["language"], game, now), day, creds), subs))
+        return {"game": game["game_id"], "due": len(subs), "sent": ok}
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
 

@@ -503,8 +503,7 @@ def _schedule(today: dt.date, days: int, back: int, spotlight: bool = False) -> 
               (start, today + dt.timedelta(days=min(max(days, 1), 7))))
     if not games:
         return []
-    ovr = {r["team"]: r["ovr"] for r in q("SELECT team, ovr FROM feat.team_profile"
-                                          " WHERE season = (SELECT max(season) FROM feat.team_profile)")}
+    ovr = {r["team"]: r["ovr"] for r in q(featured.OVR_SQL)}
     by_id = {g["game_id"]: g for g in games}
     for g in games:
         g["ai"] = []
@@ -553,12 +552,7 @@ def _featured(day: dt.date, bucket: int) -> dict | None:
     games = _schedule(day, 1, 0, spotlight=True)
     if not games:
         return None
-    history = defaultdict(list)
-    for row in q("SELECT team, team_score > opp_score AS won FROM live.game"
-                 " WHERE completed AND team_score IS NOT NULL AND opp_score IS NOT NULL"
-                 " AND game_date < %s AND game_date >= %s AND season_type IN (2,3)"
-                 " ORDER BY game_date DESC, game_id DESC", (day, day - dt.timedelta(days=45))):
-        history[row["team"]].append(row["won"])
+    history = featured.wins(q(featured.HISTORY_SQL, (day, day - dt.timedelta(days=45))))
     locked = _featured_lock
     game = featured.select(day, games, history, locked[1] if locked and locked[0] == day else None)
     if not game:
@@ -971,7 +965,6 @@ class PushSubscription(BaseModel):
     endpoint: str = Field(max_length=2000)
     keys: PushKeys
     language: str = "en"
-    followed_teams: list[str] | None = Field(None, max_length=30)   # left out: keep what is stored
 
 
 class PushEndpoint(BaseModel):
@@ -1006,16 +999,10 @@ def push_subscribe(sub: PushSubscription, request: Request) -> dict:
         raise HTTPException(422, "not a browser push subscription")
     if sub.language not in ("en", "zh"):
         raise HTTPException(422, "unknown language")
-    teams = None if sub.followed_teams is None else sorted(set(sub.followed_teams))
-    if teams and not set(teams) <= set(seo.TEAMS):
-        raise HTTPException(422, "unknown team")
-    rows = q("INSERT INTO live.push_subscriptions AS s (endpoint, p256dh, auth, language, followed_teams)"
-             " VALUES (%(endpoint)s, %(p256dh)s, %(auth)s, %(language)s, coalesce(%(teams)s::text[], '{}'))"
+    rows = q("INSERT INTO live.push_subscriptions (endpoint, p256dh, auth, language) VALUES (%s, %s, %s, %s)"
              " ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,"
-             " language = excluded.language, followed_teams = coalesce(%(teams)s::text[], s.followed_teams),"
-             " failure_count = 0 RETURNING language, followed_teams",
-             {"endpoint": sub.endpoint, "p256dh": sub.keys.p256dh, "auth": sub.keys.auth, "language": sub.language,
-              "teams": teams})
+             " language = excluded.language, failure_count = 0 RETURNING language",
+             (sub.endpoint, sub.keys.p256dh, sub.keys.auth, sub.language))
     return rows[0]
 
 

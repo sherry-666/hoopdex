@@ -298,7 +298,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
       <p><Link to="/predict">← {t("比赛预测")}</Link></p>
       {pred.data && <AnswerCard p={pred.data} live={live} review={review} />}
       <Scoreboard gameId={pred.data?.game_id} />
-      <PushToggle teams={[away, home]} />
+      <PushToggle />
       <GameTabs sections={{
         review: review && <ReviewPanel r={review} />,
         analysis: pred.data && <>

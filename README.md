@@ -187,9 +187,9 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 ### Web push notifications
 
 `ballstats/push.py` sends browser notifications with standard Web Push and VAPID (pywebpush), no third-party service. Each device gets at
-most one a day, 30 to 90 minutes before the first tipoff, at the end of the hourly `snapshot` run (so there is no extra cron service). It says
-how many games there are and names up to three: the followed teams' own first, then one where Hoopedia and most AI models differ, the closest
-game and the surest pick, each with the win probability and a star who is out.
+most one a day, 30 to 90 minutes before the first tipoff, at the end of the hourly `snapshot` run (so there is no extra cron service). It is
+about the day's top game, chosen as on the home page (`ballstats/featured.py`): the AI models' pick, their average win probability and
+Hoopedia's own. A tap opens that game's page.
 
 Two places offer it: a button on the prediction pages, and a card on any page after 30 seconds of use in all (`web/src/pushPrompt.ts`; put off for
 30 days by "Not now" and shown three times at most). The browser's own permission prompt only opens on a click in either.

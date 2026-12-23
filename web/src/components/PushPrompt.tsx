@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { useLang } from "../i18n";
 import { due, recall, remember, snooze } from "../pushPrompt";
 import { usePush } from "../usePush";
@@ -40,7 +39,7 @@ export function PushPrompt() {
   const allow = async () => {
     setStep("busy");
     try {
-      if (await push.enable([])) setStep("done");
+      if (await push.enable()) setStep("done");
       else later();
     } catch { setStep("failed"); }
   };
@@ -49,7 +48,6 @@ export function PushPrompt() {
       {step === "done" ? <>
         <b role="status">✓ {t("通知已开启")}</b>
         <div className="row">
-          <Link className="btn" to="/predict" onClick={() => setStep("closed")}>{t("选择球队")}</Link>
           <button type="button" className="btn" onClick={() => setStep("closed")}>{t("关闭")}</button>
         </div>
       </> : <>

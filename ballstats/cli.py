@@ -289,7 +289,7 @@ def cmd_push_test(args) -> int:
 
     conn = db.connect()
     if not args.endpoint:
-        for r in conn.execute("SELECT id, language, followed_teams, failure_count, created_at, endpoint"
+        for r in conn.execute("SELECT id, language, failure_count, created_at, endpoint"
                               " FROM live.push_subscriptions ORDER BY id DESC LIMIT 20"):
             print(*r)
         return 0

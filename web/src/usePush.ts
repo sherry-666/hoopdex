@@ -26,9 +26,9 @@ export function usePush(enabled = true) {
   return {
     support, publicKey, state: query.data, loading: query.isLoading,
     /** Call it straight from a click: Safari only shows the permission prompt then. False when it was not granted. */
-    enable: async (teams: string[]) => {
+    enable: async () => {
       if (await Notification.requestPermission() !== "granted") return false;
-      save(await subscribe(publicKey!, lang, teams));
+      save(await subscribe(publicKey!, lang));
       return true;
     },
     disable: async () => { await unsubscribe(); save(null); },

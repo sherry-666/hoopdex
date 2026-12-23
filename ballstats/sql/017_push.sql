@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS live.push_subscriptions (
     p256dh          text NOT NULL,                 -- the device's public key and shared secret, base64url
     auth            text NOT NULL,
     language        text NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'zh')),
-    followed_teams  text[] NOT NULL DEFAULT '{}',  -- their games lead the notification
+    followed_teams  text[] NOT NULL DEFAULT '{}',  -- not used: everyone gets the same game
     created_at      timestamptz NOT NULL DEFAULT now(),
     last_success_at timestamptz,
     failure_count   integer NOT NULL DEFAULT 0     -- failures in a row; the row goes at push.MAX_FAILURES

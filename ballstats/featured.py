@@ -1,4 +1,5 @@
 """Rank the Eastern day's games from pregame inputs only."""
+from collections import defaultdict
 from itertools import takewhile
 
 RIVALS = {
@@ -26,6 +27,21 @@ def form(wins):
     wins = wins[:10]
     streak = len(list(takewhile(bool, wins)))
     return .7 * (sum(wins) + (10-len(wins)) / 2) / 10 + .3 * min(streak/8, 1)
+
+
+# Every team's results of the last 45 days, newest first; parameters: the day, the day minus 45.
+HISTORY_SQL = ("SELECT team, team_score > opp_score AS won FROM live.game"
+               " WHERE completed AND team_score IS NOT NULL AND opp_score IS NOT NULL"
+               " AND game_date < %s AND game_date >= %s AND season_type IN (2,3)"
+               " ORDER BY game_date DESC, game_id DESC")
+OVR_SQL = "SELECT team, ovr FROM feat.team_profile WHERE season = (SELECT max(season) FROM feat.team_profile)"
+
+
+def wins(rows):
+    history = defaultdict(list)
+    for row in rows:
+        history[row["team"]].append(row["won"])
+    return history
 
 
 def score(game, history):
