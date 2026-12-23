@@ -642,22 +642,32 @@ def _arena_line(rows: list[tuple[bool | None, float | None, bool]], brier: bool 
             "error_sum": error, "brier": round(error / n, 4) if n and error is not None else None}
 
 
+def _latest_scored_picks(rows):
+    """One grading entry per model/game. Infrastructure failures are not submissions."""
+    latest = {}
+    for row in rows:
+        if row["abstained"] and not ai_model.model_fault(row["error"]):
+            continue
+        key = row["game_id"], row["model"]
+        if key not in latest or row["predicted_at"] > latest[key]["predicted_at"]:
+            latest[key] = row
+    return latest.values()
+
+
 @app.get("/api/ai-arena")
 def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     """Leaderboard of the language models' picks against the final scores, over the season and the last 7 days, with
     Hoopedia's own model, always-home, the standings pick and the AI consensus (the models' average probability) on
     the same games."""
     today = dt.datetime.now(live.EASTERN).date()
-    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.error, g.season, g.game_date,"
+    picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.error, p.predicted_at, g.season, g.game_date,"
               " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score, g.completed"
-              " FROM live.ai_display_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
+              " FROM live.ai_all_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
               " WHERE (g.completed AND g.team_score <> g.opp_score)"
               " OR (%s AND NOT g.completed AND g.tipoff <= now() AND g.game_date BETWEEN %s AND %s)",
               (full and not common, today - dt.timedelta(days=2), today))
     games: dict[str, dict] = {}
-    for p in picks:
-        if p["abstained"] and not ai_model.model_fault(p["error"]):
-            continue   # the provider, the network or the cap failed it, not the model: a missing pick, not graded
+    for p in _latest_scored_picks(picks):
         g = games.setdefault(p["game_id"], {k: p[k] for k in ("game_id", "season", "game_date", "home", "away",
                                                                "home_score", "away_score")} | {"picks": {}})
         g["winner"] = (g["home"] if g["home_score"] > g["away_score"] else g["away"]) if p["completed"] else None
@@ -729,37 +739,6 @@ def _prediction_summary(bucket: int) -> dict:
 @app.get("/api/prediction-summary")
 def prediction_summary() -> dict:
     return _prediction_summary(int(time.time() // 60))
-
-
-@app.get("/api/ai-arena/rounds")
-def round_records():
-    rows = q("""SELECT p.model,p.game_id,p.prompt_version,p.winner,p.home_win_prob,p.abstained,
-                g.team_score>g.opp_score AS won,g.team AS home,g.game_date
-                FROM live.ai_all_picks p JOIN live.game g ON g.game_id=p.game_id AND g.home
-                WHERE g.completed AND g.team_score<>g.opp_score
-                AND g.season=(SELECT max(season) FROM live.game WHERE completed)
-                AND p.prompt_version IN ('v8-early','v8-final')""")
-    return {period: round_lines([r for r in rows if not days or
-            r["game_date"] > dt.datetime.now(live.EASTERN).date()-dt.timedelta(days=days)])
-            for period,days in (("season",0),("last7",7))}
-
-
-def round_lines(rows):
-    groups = defaultdict(lambda: defaultdict(dict))
-    for r in rows:
-        phase = r["prompt_version"].split("-")[-1]
-        pick = None if r["abstained"] else r["winner"] == r["home"]
-        groups[r["model"]][phase][r["game_id"]] = (pick,r["home_win_prob"],r["won"])
-    result = []
-    for m in ai_model.MODELS:
-        early, final = groups[m.id]["early"],groups[m.id]["final"]
-        paired = [gid for gid in early.keys() & final.keys()
-                  if early[gid][0] is not None and final[gid][0] is not None]
-        changed = [gid for gid in paired if early[gid][0] != final[gid][0]]
-        result.append(dict(id=m.id,name=m.name,early=_arena_line(list(early.values())),
-                           final=_arena_line(list(final.values())),paired=len(paired),changes=len(changed),
-                           corrected=sum(final[g][0]==final[g][2] for g in changed)))
-    return result
 
 
 @app.get("/api/ai-arena/game/{game_id}")

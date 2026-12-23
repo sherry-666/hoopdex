@@ -12,16 +12,15 @@ def test_windows_are_relative_to_each_tipoff():
         assert arena.phase_for(NOW+dt.timedelta(minutes=minutes), NOW) == expected
 
 
-def test_records_exclude_abstentions_and_missing_from_flips():
-    rows = []
-    for game, phase, winner in [('a','early','CLE'),('a','final','BOS'),
-                                ('b','early',None),('b','final','CLE'),('c','early','BOS')]:
-        rows.append(dict(game_id=game,model=arena.MODELS[0].id,prompt_version='v8-'+phase,
-                         home='BOS', winner=winner, abstained=not winner, won=True,
-                         home_win_prob=.6 if winner else None))
-    r = api.round_lines(rows)[0]
-    assert r['paired']==r['changes']==r['corrected']==1
-    assert r['early']['games']==3 and r['early']['abstained']==1 and r['final']['games']==2
+def test_grade_latest_for_each_model_and_game():
+    early = dict(game_id="a", model="one", predicted_at=NOW, winner="CLE", abstained=False)
+    final = dict(early, predicted_at=NOW+dt.timedelta(hours=23), winner="BOS")
+    second = dict(early, model="two")
+    outage = dict(final, model="two", abstained=True, error="HTTP 429")
+    other = dict(early, game_id="b")
+    assert list(api._latest_scored_picks([final, early, second, outage, other])) == [final, second, other]
+    passed = dict(final, abstained=True, error="no JSON")
+    assert list(api._latest_scored_picks([early, passed])) == [passed]
 
 
 def test_blind_call_and_restore():

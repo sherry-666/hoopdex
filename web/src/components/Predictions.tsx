@@ -1,7 +1,7 @@
 import { PagedGames } from "./PagedGames";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Rounds, ArenaPick, useRoundRecords, ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
+import { Rounds, ArenaPick, ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
@@ -330,21 +330,6 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
   </section>;
 }
 
-function RoundRecord({period}:{period:Period}) {
-  const zh=useLang().lang==="zh";
-  const {data,error}=useRoundRecords();
-  const rows=data?.[period];
-  const rate=(l:ArenaLine)=>l.hit_rate==null?"—":<>{pct(l.hit_rate)}<small>{l.correct}/{l.games}</small></>;
-  return <details className="hp-round">
-    <summary>{zh?"首轮与临场胜率 · 改判表现":"Early vs final accuracy · pick changes"}</summary>
-    <p className="note">{zh?"两轮分别计分。改判列为改对次数 / 改判次数，只比较两轮都有有效预测的比赛。":"Each round is graded separately. Flips show correct reversals / changes among valid pairs."}</p>
-    {error?<p>{zh?"暂时无法加载":"Unavailable"}</p>:!rows?.some(r=>r.early.games+r.final.games)?<p>{zh?"等待两轮模式首场比赛结算":"Awaiting completed games"}</p>:<>
-      <div className="hp-row"><b>{zh?"模型":"Model"}</b><b>{zh?"首轮":"Early"}</b><b>{zh?"临场":"Final"}</b><b>{zh?"改判":"Flips"}</b></div>
-      {rows.map(r=><div key={r.id} className="hp-row"><strong><Icon id={r.id}/>{r.name}</strong><span>{rate(r.early)}</span><span>{rate(r.final)}</span><span>{r.changes?<>{pct(r.corrected/r.changes)}<small>{r.corrected}/{r.changes}</small></>:"—"}</span></div>)}
-    </>}
-  </details>;
-}
-
 export function PickTable({ p }: { p: GamePrediction }) {
   const { lang, t } = useLang(),
     zh = lang === "zh";
@@ -475,7 +460,6 @@ export function ModelRecord() {
           />
         </div>
         <PendingFinals count={data.provisional} />
-        <RoundRecord period={period} />
         {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
         <div className="hp-row hp-rank">
           <b>{zh ? "模型" : "Model"}</b>
@@ -508,11 +492,11 @@ export function ModelRecord() {
           </div>
         ))}
         {games.length>0 && <p>{t("按战绩押（胜率高的一方）")} <Rate line={b.standings}/> · {t("永远猜主队")} <Rate line={b.home}/></p>}
-        <p className="note">{zh ? "统计有 AI 记录的比赛，每个模型只计算自己有记录的场次。" : "Includes games with AI entries. Each model is scored on its own entries."}</p>
+        <p className="note">{zh ? "每个模型每场只计最后一次预测。没有临场记录时，沿用首轮。" : "Only the latest pick per model and game counts. Missing final picks fall back to early picks."}</p>
         <details>
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
           <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
-          <p>{zh?"每场比赛在开赛前约 24 小时和 60 分钟独立盲测。主榜使用临场结果，缺少整轮临场记录时沿用首轮，旧比赛保留原记录。":"Independent blind rounds target 24 hours and 60 minutes before tipoff. The main board uses final picks when available, otherwise early picks. Legacy records are preserved."}</p>
+          <p>{zh?"每场比赛在开赛前约 24 小时和 60 分钟独立盲测。两次预测和理由均可在比赛页查看。":"Independent blind rounds target 24 hours and 60 minutes before tipoff. Both picks and reasons are available on the game page."}</p>
           <p>{zh?"AI 合议取有效预测的主队胜率平均值。接口不可用时不计分。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. API failures are excluded. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
           {data.spend.length>0 && <small>{t("近几天 API 花费：")}{data.spend.map(s=>`${s.day.slice(5)} $${s.usd.toFixed(3)}`).join(" · ")}</small>}
         </details>
@@ -611,7 +595,6 @@ export function PredictionSummary() {
           <PeriodSwitch value={period} set={setPeriod} />
         </div>
         <PendingFinals count={data.provisional} />
-        <RoundRecord period={period} />
         <ol>
           {ranked.map(({ id, name, line }) => {
             const rank = ranked.findIndex(r => r.line.hit_rate === line.hit_rate) + 1;

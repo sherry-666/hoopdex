@@ -204,9 +204,9 @@ early window at T−24h (catch-up until T−2h) and a final window at T−60m
 Early uses ai_brief/ai_prediction, final uses ai_rebrief/ai_repick. Each round
 freezes its own fresh anonymous prompt and internal alias map. No earlier pick
 is sent to a model. Restore real names before displaying reasons. Retry missing
-routes for up to 30 minutes from the freeze. The main board switches as a unit
-once a final round has entries. /api/ai-arena/rounds scores each round and
-counts reversals only on valid pairs. Legacy single-round records stay intact.
+routes for up to 30 minutes from the freeze. The leaderboard grades each model's
+latest submission once per game, retaining its early pick if the final is missing.
+Only game pages compare both rounds. Legacy single-round records stay intact.
 
 Production uses AI_ARENA_MONTHLY_CAP_USD (default and ceiling USD 75 per UTC
 calendar month) and honors a lower OpenRouter key balance. Check provider usage
