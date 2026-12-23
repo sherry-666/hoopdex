@@ -85,3 +85,14 @@ def test_joined_in_brief():
                  season='2026-27', date=DAY.isoformat(), playoffs=False, head_to_head=[], matchups=[])
     named, blind, _ = blind_test.prompts(brief)
     assert 'New Guy (joined this team 2026-12-19, 2 games here;' in named and 'New Guy' not in blind
+
+
+def test_moves_reads_rows_as_tuples():
+    from unittest.mock import MagicMock
+    d = lambda day: dt.date(2026, 12, day)
+    spans = [(1, 'DEN', d(1), d(15)), (3, 'LAC', d(1), d(15)), (3, 'DEN', d(19), d(21))]
+    cur = MagicMock()
+    cur.execute.side_effect = [iter(spans), MagicMock(fetchall=lambda: [(1, 'LAC'), (3, 'DEN')])]
+    conn = MagicMock()
+    conn.cursor.return_value = cur
+    assert opportunity.moves(conn, 'DEN', '2026-27', d(23), current=True) == ({1}, {3: d(19)})

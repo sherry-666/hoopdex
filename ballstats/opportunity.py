@@ -39,8 +39,10 @@ def moves(conn, team, season, day, current=None):
     """Who left `team` and who joined it during the regular season, from box scores before `day` (see changes).
     For a game today or later, also the team stats.nba.com lists each player on now (feat.player_stats), so a trade
     counts before the player's first game for his new team."""
+    from psycopg.rows import tuple_row
+    cur = conn.cursor(row_factory=tuple_row)   # the web pool's connections hand out dict rows
     spans = defaultdict(dict)
-    for pid, t, first, last in conn.execute(
+    for pid, t, first, last in cur.execute(
             """SELECT player_id, team, min(game_date), max(game_date) FROM live.player_game
                WHERE season=%(season)s AND season_type=2 AND game_date<%(day)s AND player_id IN (
                    SELECT player_id FROM live.player_game
@@ -52,7 +54,7 @@ def moves(conn, team, season, day, current=None):
         current = pregame(day)
     now = {}
     if current and spans:
-        now = dict(conn.execute("SELECT player_id, team FROM feat.player_stats WHERE season=%s AND player_id = ANY(%s)"
+        now = dict(cur.execute("SELECT player_id, team FROM feat.player_stats WHERE season=%s AND player_id = ANY(%s)"
                                 " AND team IS NOT NULL", (season, list(spans))).fetchall())
     return changes(spans, team, now)
 
