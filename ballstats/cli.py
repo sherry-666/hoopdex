@@ -272,12 +272,34 @@ def cmd_nba_injury_report(args) -> int:
 
 
 def cmd_snapshot(args) -> int:
-    from ballstats import predict
+    from ballstats import predict, push
 
     conn = db.connect()
     db.init_schema(conn)
     print("snapshot:", predict.snapshot(conn), "games")
+    try:       # notifications go by the predictions just stored; a problem there must not fail the snapshot
+        print("push:", push.run(conn))
+    except Exception as e:
+        log.exception("push notifications failed: %s", e)
     return 0
+
+
+def cmd_push_test(args) -> int:
+    from ballstats import push
+
+    conn = db.connect()
+    if not args.endpoint:
+        for r in conn.execute("SELECT id, language, followed_teams, failure_count, created_at, endpoint"
+                              " FROM live.push_subscriptions ORDER BY id DESC LIMIT 20"):
+            print(*r)
+        return 0
+    try:
+        result = push.send_test(conn, args.endpoint)
+    except ValueError as e:
+        print("push-test:", e)
+        return 1
+    print("push-test:", result)
+    return 0 if result == "ok" else 1
 
 
 def cmd_ai_predict(args) -> int:
@@ -385,6 +407,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input, games that have tipped off left as they are (the hourly cron job)")
 
+    push_p = sub.add_parser("push-test", help="send a test notification to one stored push subscription")
+    push_p.add_argument("--endpoint", help="the subscription's endpoint URL; left out: list the 20 newest subscriptions")
+
     ai_p = sub.add_parser("ai-predict", help="AI arena: language models pick today's games through OpenRouter (the hourly ai cron job)")
     ai_p.add_argument("--force", action="store_true", help="compatibility flag, respects both timing windows")
     ai_p.add_argument("--backtest", metavar="DATE", help="test run on that day's finished games; stores nothing")
@@ -424,6 +449,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_nba_injury_report(args)
     if args.command == "snapshot":
         return cmd_snapshot(args)
+    if args.command == "push-test":
+        return cmd_push_test(args)
     if args.command == "live-update":
         return cmd_live_update(args)
     if args.command == "ai-predict":

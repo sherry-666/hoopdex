@@ -2,6 +2,7 @@ import { Rotation } from "../components/Opportunity";
 import { RecentPanel } from "../components/Recent";
 import { AnswerCard, ReviewPanel } from "../components/GameCard";
 import { PickTable } from "../components/Predictions";
+import { PushToggle } from "../components/PushToggle";
 import { ReactNode } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, TeamRosterRow, useCompare, useDefaultSeason, useScores, usePrediction, usePredictionById, useReview, useTeamPage } from "../api";
@@ -297,6 +298,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
       <p><Link to="/predict">← {t("比赛预测")}</Link></p>
       {pred.data && <AnswerCard p={pred.data} live={live} review={review} />}
       <Scoreboard gameId={pred.data?.game_id} />
+      <PushToggle teams={[away, home]} />
       <GameTabs sections={{
         review: review && <ReviewPanel r={review} />,
         analysis: pred.data && <>

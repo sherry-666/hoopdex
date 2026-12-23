@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "pdfplumber>=0.11",
+    "pywebpush>=2.0",
 ]
 
 [build-system]

@@ -1,0 +1,9 @@
+.push { display: flex; flex-direction: column; gap: 12px; }
+.push .btn, .push .chip { min-height: 36px; }
+.push .btn { padding: 6px 14px; font-weight: 700; }
+.push-on { font-size: var(--size-body); }
+.push-hint { margin: 0; }
+.push-panel { display: grid; gap: 14px; margin: 0; }
+.push-panel p { margin: 0; }
+.push-teams { display: flex; flex-wrap: wrap; gap: 8px; }
+.push-teams .note { flex-basis: 100%; }

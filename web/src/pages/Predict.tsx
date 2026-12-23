@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useSchedule, useScores } from "../api";
 import { Failed, Loading } from "../components/comic";
 import { Game } from "../components/Predictions";
+import { PushToggle } from "../components/PushToggle";
 import { disagrees, hoopediaWin } from "../votes";
 import { useLang, usePageTitle } from "../i18n";
 
@@ -56,6 +57,7 @@ export default function Predict() {
           </Link>
         </p>
       </section>
+      <PushToggle />
       <div className="seg seg-lg hp-days" role="group" aria-label={t("日期")}>
         {days.map((d) => (
           <button key={d} type="button" aria-pressed={pick === d} onClick={() => setPick(d)}>

@@ -184,6 +184,51 @@ which are set on the service itself), start command `python -m ballstats snapsho
 A game has a single row, updated by every run until tipoff and then locked (a game in progress or finished is never rewritten, checked again at write time), so what stays is the last snapshot before the game. `/api/predict` reads the latest snapshot of a game back (finished
 or not) instead of recomputing, and falls back to a live computation when the game has none.
 
+### Web push notifications
+
+`ballstats/push.py` sends browser notifications with standard Web Push and VAPID (pywebpush), no third-party service. They go out at
+the end of the hourly `snapshot` run, so there is no extra cron service:
+
+- the day's predictions, to every subscriber, in the last run 30 to 90 minutes before the first tipoff;
+- a followed team's player newly Out or Doubtful on a game day (compared with the last injury report before today), once per game and player;
+- a followed team's result, with whether the locked prediction was right.
+
+A device gets at most 3 a day (US Eastern); until the daily note is out, one of the three is kept for it. What does not fit is dropped, not
+postponed. `live.push_log` records what each device has been told. A 404 or 410 from the push service deletes the subscription, any other
+error counts, and the fifth in a row deletes it.
+
+The tables (`live.push_subscriptions`, `live.push_log`, `ballstats/sql/017_push.sql`) are created when the web app starts and by every snapshot
+run; `python -m ballstats init-db` does it by hand. The page side is `web/public/sw.js`, `web/src/push.ts` and `web/src/components/PushToggle.tsx`.
+On iPhone and iPad push only works from the Home Screen, which is what `web/public/manifest.webmanifest` is for.
+
+Make a key pair once, with py_vapid (installed with pywebpush):
+
+```
+python - <<'PY'
+from cryptography.hazmat.primitives import serialization as s
+from py_vapid import Vapid02, b64urlencode
+v = Vapid02(); v.generate_keys()
+print("VAPID_PUBLIC_KEY=" + b64urlencode(v.public_key.public_bytes(s.Encoding.X962, s.PublicFormat.UncompressedPoint)))
+print("VAPID_PRIVATE_KEY=" + b64urlencode(v.private_key.private_numbers().private_value.to_bytes(32, "big")))
+PY
+```
+
+| Variable | `web` | `snapshot-cron` |
+|---|---|---|
+| `VAPID_PUBLIC_KEY` | yes | yes |
+| `VAPID_PRIVATE_KEY` | | yes |
+| `VAPID_SUBJECT`, e.g. `mailto:you@example.com` | | yes |
+
+Never commit the private key. Keep the pair: browsers subscribe to one public key, so after a change every device has to turn notifications on
+again. Without the variables the button is hidden and nothing is sent; with a pair that does not match, the run logs an error and sends nothing.
+
+To test on a real device, turn notifications on there, then run where `DATABASE_URL` and the three variables are set:
+
+```
+python -m ballstats push-test                      # the 20 newest subscriptions
+python -m ballstats push-test --endpoint <URL>     # send that one a test notification
+```
+
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.

@@ -5,6 +5,14 @@ export type Lang = "zh" | "en";
 
 /* UI text. Keys are the Chinese source strings; {name} marks a variable. */
 const UI_EN: Record<string, string> = {
+  // notifications
+  "通知": "Notifications", "开启通知": "Get notifications", "通知已开启": "Notifications on", "关闭通知": "Turn off",
+  "选择球队": "Choose teams", "只收每日预测": "Daily predictions only", "关注的球队（可不选）": "Teams to follow (optional)",
+  "每天首场开赛前约 1 小时提醒当天预测。选了球队，还会收到伤病变化和赛后结果。每天最多 3 条。":
+    "A daily note about an hour before the first tipoff, when the predictions are in. Follow teams to also get their injury news and results. At most 3 a day.",
+  "开启": "Turn on", "保存": "Save", "取消": "Cancel", "没有成功，请稍后再试。": "That didn't work. Please try again later.",
+  "浏览器没有允许通知。可以在浏览器的网站设置里打开。": "Your browser is not allowing notifications. You can turn them on in its site settings.",
+  "在 iPhone 上需先添加到主屏幕才能收通知": "On iPhone, add Hoopedia to your Home Screen first to get notifications",
   // AI arena
   "AI 预测擂台": "AI Prediction Arena", "Hoopedia 预测模型": "Hoopedia model",
   "按战绩押（胜率高的一方）": "Better record (higher win%)", "永远猜主队": "Always the home team", "AI 合议": "AI consensus", "合议": "Consensus",

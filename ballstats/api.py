@@ -5,6 +5,7 @@ Run: .venv/bin/uvicorn ballstats.api:app --port 8000
 
 import datetime as dt
 import logging
+import mimetypes
 import re
 import time
 from collections import defaultdict, deque
@@ -16,11 +17,12 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
-from ballstats import arena_rank, athleticism, featured, opportunity, recent, review, teams as team_model
+from ballstats import arena_rank, athleticism, featured, opportunity, push, recent, review, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -58,6 +60,7 @@ def _open_pool() -> None:
         db.init_schema(conn, only="013_player_up.sql")
         db.init_schema(conn, only="014_ai_arena.sql")
         db.init_schema(conn, only="016_athleticism.sql")
+        db.init_schema(conn, only="017_push.sql")
 
 
 @app.on_event("shutdown")
@@ -954,6 +957,74 @@ def player_up_add(player_id: int, request: Request) -> dict:
     return {"ups": rows[0]["ups"]}
 
 
+# Web push (push.py). A subscription is anonymous: its endpoint is the secret that lets a device change or end it.
+PUSH_LIMIT, PUSH_WINDOW = 20, 60.0
+_push_calls: dict[str, deque] = defaultdict(deque)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    keys: PushKeys
+    language: str = "en"
+    followed_teams: list[str] | None = Field(None, max_length=30)   # left out: keep what is stored
+
+
+class PushEndpoint(BaseModel):
+    endpoint: str = Field(max_length=2000)
+
+
+def push_rate_limit(request: Request) -> None:
+    now = time.monotonic()
+    calls = _push_calls[client_ip(request)]
+    while calls and now - calls[0] > PUSH_WINDOW:
+        calls.popleft()
+    if len(calls) >= PUSH_LIMIT:
+        raise HTTPException(429, "too many requests, slow down", headers={"Retry-After": str(int(PUSH_WINDOW))})
+    calls.append(now)
+    if len(_push_calls) > 10_000:
+        for ip in [k for k, v in _push_calls.items() if not v or now - v[-1] > PUSH_WINDOW]:
+            del _push_calls[ip]
+
+
+@app.get("/api/push/vapid-public-key")
+def push_public_key() -> dict:
+    """The key browsers subscribe with; null when push is not set up, and the page then offers no button."""
+    return {"public_key": push.public_key()}
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(sub: PushSubscription, request: Request) -> dict:
+    push_rate_limit(request)
+    if not push.public_key():
+        raise HTTPException(503, "push notifications are not set up")
+    if not push.valid_endpoint(sub.endpoint) or not push.valid_keys(sub.keys.p256dh, sub.keys.auth):
+        raise HTTPException(422, "not a browser push subscription")
+    if sub.language not in ("en", "zh"):
+        raise HTTPException(422, "unknown language")
+    teams = None if sub.followed_teams is None else sorted(set(sub.followed_teams))
+    if teams and not set(teams) <= set(seo.TEAMS):
+        raise HTTPException(422, "unknown team")
+    rows = q("INSERT INTO live.push_subscriptions AS s (endpoint, p256dh, auth, language, followed_teams)"
+             " VALUES (%(endpoint)s, %(p256dh)s, %(auth)s, %(language)s, coalesce(%(teams)s::text[], '{}'))"
+             " ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,"
+             " language = excluded.language, followed_teams = coalesce(%(teams)s::text[], s.followed_teams),"
+             " failure_count = 0 RETURNING language, followed_teams",
+             {"endpoint": sub.endpoint, "p256dh": sub.keys.p256dh, "auth": sub.keys.auth, "language": sub.language,
+              "teams": teams})
+    return rows[0]
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(sub: PushEndpoint, request: Request) -> dict:
+    push_rate_limit(request)
+    return {"removed": len(q("DELETE FROM live.push_subscriptions WHERE endpoint = %s RETURNING id", (sub.endpoint,)))}
+
+
 @app.get("/api/player/{player_id}/seasons")
 def player_seasons(player_id: int) -> list[str]:
     """Seasons this player has style and role data for, newest first."""
@@ -1146,6 +1217,7 @@ def sitemap(request: Request) -> Response:
 
 # The built frontend, when present (npm run build in web/). Client-side routes get
 # index.html with that page's meta tags and a text summary filled in (see seo.py).
+mimetypes.add_type("application/manifest+json", ".webmanifest")    # not in every system's list
 if WEB_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 
