@@ -6,7 +6,7 @@
   },
   "deploy": {
     "startCommand": "python -m ballstats ai-predict",
-    "cronSchedule": "20 * * * *",
+    "cronSchedule": "*/10 * * * *",
     "restartPolicyType": "NEVER"
   }
 }

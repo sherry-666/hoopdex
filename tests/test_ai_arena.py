@@ -164,13 +164,15 @@ class FakeConn:
             def fetchall(self):
                 return list(self)
         if "FROM live.game" in sql:
-            return R(self.games)
-        if "SELECT game_id, model FROM" in sql:
-            return R(self.done)
+            return R([g for g in self.games if g[6] == params[0]])
+        if "pg_try_advisory_lock" in sql:
+            return R([(True,)])
+        if "SELECT model FROM" in sql:
+            return R([(m,) for gid,m in self.done if gid==params[0]])
         if "jsonb_array_elements_text" in sql:
             return R([(e,) for e in self.log])
         if "SELECT prompt" in sql:
-            return R([("brief", "v7")])
+            return R([("brief", {"TMA":"POR","TMB":"CHA"}, self.games[0][5])])
         if "greatest(" in sql:
             return R([(0,)])
         self.inserts.append((sql, params))
@@ -182,9 +184,9 @@ class RunRetries(unittest.TestCase):
         import datetime as dt
         import io
         from contextlib import redirect_stdout
-        now = dt.datetime(2026, 12, 22, 23, 30, tzinfo=dt.timezone.utc)
+        now = dt.datetime.now(dt.timezone.utc)
         tip = now + dt.timedelta(hours=1)
-        game = ("g1", "2026-27", 2, "CHA", "POR", tip, dt.date(2026, 12, 22), False)
+        game = ("g1", "2026-27", 2, "CHA", "POR", tip, tip.astimezone(arena.live.EASTERN).date(), False)
         stuck = arena.MODELS[1].id
         log = [f"g1 {stuck}: attempt 1: HTTP 502: x; attempt 2: HTTP 502: x"] * arena.MAX_FAILED_RUNS
         conn = FakeConn([game], [("g1", m.id) for m in arena.MODELS[2:]], log)
@@ -192,6 +194,7 @@ class RunRetries(unittest.TestCase):
         with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}), \
              patch.object(arena, "slate_context", return_value={}), \
              patch.object(arena, "_call", side_effect=lambda m, *a, **k: ("nothing", {"cost": 0.001}, m.id)), \
+             patch.object(arena, "monthly_budget", return_value=arena.Budget(0,75)), \
              redirect_stdout(io.StringIO()) as out:
             res = arena.run(conn, now=now)
         self.assertEqual(res["calls"], 2)            # only the first model is asked; the stuck one is given up

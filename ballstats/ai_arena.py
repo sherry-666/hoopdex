@@ -1,20 +1,5 @@
-"""AI prediction arena: large language models pick each NBA game before tipoff, through OpenRouter.
-
-Every model gets the same brief per game (both teams' records, last 10, home / road records, back-to-back, offensive and
-defensive rating and pace, the rotation's per-game numbers, this season's head-to-head games, the injury report; not
-Hoopedia's own prediction nor its ratings) and answers with JSON only:
-    {"winner": "<team abbreviation>", "home_win_prob": 0..1, "reason": "<2-3 sentences naming the key matchups>"}
-An unusable answer is retried once; two unusable answers are stored as an abstention, which counts as a miss. Only the
-model's own failures abstain (no JSON, a winner or probability out of range, an empty reply): a provider error, a
-timeout or the daily cap leaves the pick missing instead, to be tried again next hour (at most MAX_FAILED_RUNS runs a
-day), and a missing pick is not graded (model_fault() also sorts the older stored abstentions for the leaderboard). Picks go to live.ai_prediction, one row per game
-and model, written before tipoff and never changed (sql/014_ai_arena.sql enforces both). They are graded in the API
-(/api/ai-arena) against the final scores, like the stored predictions in /api/record.
-
-The cron runs every hour (railway.ai.json, at :20, after the schedule cron's injury refresh at :00) and acts only once
-the day's first game (US Eastern) is at most LEAD_HOURS away; then it picks every game of the day that has not tipped
-off. A daily spending cap (AI_ARENA_DAILY_CAP_USD) stops the calls when reached and logs it in live.ai_run_log.
-
+"""Independent blind forecasts per game at T-24h and T-60m, through OpenRouter.
+Immutable picks and costs are stored separately per round. See sql/014_ai_arena.sql.
 Test run without touching the database tables of the arena: python -m ballstats ai-predict --backtest 2026-12-17 --limit 3
 (builds the briefs as of before those games, injuries from that day's prediction snapshot, and grades the answers).
 """
@@ -38,8 +23,8 @@ from ballstats import arena_context, arena_profiles, arena_stats, live
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v7"
-LEAD_HOURS = 2.0            # start picking once the day's first game is this close
+PROMPT_VERSION = "v8"
+MONTHLY_CAP_USD = min(75.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "75")))
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
 MAX_TOKENS = 4000           # room for the reasoning models' thinking; the answer itself is ~60 tokens
@@ -382,10 +367,15 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
         if attempt == 2 and errors and "finish_reason length" in errors[-1]:
             call_model, max_tokens = replace(model, reasoning=(("enabled", False),)), RETRY_MAX_TOKENS
             reserve = reserve_usd(model, prompt, max_tokens)
+        if game.get("aliases") and game["tipoff"] <= dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=CLOSE_MINUTES):
+            if attempt == 1:
+                return None
+            errors.append("retry skipped: approaching tipoff")
+            break
         if not budget.reserve(reserve):
             if attempt == 1:
                 return None
-            errors.append("retry skipped: daily cap reached")
+            errors.append("retry skipped: budget reached")
             break
         cost = 0.0
         try:
@@ -395,7 +385,8 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
             out["prompt_tokens"] += usage.get("prompt_tokens") or 0
             out["completion_tokens"] += usage.get("completion_tokens") or 0
             out["served_model"] = served
-            out.update(parse_answer(text, game["home"], game["away"]), abstained=False)
+            teams = ("TMB", "TMA") if game.get("aliases") else (game["home"], game["away"])
+            out.update(parse_answer(text, *teams), abstained=False, error=None)
             errors = []
             break
         except (ValueError, json.JSONDecodeError) as e:
@@ -455,88 +446,144 @@ def day_spent(conn, day: dt.date) -> float:
         "  WHERE (predicted_at AT TIME ZONE 'America/New_York')::date = %s))", (day, day)).fetchone()[0])
 
 
+def phase_for(tipoff, now):
+    minutes = (tipoff-now).total_seconds()/60
+    if CLOSE_MINUTES < minutes <= 60:
+        return "final"
+    if 120 < minutes <= 1440:
+        return "early"
+    return None
+
+
+def monthly_budget(conn, now, key):
+    """Count API failures as well as picks. The provider also sees one-off experiments."""
+    start = now.astimezone(dt.timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    spent = float(conn.execute("""
+        SELECT greatest((SELECT coalesce(sum(spent_usd),0) FROM live.ai_run_log WHERE ran_at >= %s),
+                        (SELECT coalesce(sum(cost_usd),0) FROM live.ai_all_picks WHERE predicted_at >= %s))
+        """, (start,start)).fetchone()[0])
+    cap = MONTHLY_CAP_USD
+    try:
+        response = requests.get("https://openrouter.ai/api/v1/key",
+                                headers={"Authorization": "Bearer "+key}, timeout=10)
+        response.raise_for_status()
+        data = response.json()["data"]
+        spent = max(spent, float(data.get("usage_monthly") or 0))
+        if data.get("limit_remaining") is not None:
+            cap = min(cap, spent+float(data["limit_remaining"]))
+        log.info("OpenRouter key limit=%s reset=%s remaining=%s", data.get("limit"),
+                 data.get("limit_reset"), data.get("limit_remaining"))
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        log.warning("Key usage unavailable, using local month ledger")
+    return Budget(spent, cap)
+
+
 def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
-    """The cron entry: pick today's games once the first one is near (force: whatever the hour)."""
-    now = now or dt.datetime.now(dt.timezone.utc)
+    """Serialize across cron instances. Even manual runs respect phase boundaries."""
+    if not conn.execute("SELECT pg_try_advisory_lock(74210516)").fetchone()[0]:
+        return {"skipped": "arena already running"}
+    try:
+        return _rounds(conn, now or dt.datetime.now(dt.timezone.utc))
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(74210516)")
+
+
+def _rounds(conn, now):
+    from ballstats import blind_test
     day = now.astimezone(live.EASTERN).date()
-    games = _games(conn, day)
-    result = {"day": day.isoformat(), "games": 0, "calls": 0, "spent_usd": 0.0}
-    if not games:
-        return {**result, "skipped": "no games today"}
-    first = min(g["tipoff"] for g in games)
-    if not force and first - now > dt.timedelta(hours=LEAD_HOURS):
-        return {**result, "skipped": f"first tipoff {first.isoformat()} is more than {LEAD_HOURS:g} h away"}
-    open_games = [g for g in games if not g["completed"] and g["tipoff"] - now > dt.timedelta(minutes=CLOSE_MINUTES)]
-    # A dated opt-in can only refresh games that are still open today.
-    refresh = os.getenv("AI_ARENA_REFRESH_DAY") == day.isoformat()
-    picks = "live.ai_repick" if refresh else "live.ai_prediction"
-    briefs = "live.ai_rebrief" if refresh else "live.ai_brief"
-    done = set(conn.execute(f"SELECT game_id, model FROM {picks} WHERE game_date = %s", (day,)))
-    jobs = []
-    versions = {}
-    # Pairs that already failed MAX_FAILED_RUNS runs today for reasons outside the model are left alone.
-    failed: dict[str, int] = {}
-    for (entry,) in conn.execute("SELECT jsonb_array_elements_text(detail->'unavailable') FROM live.ai_run_log"
-                                 " WHERE game_day = %s AND jsonb_typeof(detail->'unavailable') = 'array'", (day,)):
-        pair = entry.split(": ", 1)[0]
-        failed[pair] = failed.get(pair, 0) + 1
-    gave_up = sorted(f"{g['game_id']} {m.id}" for g in open_games for m in MODELS
-                     if (g["game_id"], m.id) not in done and failed.get(f"{g['game_id']} {m.id}", 0) >= MAX_FAILED_RUNS)
-    done |= {tuple(pair.split(" ", 1)) for pair in gave_up}
-    pending = [(g, [m for m in MODELS if (g["game_id"], m.id) not in done]) for g in open_games]
-    context = slate_context(conn, [g for g, missing in pending if missing])
-    for g, missing in pending:
+    last = (now+dt.timedelta(hours=24)).astimezone(live.EASTERN).date()
+    games = [g for i in range((last-day).days+1) for g in _games(conn,day+dt.timedelta(days=i))
+             if not g["completed"] and phase_for(g["tipoff"], now)]
+    pending, gave_up = [], []
+    for g in games:
+        phase = phase_for(g["tipoff"], now)
+        final = phase == "final"
+        picks, briefs = ("live.ai_repick","live.ai_rebrief") if final else ("live.ai_prediction","live.ai_brief")
+        gid = g["game_id"]
+        done = {r[0] for r in conn.execute(f"SELECT model FROM {picks} WHERE game_id=%s", (gid,))}
+        if len(done) < len(MODELS):
+            failures = {}
+            for entry, in conn.execute("""SELECT jsonb_array_elements_text(detail->'unavailable')
+                    FROM live.ai_run_log WHERE game_day BETWEEN %s AND %s
+                    AND (detail->'rounds'->>%s)=%s""",
+                    (g["game_date"]-dt.timedelta(days=2),day,gid,phase)):
+                pair = entry.split(": ",1)[0]
+                failures[pair] = failures.get(pair,0)+1
+            for m in MODELS:
+                pair = f"{gid} {m.id}"
+                if m.id not in done and failures.get(pair,0) >= MAX_FAILED_RUNS:
+                    gave_up.append(pair)
+                    done.add(m.id)
+        missing = [m for m in MODELS if m.id not in done]
         if not missing:
             continue
-        gid = g["game_id"]
-        query = f"SELECT prompt, coalesce(brief->>'prompt_version', 'v2') FROM {briefs} WHERE game_id = %s"
-        frozen = conn.execute(query, (gid,)).fetchone()
-        if not frozen:
-            b = build_brief(conn, g, context=context)
-            conn.execute(f"INSERT INTO {briefs} (game_id, game_date, brief, prompt) VALUES (%s, %s, %s, %s)"
-                         " ON CONFLICT (game_id) DO NOTHING", (gid, day, Jsonb(b), render_prompt(b)))
-            frozen = conn.execute(query, (gid,)).fetchone()
-        prompt, versions[gid] = frozen
-        jobs += [(m, g, prompt) for m in missing]
-    if refresh:
-        # Spread a limited remaining budget across games, starting with cheaper models.
-        jobs.sort(key=lambda job: (job[0].price_in + job[0].price_out, job[0].id, job[1]["tipoff"]))
-    if not jobs:
-        return {**result, "skipped": "every open game already picked" + (f" or given up ({len(gave_up)})" if gave_up else "")}
+        frozen = conn.execute(f"SELECT prompt,brief->'aliases',built_at FROM {briefs} WHERE game_id=%s", (gid,)).fetchone()
+        # Limit retries of unavailable routes. Never reuse a named legacy prompt.
+        if frozen and (not frozen[1] or now-frozen[2] > dt.timedelta(minutes=30)):
+            continue
+        pending.append((g, phase, picks, briefs, frozen, missing))
+    if not pending:
+        return {"skipped":"no rounds due"}
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        conn.execute("INSERT INTO live.ai_run_log (game_day, stopped) VALUES (%s, 'OPENROUTER_API_KEY is not set')", (day,))
-        log.error("OPENROUTER_API_KEY is not set")
-        return {**result, "stopped": "OPENROUTER_API_KEY is not set"}
-    cap = float(os.getenv("AI_ARENA_REFRESH_CAP_USD", str(DAILY_CAP_USD))) if refresh else DAILY_CAP_USD
-    budget = Budget(day_spent(conn, day), cap)
+        return {"stopped":"missing provider key"}
+    budget = monthly_budget(conn, now, key)
     start_spent = budget.spent
-    answers = iter_answers(jobs, key, budget)
+    if start_spent >= budget.cap:
+        return {"stopped":"monthly or provider limit reached"}
+    if any(not item[4] for item in pending):
+        try:
+            live.update_injuries_any(conn, live.player_index(conn))
+        except Exception:
+            log.warning("Injury refresh unavailable, preserving last timestamped report", exc_info=True)
+    contexts = {}
+    jobs = []
+    for g,phase,picks,briefs,frozen,missing in pending:
+        if frozen:
+            prompt, aliases, _ = frozen
+        else:
+            try:
+                context_key = (g["season"],g["game_date"])
+                if context_key not in contexts:
+                    contexts[context_key] = slate_context(conn, [x[0] for x in pending
+                        if (x[0]["season"],x[0]["game_date"]) == context_key])
+                brief = build_brief(conn, g, context=contexts[context_key])
+                _, prompt, aliases = blind_test.prompts(brief)
+                brief.update(aliases=aliases, phase=phase, prompt_version=PROMPT_VERSION+"-"+phase)
+                conn.execute(f"INSERT INTO {briefs} (game_id,game_date,brief,prompt) VALUES (%s,%s,%s,%s)",
+                             (g["game_id"],g["game_date"],Jsonb(brief),prompt))
+            except Exception:
+                log.exception("No safe frozen %s prompt for %s", phase, g["game_id"])
+                continue
+        target = dict(g, aliases=aliases, phase=phase, picks=picks)
+        jobs.extend((m,target,prompt) for m in missing)
+    jobs.sort(key=lambda x: (x[1]["tipoff"], x[0].price_in+x[0].price_out))
     recorded = []
-    stored, rejected = 0, []
-    unavailable = []
-    for g, a in answers:
-        recorded.append((g, a))
+    stored, rejected, unavailable = 0, [], []
+    for g,a in iter_answers(jobs, key, budget):
+        recorded.append((g,a))
         if a["unavailable"]:
-            # Leave it missing for the next pre-tipoff run. No scored abstention for API failures.
             unavailable.append(f"{g['game_id']} {a['model']}: {a['error']}")
             continue
+        if not a["abstained"]:
+            a["winner"] = g["aliases"][a["winner"]]
+            a["reason"] = blind_test.restore(a["reason"],g["aliases"])
         try:
             conn.execute(
-                f"INSERT INTO {picks} (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
+                f"INSERT INTO {g['picks']} (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
                 " abstained, error, attempts, prompt_tokens, completion_tokens, cost_usd, served_model, prompt_version)"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (g["game_id"], a["model"], day, g["tipoff"], g["home"], g["away"], a["winner"], a["home_win_prob"],
+                (g["game_id"], a["model"], g["game_date"], g["tipoff"], g["home"], g["away"], a["winner"], a["home_win_prob"],
                  a["reason"], a["abstained"], a["error"], a["attempts"], a["prompt_tokens"], a["completion_tokens"],
-                 a["cost_usd"], a["served_model"], versions[g["game_id"]]))
+                 a["cost_usd"], a["served_model"], PROMPT_VERSION+"-"+g["phase"]))
             stored += 1
-        except Exception as e:   # tipped off while the models were thinking: the trigger refuses it, as it should
+        except Exception as e:
             rejected.append(f"{g['game_id']} {a['model']}: {str(e).splitlines()[0]}")
+    spent = round(budget.spent-start_spent,6)
+    stopped = "monthly or provider limit" if budget.stopped else None
+    calls = sum(a["attempts"] for _,a in recorded)
+    count = len({g["game_id"] for g,_ in recorded})
     answers = recorded
-    spent = round(budget.spent - start_spent, 6)
-    stopped = f"daily cap ${cap:g} reached; {len(jobs) - len(answers)} calls not made" if budget.stopped else None
-    if stopped:
-        log.warning("ai arena: %s (spent today $%.4f)", stopped, budget.spent)
     abstained = [f"{g['game_id']} {a['model']}: {a['error']}" for g, a in answers if a["abstained"] and not a["unavailable"]]
     by_model: dict[str, float] = {}
     for _, a in answers:
@@ -547,14 +594,13 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
             print(f"ai-arena {kind}: {line}"[:600], flush=True)
     if by_model:
         print("ai-arena cost by model:", json.dumps(dict(sorted(by_model.items(), key=lambda kv: -kv[1]))), flush=True)
-    conn.execute("INSERT INTO live.ai_run_log (game_day, games, calls, spent_usd, day_spent_usd, stopped, detail)"
-                 " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                 (day, len({g["game_id"] for g, _ in answers}), sum(a["attempts"] for _, a in answers), spent,
-                  round(budget.spent, 6), stopped, Jsonb({"stored": stored, "rejected": rejected, "unavailable": unavailable,
-                                                          "abstained": abstained, "gave_up": gave_up, "cost_by_model": by_model})))
-    return {**result, "games": len({g["game_id"] for g, _ in answers}), "calls": sum(a["attempts"] for _, a in answers),
-            "stored": stored, "unavailable": len(unavailable), "abstained": len(abstained), "rejected": len(rejected), "spent_usd": spent,
-            "day_spent_usd": round(budget.spent, 6), "stopped": stopped}
+    detail = dict(abstained=abstained,gave_up=gave_up,cost_by_model=by_model,stored=stored,rejected=rejected,unavailable=unavailable,
+                  rounds={g["game_id"]:g["phase"] for g,_ in recorded})
+    conn.execute("INSERT INTO live.ai_run_log (game_day,games,calls,spent_usd,day_spent_usd,stopped,detail)"
+                 " VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                 (day,count,calls,spent,day_spent(conn,day),stopped,Jsonb(detail)))
+    return dict(games=count,calls=calls,abstained=len(abstained),stored=stored,unavailable=len(unavailable),rejected=len(rejected),
+                spent_usd=spent,month_usd=round(budget.spent,5),stopped=stopped,rounds=detail["rounds"])
 
 
 # ---------------------------------------------------------------- test run on finished games

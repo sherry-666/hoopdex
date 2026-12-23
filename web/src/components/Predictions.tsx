@@ -1,7 +1,7 @@
 import { PagedGames } from "./PagedGames";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
+import { Rounds, ArenaPick, useRoundRecords, ArenaGame, ArenaLine, FeaturedStars, ScheduledGame, LiveScore, GamePrediction, Vote, usePredictionSummary, useAiPicks, useArenaRecord } from "../api";
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
@@ -296,6 +296,55 @@ function PendingFinals({ count }: { count?: number }) {
     : `Includes ${count} ESPN final(s) pending sync.`}</p>;
 }
 
+function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:string|null}) {
+  const zh=useLang().lang==="zh";
+  const {early,final}=rounds;
+  const labels=[zh?"首轮":"Early",zh?"临场":"Final"];
+  const stamp=(x:string)=>new Date(x).toLocaleString(zh?"zh-CN":"en-US",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  const forecast=(prob:number|null)=>prob==null?undefined:{winner:prob>=.5?p.home:p.away,home_win_prob:prob};
+  const cell=(v?:Pick<ArenaPick,"winner"|"home_win_prob">)=>!v?"—":v.home_win_prob==null?(zh?"弃权":"Pass"):
+    <span>{won?(v.winner===won?"✓ ":"× "):""}{v.winner}<br/><b>{pct(v.winner===p.home?v.home_win_prob:1-v.home_win_prob)}</b></span>;
+  const ids=[...new Set([...early.picks,...final.picks].map(x=>x.model))];
+  const delta=(a?:number|null,b?:number|null)=>a==null||b==null?"—":((b>a?"+":"")+((b-a)*100).toFixed(1));
+  return <section className="panel hp-table hp-round">
+    <div className="panel-head"><h2>{zh?"两轮盲测":"Blind predictions"}</h2>
+      <span className="tag">{final.picks.length?(zh?"临场已锁定":"Final locked"):(zh?"等待临场":"Awaiting final")}</span>
+      <Link to="/predict/record">{zh?"预测战绩":"Results"} →</Link></div>
+    <div className="round-cards">{[early,final].map((r,i)=><div key={i}>
+      <b>{labels[i]} · {i?"T−60m":"T−24h"}</b>
+      <strong>{r.consensus==null?"—":p.home+" "+pct(r.consensus)}</strong>
+      <small>{r.picks.length?stamp(r.picks.map(x=>x.predicted_at).sort()[0])+" · "+r.picks.filter(x=>!x.abstained).length+(zh?" 票":" picks"):(zh?"尚未预测":"Pending")}</small>
+    </div>)}</div>
+    <p className="note">{zh?"两轮独立预测，显示本地实际提交时间。变化为主队胜率的百分点差。":"Independent rounds. Local submission times. Change is in home win percentage points."}</p>
+    <div className="hp-row"><b>{zh?"模型":"Model"}</b><b>{labels[0]}</b><b>{labels[1]}</b><b>Δ {p.home}</b></div>
+    <div className="hp-row"><strong>{zh?"AI 合议":"Consensus"}</strong>{cell(forecast(early.consensus))}<span>{cell(forecast(final.consensus))}</span><b>{delta(early.consensus,final.consensus)}</b></div>
+    {ids.map(id=>{
+      const a=early.picks.find(x=>x.model===id), b=final.picks.find(x=>x.model===id);
+      return <div className="hp-row" key={id}>
+        <strong><Icon id={id}/>{(a??b)?.name}</strong><span>{cell(a)}</span><span>{cell(b)}</span>
+        <b>{delta(a?.home_win_prob,b?.home_win_prob)}{a?.winner && b?.winner && a.winner!==b.winner && <small>{zh?"改判":"Flip"}</small>}</b>
+        {(a?.reason||b?.reason)&&<details><summary>{zh?"预测依据":"Reasons"}</summary>{[a,b].map((v,i)=>v?.reason&&<p key={i}><b>{labels[i]} · {stamp(v.predicted_at)}</b><br/>{v.reason}</p>)}</details>}
+      </div>
+    })}
+    <p>{zh?"数值模型":"Hoopedia"} · {cell(forecast(p.home_win))}</p>
+  </section>;
+}
+
+function RoundRecord({period}:{period:Period}) {
+  const zh=useLang().lang==="zh";
+  const {data,error}=useRoundRecords();
+  const rows=data?.[period];
+  const rate=(l:ArenaLine)=>l.hit_rate==null?"—":<>{pct(l.hit_rate)}<small>{l.correct}/{l.games}</small></>;
+  return <details className="hp-round">
+    <summary>{zh?"首轮与临场胜率 · 改判表现":"Early vs final accuracy · pick changes"}</summary>
+    <p className="note">{zh?"两轮分别计分。改判列为改对次数 / 改判次数，只比较两轮都有有效预测的比赛。":"Each round is graded separately. Flips show correct reversals / changes among valid pairs."}</p>
+    {error?<p>{zh?"暂时无法加载":"Unavailable"}</p>:!rows?.some(r=>r.early.games+r.final.games)?<p>{zh?"等待两轮模式首场比赛结算":"Awaiting completed games"}</p>:<>
+      <div className="hp-row"><b>{zh?"模型":"Model"}</b><b>{zh?"首轮":"Early"}</b><b>{zh?"临场":"Final"}</b><b>{zh?"改判":"Flips"}</b></div>
+      {rows.map(r=><div key={r.id} className="hp-row"><strong><Icon id={r.id}/>{r.name}</strong><span>{rate(r.early)}</span><span>{rate(r.final)}</span><span>{r.changes?<>{pct(r.corrected/r.changes)}<small>{r.corrected}/{r.changes}</small></>:"—"}</span></div>)}
+    </>}
+  </details>;
+}
+
 export function PickTable({ p }: { p: GamePrediction }) {
   const { lang, t } = useLang(),
     zh = lang === "zh";
@@ -306,6 +355,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
   const game = arena.data?.games.find((g) => g.game_id === p.game_id);
   if (ai.error) return <Failed error={ai.error} />;
   if (!ai.data?.picks.length) return null;
+  if(ai.data.rounds) return <RoundTable p={p} rounds={ai.data.rounds} won={game?.winner}/>;
   const base = (model: string, name: string, prob: number | null) => ({
     model,
     name,
@@ -425,6 +475,7 @@ export function ModelRecord() {
           />
         </div>
         <PendingFinals count={data.provisional} />
+        <RoundRecord period={period} />
         {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
         <div className="hp-row hp-rank">
           <b>{zh ? "模型" : "Model"}</b>
@@ -461,7 +512,7 @@ export function ModelRecord() {
         <details>
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
           <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
-          <p>{t("每天第一场比赛开赛前，{n} 个大模型拿到同一份资料（战绩、赛程强度与休息、近 10 场攻防效率、打法、球员近 5 场表现、在场与下场分差、缺阵战绩、预计首发、伤病、交手和可用的历史对位数据），不联网搜索，各自预测当天每场比赛并说明理由。开赛后不能再改，赛后自动判分。", { n: data.models.length })}</p>
+          <p>{zh?"每场比赛在开赛前约 24 小时和 60 分钟独立盲测。主榜使用临场结果，缺少整轮临场记录时沿用首轮，旧比赛保留原记录。":"Independent blind rounds target 24 hours and 60 minutes before tipoff. The main board uses final picks when available, otherwise early picks. Legacy records are preserved."}</p>
           <p>{zh?"AI 合议取有效预测的主队胜率平均值。接口不可用时不计分。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. API failures are excluded. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
           {data.spend.length>0 && <small>{t("近几天 API 花费：")}{data.spend.map(s=>`${s.day.slice(5)} $${s.usd.toFixed(3)}`).join(" · ")}</small>}
         </details>
@@ -560,6 +611,7 @@ export function PredictionSummary() {
           <PeriodSwitch value={period} set={setPeriod} />
         </div>
         <PendingFinals count={data.provisional} />
+        <RoundRecord period={period} />
         <ol>
           {ranked.map(({ id, name, line }) => {
             const rank = ranked.findIndex(r => r.line.hit_rate === line.hit_rate) + 1;

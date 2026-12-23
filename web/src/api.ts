@@ -356,9 +356,13 @@ export interface AiArena {
   boards: { season: ArenaBoard; last7: ArenaBoard }; spend: { day: string; usd: number }[]; games: ArenaGame[];
 }
 export interface ArenaPick { model: string; name: string; winner: string | null; home_win_prob: number | null; reason: string | null; abstained: boolean; predicted_at: string }
+export type Rounds = Record<"early"|"final",{picks:ArenaPick[];consensus:number|null}>;
+type RoundLine = {id:string;name:string;early:ArenaLine;final:ArenaLine;changes:number;corrected:number};
+export const useRoundRecords = () => useQuery({queryKey:["ai-rounds"],refetchInterval:60000,
+  queryFn:()=>get<Record<string,RoundLine[]>>("/api/ai-arena/rounds")});
 export const useAiPicks = (gameId: string | undefined) =>
-  useQuery({ queryKey: ["ai-picks", gameId], enabled: !!gameId,
-    queryFn: () => get<{ game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });
+  useQuery({ queryKey: ["ai-picks", gameId], refetchInterval:60000, enabled: !!gameId,
+    queryFn: () => get<{ rounds?:Rounds; game_id: string; picks: ArenaPick[]; consensus: number | null }>(`/api/ai-arena/game/${gameId}`) });
 
 export const useArenaRecord = () => useFinals(useQuery({
   queryKey: ["ai-arena", "all"], refetchInterval: 60_000,

@@ -99,3 +99,13 @@ CREATE OR REPLACE VIEW live.ai_current_picks AS
     SELECT p.* FROM live.ai_prediction p WHERE NOT EXISTS (
         SELECT 1 FROM live.ai_repick r WHERE r.game_id=p.game_id AND r.model=p.model AND NOT r.abstained)
     UNION ALL SELECT * FROM live.ai_repick WHERE NOT abstained;
+
+-- V8 publishes one whole round at a time. Never mix early and final models.
+-- Keep the original per-model fallback for legacy manual repicks.
+CREATE OR REPLACE VIEW live.ai_display_picks AS
+    SELECT p.* FROM live.ai_current_picks p
+      WHERE p.prompt_version NOT IN ('v8-early','v8-final')
+        AND NOT EXISTS (SELECT FROM live.ai_repick r WHERE r.game_id=p.game_id AND r.prompt_version='v8-final')
+    UNION ALL SELECT p.* FROM live.ai_prediction p WHERE p.prompt_version='v8-early'
+        AND NOT EXISTS (SELECT FROM live.ai_repick r WHERE r.game_id=p.game_id AND r.prompt_version='v8-final')
+    UNION ALL SELECT * FROM live.ai_repick WHERE prompt_version='v8-final';

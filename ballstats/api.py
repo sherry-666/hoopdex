@@ -505,7 +505,7 @@ def _schedule(today: dt.date, days: int, back: int, spotlight: bool = False) -> 
     by_id = {g["game_id"]: g for g in games}
     for g in games:
         g["ai"] = []
-    for pick in q("SELECT game_id, model, winner, home_win_prob FROM live.ai_current_picks"
+    for pick in q("SELECT game_id, model, winner, home_win_prob FROM live.ai_display_picks"
                   " WHERE game_id = ANY(%s) AND NOT abstained ORDER BY model", (list(by_id),)):
         by_id[pick["game_id"]]["ai"].append({
             "model": pick["model"], "name": ai_model.MODEL_NAMES.get(pick["model"], pick["model"]),
@@ -650,7 +650,7 @@ def ai_arena_board(common: bool = False, full: bool = False) -> dict:
     today = dt.datetime.now(live.EASTERN).date()
     picks = q("SELECT p.game_id, p.model, p.winner, p.home_win_prob, p.abstained, p.error, g.season, g.game_date,"
               " g.team AS home, g.opp AS away, g.team_score AS home_score, g.opp_score AS away_score, g.completed"
-              " FROM live.ai_current_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
+              " FROM live.ai_display_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
               " WHERE (g.completed AND g.team_score <> g.opp_score)"
               " OR (%s AND NOT g.completed AND g.tipoff <= now() AND g.game_date BETWEEN %s AND %s)",
               (full and not common, today - dt.timedelta(days=2), today))
@@ -731,21 +731,58 @@ def prediction_summary() -> dict:
     return _prediction_summary(int(time.time() // 60))
 
 
+@app.get("/api/ai-arena/rounds")
+def round_records():
+    rows = q("""SELECT p.model,p.game_id,p.prompt_version,p.winner,p.home_win_prob,p.abstained,
+                g.team_score>g.opp_score AS won,g.team AS home,g.game_date
+                FROM live.ai_all_picks p JOIN live.game g ON g.game_id=p.game_id AND g.home
+                WHERE g.completed AND g.team_score<>g.opp_score
+                AND g.season=(SELECT max(season) FROM live.game WHERE completed)
+                AND p.prompt_version IN ('v8-early','v8-final')""")
+    return {period: round_lines([r for r in rows if not days or
+            r["game_date"] > dt.datetime.now(live.EASTERN).date()-dt.timedelta(days=days)])
+            for period,days in (("season",0),("last7",7))}
+
+
+def round_lines(rows):
+    groups = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        phase = r["prompt_version"].split("-")[-1]
+        pick = None if r["abstained"] else r["winner"] == r["home"]
+        groups[r["model"]][phase][r["game_id"]] = (pick,r["home_win_prob"],r["won"])
+    result = []
+    for m in ai_model.MODELS:
+        early, final = groups[m.id]["early"],groups[m.id]["final"]
+        paired = [gid for gid in early.keys() & final.keys()
+                  if early[gid][0] is not None and final[gid][0] is not None]
+        changed = [gid for gid in paired if early[gid][0] != final[gid][0]]
+        result.append(dict(id=m.id,name=m.name,early=_arena_line(list(early.values())),
+                           final=_arena_line(list(final.values())),paired=len(paired),changes=len(changed),
+                           corrected=sum(final[g][0]==final[g][2] for g in changed)))
+    return result
+
+
 @app.get("/api/ai-arena/game/{game_id}")
 def ai_arena_game(game_id: str) -> dict:
-    """Every model's pick and reason for one game, with the AI consensus (the average home win probability)."""
-    picks = [p for p in q("SELECT model, winner, home_win_prob, reason, abstained, error, predicted_at, prompt_version"
-                          " FROM live.ai_current_picks WHERE game_id = %s", (game_id,))
-             if not p["abstained"] or ai_model.model_fault(p["error"])]
-    for p in picks:
-        p.pop("error")
-    order = {m.id: i for i, m in enumerate(ai_model.MODELS)}
-    picks.sort(key=lambda p: order.get(p["model"], 99))
-    for p in picks:
-        p["name"] = ai_model.MODEL_NAMES.get(p["model"], p["model"])
-        p["home_win_prob"] = None if p["home_win_prob"] is None else float(p["home_win_prob"])
-    ps = [p["home_win_prob"] for p in picks if not p["abstained"]]
-    return {"game_id": game_id, "picks": picks, "consensus": round(sum(ps) / len(ps), 3) if ps else None}
+    fields = "model,winner,home_win_prob,reason,abstained,error,predicted_at,prompt_version"
+    picks = q(f"SELECT {fields} FROM live.ai_all_picks WHERE game_id=%s AND prompt_version IN ('v8-early','v8-final')",
+              (game_id,))
+    order = {m.id: i for i,m in enumerate(ai_model.MODELS)}
+    def group(rows):
+        rows = [p for p in rows if not p["abstained"] or ai_model.model_fault(p["error"])]
+        for p in rows:
+            p.pop("error",None)
+        rows.sort(key=lambda p: order.get(p["model"],99))
+        for p in rows:
+            p["name"] = ai_model.MODEL_NAMES.get(p["model"],p["model"])
+        ps = [p["home_win_prob"] for p in rows if not p["abstained"]]
+        return dict(picks=rows,consensus=round(sum(ps)/len(ps),3) if ps else None)
+    if not picks:
+        return dict(game_id=game_id, **group(q(f"SELECT {fields} FROM live.ai_display_picks WHERE game_id=%s",(game_id,))))
+    rounds = {stage: group([p for p in picks if p["prompt_version"]=="v8-"+stage])
+              for stage in ("early","final")}
+    current = "final" if rounds["final"]["picks"] else "early"
+    return dict(game_id=game_id,current=current,rounds=rounds,**rounds[current])
 
 
 def _saved(row: dict) -> dict:

@@ -512,3 +512,14 @@
   .hp-leaders .seg button { padding: 4px 8px; }
   .hp-leaders h2 { font-size: 20px; }
 }
+.hp-round {font-variant-numeric:tabular-nums;margin:12px 0}
+.hp-round summary {cursor:pointer;font-weight:700}
+.hp-round .hp-row {grid-template-columns:minmax(0,1.75fr) repeat(3,minmax(0,1fr));font-size:clamp(12px,3vw,16px);gap:5px}
+.hp-round .hp-row details {grid-column:1/-1}
+.hp-round .hp-row small {display:block}
+.hp-round .hp-row > b small {color:var(--pop-blue)}
+.round-cards {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.round-cards>div {padding:10px;border:2px solid var(--ink);box-shadow:3px 3px var(--ink)}
+.round-cards>div:last-child {background:var(--pop-yellow);color:var(--on-yellow)}
+.round-cards strong {font:clamp(18px,4.5vw,32px)/1.5 var(--font-display)}
+.round-cards small {font-size:12px}

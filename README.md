@@ -186,8 +186,8 @@ or not) instead of recomputing, and falls back to a live computation when the ga
 
 ### AI prediction arena (fifth cron)
 
-`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each of today's games
-(US Eastern). Every model gets the same v7 brief without web search. It includes season and recent records, home/away splits,
+`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.
+Every model gets the same anonymous V8 brief for a given round without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
@@ -198,19 +198,21 @@ when available. V6 confines current facts to the supplied brief and uses basketb
 Cached NBA data can supply shot zones for and against, Q4 and clutch margins, comebacks, offensive play mix,
 individual defender samples, shot creation, five-man units and historical role pairs. Dated events must precede
 game day. Tracking and lineup snapshots must precede the first tipoff and be at most 14 days old.
-Set AI_ARENA_REFRESH_DAY to an Eastern YYYY-MM-DD to freeze a second brief and rerun open games only that day.
-AI_ARENA_REFRESH_CAP_USD optionally sets that day's total budget including originals. Live scoring prefers a
-successful repick per game and model, keeping original rows and counting both costs. Hoopedia ratings and picks are excluded. Models answer with JSON only (`winner`, `home_win_prob`, `reason` in 2-3 sentences naming the key matchups); an unparseable answer
-is retried once, then stored as an abstention. If no response is available after retries, the failure goes
-to the run log and is excluded from grading. The next hourly run can retry before tipoff. All active models use paid OpenRouter routes. Picks go to `live.ai_prediction` with the model, time and cost; triggers refuse a
-pick after tipoff and any edit. `/api/ai-arena` grades them like `/api/record` (hit rate, Brier; an abstention is a miss and a
-50% guess) next to Hoopedia's model, always-home, the better record and the AI consensus (average probability); the page is
-`/predict/record`, and each game page lists the models' picks.
+The ai-cron service checks every ten minutes. Each tipoff independently opens an
+early window at T−24h (catch-up until T−2h) and a final window at T−60m
+(stop issuing calls at T−5m). The database rejects post-tipoff picks.
+Early uses ai_brief/ai_prediction, final uses ai_rebrief/ai_repick. Each round
+freezes its own fresh anonymous prompt and internal alias map. No earlier pick
+is sent to a model. Restore real names before displaying reasons. Retry missing
+routes for up to 30 minutes from the freeze. The main board switches as a unit
+once a final round has entries. /api/ai-arena/rounds scores each round and
+counts reversals only on valid pairs. Legacy single-round records stay intact.
 
-Service `ai-cron`, `20 * * * *` (`railway.ai.json`): every hour, after the schedule cron has refreshed the injury report, it
-acts only once the day's first game is at most 2 hours away. Variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`,
-`OPENROUTER_API_KEY`, optional `AI_ARENA_DAILY_CAP_USD` (default 1): when a call would go over the day's cap it stops and logs
-it in `live.ai_run_log`. Test run on finished games, storing nothing: `python -m ballstats ai-predict --backtest 2026-12-17 --limit 3`.
+Production uses AI_ARENA_MONTHLY_CAP_USD (default and ceiling USD 75 per UTC
+calendar month) and honors a lower OpenRouter key balance. Check provider usage
+and the local ledger before paid jobs. A session advisory lock serializes runs.
+AI_ARENA_DAILY_CAP_USD still applies to manual backtests. Test runs on finished
+games via ai-predict --backtest use paid calls and store no picks.
 
 ### Nightly nba stats update (second cron)
 

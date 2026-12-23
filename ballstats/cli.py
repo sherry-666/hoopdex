@@ -302,7 +302,8 @@ def cmd_ai_predict(args) -> int:
             pick = "abstained: " + str(a["error"]) if a["abstained"] else f'{a["winner"]} {a["home_win_prob"]:.2f} {a["reason"]}'
             print(f'{a["matchup"]:12} {a["final"]:8} {a["model"]:32} {"OK " if a["correct"] else "-- "} ${a["cost_usd"]:.5f}  {pick}')
         return 0
-    db.init_schema(conn)
+    if not conn.execute("SELECT to_regclass('live.ai_repick')").fetchone()[0]:
+        db.init_schema(conn)
     print("ai-predict:", ai_arena.run(conn, force=args.force))
     return 0
 
@@ -385,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input, games that have tipped off left as they are (the hourly cron job)")
 
     ai_p = sub.add_parser("ai-predict", help="AI arena: language models pick today's games through OpenRouter (the hourly ai cron job)")
-    ai_p.add_argument("--force", action="store_true", help="pick now, however far off the first tipoff is")
+    ai_p.add_argument("--force", action="store_true", help="compatibility flag, respects both timing windows")
     ai_p.add_argument("--backtest", metavar="DATE", help="test run on that day's finished games; stores nothing")
     ai_p.add_argument("--limit", type=int, help="with --backtest: at most this many games")
     ai_p.add_argument("--models", help="with --backtest: comma-separated OpenRouter model ids (default: all)")
