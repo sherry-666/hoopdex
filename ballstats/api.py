@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
-from ballstats import arena_rank, athleticism, featured, opportunity, review, teams as team_model
+from ballstats import arena_rank, athleticism, featured, opportunity, recent, review, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -759,6 +759,16 @@ def _tipoff(home: str, away: str, day) -> str | None:
     return rows[0]["tipoff"].isoformat() if rows else None
 
 
+@app.get("/api/recent/{away}/{home}")
+def recent_form(away: str, home: str, date: dt.date, players: str = "") -> dict:
+    """Both teams' last results, their meetings this season and the given players' last box scores, all from before
+    `date` (recent.py)."""
+    ids = [int(x) for x in players.split(",") if x.isdecimal() and len(x) <= 12][:20]
+    season = q("SELECT season FROM live.game WHERE team = %s AND game_date <= %s ORDER BY game_date DESC LIMIT 1", (home, date))
+    with pool.connection() as conn:
+        return recent.load(conn, away, home, season[0]["season"] if season else default_season(), date, ids)
+
+
 @lru_cache(maxsize=256)
 def _review(game_id: str, bucket: int) -> dict | None:
     with pool.connection() as conn:
@@ -1094,7 +1104,15 @@ def game_page_seo(lang: str, game_id: str) -> seo.Page | None:
     except Exception:
         log.exception("No review for game %s", game_id)
         after = None
-    return seo.game(lang, games[0], snap[0]["prediction"], ai, snap[0]["taken_at"].isoformat(), after)
+    g, pred = games[0], snap[0]["prediction"]
+    try:
+        with pool.connection() as conn:
+            form = recent.load(conn, g["away_team"], g["home_team"], g["season"], g["game_date"],
+                               [i for ids in recent.key_ids(pred).values() for i in ids])
+    except Exception:
+        log.exception("No recent form for game %s", game_id)
+        form = None
+    return seo.game(lang, g, pred, ai, snap[0]["taken_at"].isoformat(), after, form)
 
 
 @app.get("/llms.txt", include_in_schema=False)

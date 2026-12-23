@@ -1,4 +1,5 @@
 import { Rotation } from "../components/Opportunity";
+import { RecentPanel } from "../components/Recent";
 import { AnswerCard, ReviewPanel } from "../components/GameCard";
 import { PickTable } from "../components/Predictions";
 import { ReactNode, useState } from "react";
@@ -284,6 +285,7 @@ function MatchupView({ away, home, pred }: { away: string; home: string; pred: R
 
       {pred.data && <Prediction p={pred.data} />}
       {pred.data && <Rotation key={away+home+pred.data.date} p={pred.data} />}
+      {pred.data && <RecentPanel p={pred.data} />}
 
       {(best.away || best.home) && (
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>

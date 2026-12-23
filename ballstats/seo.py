@@ -506,10 +506,11 @@ def predict_index(lang: str, day, games: list[dict], record: dict | None, modifi
                 crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions")])
 
 
-def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None = None, review: dict | None = None) -> Page:
+def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None = None, review: dict | None = None,
+         recent: dict | None = None) -> Page:
     """/predict/<game_id>: the stored prediction of one game, answer first.
     g: the live.game row (game_id, game_date, tipoff, home_team, away_team, completed, home_score, away_score);
-    pred: the snapshot's prediction (predict.py); ai: api.ai_arena_game(); review: review.load(), finished games."""
+    pred: the snapshot's prediction (predict.py); ai: api.ai_arena_game(); review: review.load(), finished games; recent: recent.load()."""
     zh = lang == "zh"
     home, away = g["home_team"], g["away_team"]
     hn, an = team_name(home, lang), team_name(away, lang)
@@ -589,6 +590,11 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
         why_html = (f"<h2>{why_q}</h2><ul>{''.join(f'<li>{html.escape(s)}</li>' for s in why)}</ul>"
                     f"<h2>{'得分最高的球员' if zh else 'Top scorers'}</h2>{scorers}")
 
+    form_html, form_text = "", _recent_text(recent, lang) if recent else []
+    if form_text:
+        form_html = (f"<h2>{'近期状态' if zh else 'Recent form'}</h2><ul>"
+                     + "".join(f"<li>{html.escape(s)}</li>" for s in form_text) + "</ul>")
+
     updated = (f"<p>{'预测更新于' if zh else 'Prediction updated'} {html.escape(_stamp(modified, lang))}"
                f"{'（开赛时锁定）' if zh else ' (locked at tipoff)'}</p>") if modified else ""
     body = (f"<header>{_nav(lang)}</header><main><h1>{html.escape(title.split(' · ')[0])}</h1>"
@@ -600,7 +606,7 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
             + (f"<h2>{'伤病' if zh else 'Injuries'}</h2><p>{html.escape(inj_text)}</p>" if inj_text else "")
             + (f"<h2>{'关键球员' if zh else 'Key players'}</h2><p>{html.escape(an)}: {players(away)}</p>"
                f"<p>{html.escape(hn)}: {players(home)}</p>" if key else "")
-            + ai_html + updated
+            + form_html + ai_html + updated
             + f"<p>{_link('/predict', '今天的全部预测' if zh else 'All of today’s predictions', lang)} · "
               f"{_link('/predict/record', '预测战绩' if zh else 'Prediction record', lang)}</p></main>")
     q_win = (f"{when}{an}对{hn}谁会赢？" if zh else f"Who will win {an} vs {hn} on {when}?")
@@ -610,6 +616,8 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
                     (f"开赛前的伤病名单：{inj_text}。" if zh else f"Injury report before the game: {inj_text}.")))
     if ai_answer:
         faq.append(((f"AI 模型怎么预测{an}对{hn}？" if zh else f"What do AI models predict for {an} vs {hn}?"), ai_answer))
+    if form_text:
+        faq.append(((f"{an}和{hn}最近状态怎么样？" if zh else f"How have {an} and {hn} played recently?"), (" " if not zh else "").join(form_text)))
     if why:
         faq.append(((f"Hoopedia 这场{why_q}？" if zh else f"Why was Hoopedia's pick {'right' if right else 'wrong'}?"), (" " if not zh else "").join(why)))
     path = f"/predict/{g['game_id']}"
@@ -617,6 +625,29 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
                 jsonld=_event_ld(g, path, lang, desc), extra_jsonld=[_faq(faq)],
                 crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions"),
                         (path, title.split(" · ")[0])])
+
+
+def _recent_text(r: dict, lang: str) -> list[str]:
+    """Last results, season meetings and key players' recent averages (recent.py), one sentence each."""
+    zh, out = lang == "zh", []
+    for team, games in r["results"].items():
+        if games:
+            wins = sum(g["won"] for g in games)
+            each = [f"{'胜' if g['won'] else '负'}{nickname(g['opp'], lang)} {g['score']}-{g['opp_score']}" if zh else
+                    f"{'beat' if g['won'] else 'lost to'} the {nickname(g['opp'], lang)} {g['score']}-{g['opp_score']}" for g in games]
+            out.append(f"{nickname(team, lang)}最近 {len(games)} 场 {wins} 胜 {len(games) - wins} 负：{'、'.join(each)}。" if zh else
+                       f"The {nickname(team, lang)} are {wins}-{len(games) - wins} in their last {len(games)}: {', '.join(each)}.")
+    met, a, h = r["head_to_head"], r["away"], r["home"]
+    if met["games"]:
+        out.append(f"两队本季交手 {len(met['games'])} 次：{nickname(a, lang)} {met['wins'][a]} 胜，{nickname(h, lang)} {met['wins'][h]} 胜。" if zh else
+                   f"Season series: {nickname(a, lang)} {met['wins'][a]}, {nickname(h, lang)} {met['wins'][h]}.")
+    elif out:
+        out.append("两队本季还没有交手。" if zh else "The teams have not met this season.")
+    for p in r["players"]:
+        n = player_name(p["name"], lang)
+        out.append(f"{n}最近 {p['games']} 场场均 {p['pts']} 分 {p['reb']} 篮板 {p['ast']} 助攻，出场 {p['min']} 分钟。" if zh else
+                   f"{n} averages {p['pts']} points, {p['reb']} rebounds and {p['ast']} assists in {p['min']} minutes over the last {p['games']} games played.")
+    return out
 
 
 def _stamp(ts, lang: str) -> str:
@@ -750,7 +781,7 @@ graded on what was published before each game. Pages are in English; add ?lang=z
 
 - [Today's NBA predictions]({base}/predict): win probability and predicted margin for every game today, with the AI models' picks
 - [Prediction record and AI arena]({base}/predict/record): how many games Hoopedia has picked right this season, calibration, and the AI model leaderboard, ranked by Brier score on the games every ranked model has picked
-- Game pages ({base}/predict/<game id>): one game's prediction, the factors behind it, injuries, key players and every AI model's pick and reason
+- Game pages ({base}/predict/<game id>): one game's prediction, the factors behind it, injuries, both teams' last five results, the season series, key players' recent box scores and every AI model's pick and reason
 
 ## Players and teams
 

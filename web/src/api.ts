@@ -291,6 +291,17 @@ async function fetchScores(day?: string) {
   return out;
 }
 
+/** Form going into a game (ballstats/recent.py); only games before its date. */
+export interface RecentResult { game_id: string; date: string; opp: string; home: boolean; score: number; opp_score: number; won: boolean; has_page: boolean }
+type BoxLine = { min: number; pts: number; reb: number; ast: number };
+export interface RecentForm {
+  away: string; home: string; results: Record<string, RecentResult[]>;
+  head_to_head: { games: { game_id: string; date: string; at: string; away_score: number; home_score: number; winner: string; has_page: boolean }[]; wins: Record<string, number> };
+  players: (BoxLine & { player_id: number; name: string | null; games: number; log: (BoxLine & { date: string; opp: string; home: boolean })[] })[];
+}
+export const useRecent = (away: string, home: string, date: string, players: number[]) =>
+  useQuery({ queryKey: ["recent", away, home, date, players.join()],
+    queryFn: () => get<RecentForm>(`/api/recent/${away}/${home}?date=${date}&players=${players.join()}`) });
 /** A finished game next to its locked prediction (ballstats/review.py). */
 export interface ShotLine { made: number; att: number; pct: number | null; season: number | null }
 export interface GameReview {
