@@ -18,3 +18,13 @@ def test_labels_preserve_matchup_and_hide_names():
     assert blind.startswith("TMA (TMA) at TMB (TMB) A01 vs B01 15-4")
     assert 'Jaylen Brown' in named and b['home']['injuries'][0]['note']
     assert restore('TMA的A01对上B01。',mapping) == 'DET的Cade Cunningham对上Jaylen Brown。'
+
+
+def test_reasons_are_asked_for_in_english():
+    b = dict(home=dict(team="BOS", name="Boston Celtics", injuries=[], rotation=[], projected=[], context=[]),
+             away=dict(team="DET", name="Detroit Pistons", injuries=[], rotation=[], projected=[], context=[]))
+    with patch('ballstats.ai_arena.render_prompt', return_value="Detroit Pistons at Boston Celtics"):
+        named, blind, _ = prompts(b)
+    for prompt in (named, blind):
+        assert "Write reason in English" in prompt
+        assert "Chinese" not in prompt

@@ -257,3 +257,50 @@ class LengthRetry(unittest.TestCase):
             r = arena.ask(model, {"home": "CHA", "away": "POR"}, "brief", "key", arena.Budget(0, 1))
         self.assertTrue(r["abstained"])
         self.assertEqual(calls[1], (dict(model.reasoning), arena.MAX_TOKENS))
+
+
+class EnglishReasons(unittest.TestCase):
+    """Reasons are shown as written on the site, so they must be in English (Dec 23: the prompt asked for Chinese)."""
+    game = {"home": "CHA", "away": "POR"}
+    model = arena.MODELS[0]
+    english = ('{"winner":"CHA","home_win_prob":0.6,"reason":"CHA wins the glass, 12% offensive rebound edge."}', {}, "m")
+    chinese = ('{"winner":"POR","home_win_prob":0.4,"reason":"POR外线火力更强，主场优势有限。"}', {}, "m")
+
+    def ask(self, side_effect, budget=None):
+        with patch.object(arena, "_call", side_effect=side_effect) as call:
+            return arena.ask(self.model, self.game, "brief", "key", budget or arena.Budget(0, 1)), call.call_count
+
+    def test_english_detection(self):
+        self.assertTrue(arena.english("DET's +4.5 net rating beats ATL's +0.1; 41.7% from three."))
+        self.assertTrue(arena.english(None))
+        for text in ("DET净效率更高", "DET wins，ATL loses", "ルーキー", "한국어"):
+            self.assertFalse(arena.english(text), text)
+
+    def test_prompt_asks_for_english(self):
+        self.assertIn("English", arena.SYSTEM)
+
+    def test_non_english_reason_is_asked_again(self):
+        r, calls = self.ask([self.chinese, self.english])
+        self.assertEqual(calls, 2)
+        self.assertEqual((r["winner"], r["reason"]), ("CHA", "CHA wins the glass, 12% offensive rebound edge."))
+        self.assertFalse(r["abstained"])
+        self.assertIsNone(r["error"])
+
+    def test_pick_stands_without_reason_when_retry_is_not_english(self):
+        r, calls = self.ask([self.chinese, self.chinese])
+        self.assertEqual(calls, 2)
+        self.assertEqual((r["winner"], r["home_win_prob"], r["reason"]), ("POR", 0.4, None))
+        self.assertFalse(r["abstained"])
+        self.assertFalse(r["unavailable"])
+        self.assertIsNone(r["error"])
+
+    def test_pick_stands_when_retry_fails(self):
+        r, _ = self.ask([self.chinese, ("no json", {}, "m")])
+        self.assertEqual((r["winner"], r["reason"], r["abstained"], r["error"]), ("POR", None, False, None))
+        r, _ = self.ask([self.chinese, requests.Timeout()])
+        self.assertEqual((r["winner"], r["reason"], r["abstained"], r["unavailable"]), ("POR", None, False, False))
+
+    def test_english_reason_needs_one_call(self):
+        r, calls = self.ask([self.english])
+        self.assertEqual(calls, 1)
+        self.assertEqual(r["reason"], "CHA wins the glass, 12% offensive rebound edge.")

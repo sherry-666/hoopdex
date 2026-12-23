@@ -26,11 +26,11 @@ def test_grade_latest_for_each_model_and_game():
 def test_blind_call_and_restore():
     aliases={'TMB':'BOS','TMA':'CLE','A01':'Test Player'}
     game=dict(aliases=aliases,home='BOS',away='CLE',tipoff=dt.datetime.now(dt.timezone.utc)+dt.timedelta(hours=1))
-    reply=('{"winner":"TMA","home_win_prob":0.33,"reason":"A01帮助TMA。"}',{},'model')
+    reply=('{"winner":"TMA","home_win_prob":0.33,"reason":"A01 carries TMA."}',{},'model')
     with patch.object(arena,'_call',return_value=reply):
         a=arena.ask(arena.MODELS[0],game,'blind','mock',arena.Budget(0,1))
     assert aliases[a['winner']]=='CLE'
-    assert blind_test.restore(a['reason'],aliases)=='Test Player帮助CLE。'
+    assert blind_test.restore(a['reason'],aliases)=='Test Player carries CLE.'
 
 
 def test_provider_limit_still_applies():
@@ -40,3 +40,20 @@ def test_provider_limit_still_applies():
         get.return_value.json.return_value={'data':{'usage_monthly':25,'limit_remaining':1}}
         budget=arena.monthly_budget(conn,NOW,'mock')
     assert budget.spent==25 and not budget.reserve(1.1)
+
+
+def test_chinese_early_round_is_redone_once():
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = ("brief...\nWrite reason in Simplified Chinese in 2 short sentences.",)
+    conn.execute.return_value.rowcount = 20
+    assert arena.redo_chinese_early(conn, "401910172")
+    sql = [c.args[0] for c in conn.execute.call_args_list]
+    assert any(q.startswith("DELETE FROM live.ai_prediction") for q in sql)
+    assert any(q.startswith("DELETE FROM live.ai_brief") for q in sql)
+    assert not any("repick" in q or "rebrief" in q for q in sql)
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = ("brief...\nWrite reason in English in 2 short sentences.",)
+    assert not arena.redo_chinese_early(conn, "401910172")
+    assert not any(c.args[0].startswith("DELETE") for c in conn.execute.call_args_list)
+    conn.execute.return_value.fetchone.return_value = None
+    assert not arena.redo_chinese_early(conn, "401910172")

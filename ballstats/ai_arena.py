@@ -103,7 +103,15 @@ FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
 ALIASES = {**live.TEAM_ABBR, "PHO": "PHX", "BRK": "BKN", "NOR": "NOP", "CHO": "CHA"}
 
 SYSTEM = ("You are an NBA analyst predicting the winner of one game. Use the facts given and your own basketball "
-          "knowledge. Reply with a single JSON object and nothing else.")
+          "knowledge. Reply with a single JSON object and nothing else. Write every text field in English.")
+
+# The site shows the reasons as written, so they must be English (Dec 23: a prompt asking for Chinese put Chinese on the
+# English pages). Chinese, Japanese and Korean script, including full-width punctuation, marks a reason as not English.
+NOT_ENGLISH = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+
+
+def english(text: str | None) -> bool:
+    return not NOT_ENGLISH.search(text or "")
 
 
 # ---------------------------------------------------------------- the brief
@@ -369,7 +377,7 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
     out = {"model": model.id, "attempts": 0, "cost_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0,
            "served_model": None, "abstained": True, "error": None, "winner": None, "home_win_prob": None, "reason": None}
     reserve = reserve_usd(model, prompt)
-    errors, model_failed = [], 0
+    errors, model_failed, kept = [], 0, None
     call_model, max_tokens = model, MAX_TOKENS
     for attempt in (1, 2):
         if attempt == 2 and errors and "finish_reason length" in errors[-1]:
@@ -394,7 +402,17 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
             out["completion_tokens"] += usage.get("completion_tokens") or 0
             out["served_model"] = served
             teams = ("TMB", "TMA") if game.get("aliases") else (game["home"], game["away"])
-            out.update(parse_answer(text, *teams), abstained=False, error=None)
+            answer = parse_answer(text, *teams)
+            if not english(answer["reason"]):
+                # A usable pick whose reason is not in English: asked once more; if the retry gives no English reason,
+                # the first pick stands with no reason shown.
+                log.warning("ai-arena reason not in English: %s on game %s, attempt %s", model.id, game.get("game_id"),
+                            attempt)
+                answer["reason"] = None
+                if attempt == 1:
+                    kept = answer
+                    continue
+            out.update(answer, abstained=False, error=None)
             errors = []
             break
         except (ValueError, json.JSONDecodeError) as e:
@@ -415,6 +433,9 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
         finally:
             budget.settle(reserve, cost)
             out["cost_usd"] += cost
+    if kept and out["abstained"]:
+        out.update(kept, abstained=False)
+        errors = []
     out["error"] = "; ".join(errors) or None
     out["unavailable"] = bool(errors) and model_failed < 2
     out["cost_usd"] = round(out["cost_usd"], 6)
@@ -497,6 +518,19 @@ def run(conn, now: dt.datetime | None = None, force: bool = False) -> dict:
         conn.execute("SELECT pg_advisory_unlock(74210516)")
 
 
+def redo_chinese_early(conn, game_id: str) -> bool:
+    """An early round frozen with the old prompt, which asked for the reasons in Chinese, is removed while the early
+    window is still open, so the next run asks again in English (Jing, Dec 23: redo today's early round). The new brief
+    asks for English, so this happens once per game."""
+    row = conn.execute("SELECT prompt FROM live.ai_brief WHERE game_id=%s", (game_id,)).fetchone()
+    if not row or "Simplified Chinese" not in row[0]:
+        return False
+    removed = conn.execute("DELETE FROM live.ai_prediction WHERE game_id=%s", (game_id,)).rowcount
+    conn.execute("DELETE FROM live.ai_brief WHERE game_id=%s", (game_id,))
+    print(f"ai-arena redo early round in English: {game_id}, removed {removed} Chinese picks", flush=True)
+    return True
+
+
 def _rounds(conn, now):
     from ballstats import blind_test
     day = now.astimezone(live.EASTERN).date()
@@ -509,6 +543,8 @@ def _rounds(conn, now):
         final = phase == "final"
         picks, briefs = ("live.ai_repick","live.ai_rebrief") if final else ("live.ai_prediction","live.ai_brief")
         gid = g["game_id"]
+        if not final:
+            redo_chinese_early(conn, gid)
         done = {r[0] for r in conn.execute(f"SELECT model FROM {picks} WHERE game_id=%s", (gid,))}
         if len(done) < len(MODELS):
             failures = {}
@@ -576,7 +612,7 @@ def _rounds(conn, now):
             continue
         if not a["abstained"]:
             a["winner"] = g["aliases"][a["winner"]]
-            a["reason"] = blind_test.restore(a["reason"],g["aliases"])
+            a["reason"] = blind_test.restore(a["reason"],g["aliases"]) if a["reason"] else None
         try:
             conn.execute(
                 f"INSERT INTO {g['picks']} (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason,"
