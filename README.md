@@ -356,6 +356,9 @@ An area's color is his percentage against the league's from the same area, with 
 to his so that a few shots do not paint an area: 2, 5 and 9 points are the steps. `daily-update` fills `live.shot_zones` for
 every season with both raw sources, whenever they are newer than the table. Seasons without them show no courts.
 
+Preview until the numbers are checked on the live site: the courts only show with `hz` in the address
+(`/players/1629029?tab=ability&hz=c`; `hz=a` keeps the two halves apart on phones), and the server-rendered text leaves them out.
+
 ### V7 opportunity and rotation scenarios
 
 Only prior regular-season team boxes enter a matchup. Compare production per 36

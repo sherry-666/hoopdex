@@ -15,10 +15,10 @@ const pct = (v: number, digits = 0) => `${(v * 100).toFixed(digits)}%`;
 
 /** Where he shoots well and how opponents shoot in front of him: two half courts, each area colored by its shooting
  *  percentage against the league's from the same place. */
-export function HotZones({ shots }: { shots: PlayerShots }) {
+export function HotZones({ shots, join }: { shots: PlayerShots; join?: boolean }) {
   const { t } = useLang();
   return (
-    <section className="panel hz">
+    <section className="panel hz" data-join={join || undefined}>
       <span className="caption">{t("投篮与防守热区")}</span>
       <p className="hz-scale note">
         {t("冷")}<span className="hz-steps" aria-hidden="true">{[-3, -2, -1, 0, 1, 2, 3].map((s) => <i key={s} data-heat={s} />)}</span>{t("热")}

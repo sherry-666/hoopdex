@@ -347,7 +347,7 @@ def player(lang: str, season: str, explicit_season: bool, p: dict) -> Page:
         + "<ul>" + stat("pts_36", "每 36 分钟得分", "Points per 36") + stat("reb_36", "每 36 分钟篮板", "Rebounds per 36")
         + stat("ast_36", "每 36 分钟助攻", "Assists per 36") + stat("ts_pct", "真实命中率", "True shooting", True)
         + "</ul>"
-        + _zones(p.get("shots"), lang) + _similar(off, lang) + "</main>"
+        + _similar(off, lang) + "</main>"
     )
     jsonld = {"@type": "Person", "name": name, "description": desc}
     if p.get("team") in TEAMS:

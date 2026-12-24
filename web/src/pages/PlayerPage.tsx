@@ -79,7 +79,7 @@ export default function PlayerPage() {
             </section>
           </> },
         { id: "ability", title: t("能力"), body: <>
-            {p.shots && <HotZones key={`zones${id}${season}`} shots={p.shots} />}
+            {p.shots && params.has("hz") && <HotZones key={`zones${id}${season}`} shots={p.shots} join={params.get("hz") !== "a"} />}
             <RatingPanel rating={p.rating} career={p.career_rating} lines={career.data?.regular ?? []} season={season} />
             <section className="panel">
               <span className="caption">{t("战力数值")}</span>

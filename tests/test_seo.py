@@ -122,9 +122,9 @@ def test_player_page_names_his_zones():
     shots = {"offense": [{"zone": "arc_c", "made": 12, "att": 30, "league": 0.35}, {"zone": "rim", "made": 45, "att": 60, "league": 0.66},
                          {"zone": "mid_l", "made": 5, "att": 9, "league": 0.41}],
              "defense": [{"zone": "ft6", "made": 20, "att": 50, "league": 0.62}]}
-    en, zh = (text(seo.render(TEMPLATE, seo.player(lang, "2026-27", False, {**p, "shots": shots}), lang, "https://hoopedia.xyz")) for lang in ("en", "zh"))
+    en, zh = (re.sub(r"<[^>]+>", " ", seo._zones(shots, lang)) for lang in ("en", "zh"))
     assert "at the rim 75.0% (45 of 60, league average 66.0%); top of the arc threes 40.0% (12 of 30, league average 35.0%)" in en
     assert "mid-range" not in en                                          # nine attempts say nothing
     assert "inside 6 ft 40.0% (20 of 50, league average 62.0%)" in en
     assert "篮下 75.0%（60 投 45 中，联盟平均 66.0%）；弧顶三分" in zh and "篮下 6 英尺内 40.0%" in zh
-    assert "Shooting by area" not in text(seo.render(TEMPLATE, seo.player("en", "2026-27", False, {**p, "shots": None}), "en", "https://hoopedia.xyz"))
+    assert "Shooting by area" not in text(seo.render(TEMPLATE, seo.player("en", "2026-27", False, {**p, "shots": shots}), "en", "https://hoopedia.xyz"))     # preview: not for everyone yet
