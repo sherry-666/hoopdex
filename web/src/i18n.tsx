@@ -39,7 +39,7 @@ const UI_EN: Record<string, string> = {
   "每个区域都接近联盟平均。": "Close to the league average everywhere.",
   "最热：{zone} {pct}（联盟 {league}）。": "Hottest: {zone}, {pct} (league {league}). ", "最冷：{zone} {pct}（联盟 {league}）。": "Coldest: {zone}, {pct} (league {league}).",
   "防得最好：{zone}，对手 {pct}（联盟 {league}）。": "Best: {zone}, opponents shoot {pct} (league {league}). ", "最吃力：{zone}，对手 {pct}（联盟 {league}）。": "Weakest: {zone}, {pct} (league {league}).",
-  "投中/出手": "Made/att.", "联盟": "League", "占比": "Share",
+  "投中/出手": "Made/att.", "投篮命中率": "FG%", "联盟": "League", "占比": "Share",
   "篮下": "At the rim", "油漆区": "Paint", "左侧底线中投": "Left baseline mid-range", "左侧 45° 中投": "Left wing mid-range", "正面中投": "Straight-on mid-range",
   "右侧 45° 中投": "Right wing mid-range", "右侧底线中投": "Right baseline mid-range", "左侧底角三分": "Left corner three", "左侧 45° 三分": "Left wing three",
   "弧顶三分": "Top of the arc three", "右侧 45° 三分": "Right wing three", "右侧底角三分": "Right corner three",

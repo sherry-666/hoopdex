@@ -17,7 +17,7 @@ LEAGUE = 0      # player_id of the row with the league's totals
 # web/src/court.ts uses the same lines: one through the end of the corner three, one through the elbow.
 ZONES = {"Restricted Area": "rim", "In The Paint (Non-RA)": "paint", "Mid-Range": "mid", "Left Corner 3": "corner_l",
          "Right Corner 3": "corner_r", "Above the Break 3": "arc"}
-BASELINE_DEG, WING_DEG = np.degrees(np.arccos(22 / 23.75)), 60
+BASELINE_DEG, WING_DEG = np.degrees(np.arccos(22 / 23.75)), np.degrees(np.arctan2(13.75, 8))     # 22.1 and 59.8
 HEAVE = 360     # tenths of a foot: longer shots are heaves at the buzzer, not a place he shoots from
 
 # The NBA counts defended shots in categories that nest: inside 6 ft is part of inside 10 ft, that is part of the twos.

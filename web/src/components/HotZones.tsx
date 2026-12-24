@@ -93,7 +93,7 @@ function Numbers({ title, areas }: { title: string; areas: ShotArea[] }) {
   const total = areas.reduce((s, a) => s + a.att, 0);
   return (
     <table className="data">
-      <thead><tr><th>{title}</th><th className="num-col">{t("投中/出手")}</th><th className="num-col">{t("命中率")}</th><th className="num-col">{t("联盟")}</th><th className="num-col">{t("占比")}</th></tr></thead>
+      <thead><tr><th>{title}</th><th className="num-col">{t("投中/出手")}</th><th className="num-col">{t("投篮命中率")}</th><th className="num-col">{t("联盟")}</th><th className="num-col">{t("占比")}</th></tr></thead>
       <tbody>
         {[...areas].sort((x, y) => y.att - x.att).map((a) => (
           <tr key={a.zone}><td>{t(NAME[a.zone])}</td><td className="num-col">{a.made}/{a.att}</td><td className="num-col">{a.att ? pct(a.made / a.att, 1) : "—"}</td>

@@ -1,21 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BANDS, extremes, heat, ZONES } from "../src/court.ts";
+import { BANDS, BASELINE, DEPTH, extremes, heat, SIDELINE, ZONES } from "../src/court.ts";
 
 const area = (zone, made, att, league) => ({ zone, made, att, league });
-const corners = (path) => path.slice(1, -1).split("L").map((p) => p.split(" ").map(Number));
-/** Whether a point is inside an outline. */
-function inside([x, y], path) {
-  const p = corners(path);
+/** Whether a point is in an area: inside an odd number of its outlines, as the drawing fills them. */
+function covers(path, [x, y]) {
   let odd = false;
-  for (let i = 0, j = p.length - 1; i < p.length; j = i++)
-    if (p[i][1] > y !== p[j][1] > y && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) odd = !odd;
+  for (const part of path.slice(1, -1).split("ZM")) {
+    const p = part.split("L").map((c) => c.split(" ").map(Number));
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++)
+      if (p[i][1] > y !== p[j][1] > y && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) odd = !odd;
+  }
   return odd;
 }
-const at = (areas, point) => areas.filter((a) => inside(point, a.path)).at(-1)?.id;   // the last one drawn covers the others
+const at = (areas, point) => areas.filter((a) => covers(a.path, point)).map((a) => a.id).join();
 
-test("every number stands in the area it belongs to", () => {
-  for (const areas of [ZONES, BANDS]) for (const a of areas) assert.equal(at(areas, a.at), a.id);
+test("the areas cover the court without overlap, and each number stands in its own", () => {
+  for (const areas of [ZONES, BANDS]) {
+    for (const a of areas) assert.equal(at(areas, a.at), a.id);
+    for (let x = -24.93; x < SIDELINE; x += 0.71) for (let y = BASELINE + 0.04; y < DEPTH; y += 0.71) assert.match(at(areas, [x, y]), /^\w+$/, `${x} ${y}`);
+  }
 });
 
 test("shots land in the area the NBA counts them in", () => {
@@ -33,7 +37,7 @@ test("an area is as hot as his percentage is above the league's, muted by few at
 });
 
 test("the hottest and the coldest area are named only when they stand out", () => {
-  const areas = [area("rim", 66, 100, 0.65), area("arc_c", 50, 100, 0.35), area("mid_c", 10, 50, 0.42)];
+  const areas = [area("rim", 66, 100, 0.65), area("corner_l", 9, 9, 0.38), area("arc_c", 45, 100, 0.35), area("mid_c", 10, 50, 0.42)];
   assert.deepEqual([extremes(areas).hot.zone, extremes(areas).cold.zone], ["arc_c", "mid_c"]);
   assert.deepEqual(extremes([area("rim", 66, 100, 0.65)]), { hot: undefined, cold: undefined });
   assert.deepEqual(extremes([]), { hot: undefined, cold: undefined });
