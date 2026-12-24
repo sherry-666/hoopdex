@@ -181,7 +181,7 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
 def chance(injury, day):
     """What a listed player's status and expected return say about a game on `day`: "uncertain" (day-to-day or
     questionable, or out but due back by then), "later" (day-to-day but due back only afterwards), else None.
-    Through Dec 23, 2026 these played 260 of 505, 60 of 129 and 1 of 13 times; players out for longer 2 of 978."""
+    Through Dec 23, 2026 these played 268 of 503, 60 of 129 and 1 of 13 times; players out for longer 2 of 978."""
     status, back = (injury["status"] or "").lower(), injury.get("return_date") or ""
     if status in opportunity.UNCERTAIN:
         return "later" if back > day.isoformat() else "uncertain"

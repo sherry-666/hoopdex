@@ -51,6 +51,15 @@ class ArenaStatsTests(unittest.TestCase):
                                [dict(player_id=1, name="A")], [dict(player_id=2, name="B")])
         self.assertEqual(pairs, [["2025-26", "A", "B", 8, 10]])
 
+    def test_uncertain_record_groups(self):
+        conn = Mock()
+        conn.execute.return_value = [(False, False, 3, 5), (False, True, 1, 4), (True, False, 0, 2), (True, True, 1, 1)]
+        day = dt.date(2026, 12, 20)
+        self.assertEqual(stats.uncertain_record(conn, "2026-27", day),
+                         dict(rested=[3, 5], second_night=[1, 4], back_later=[1, 3]))
+        # Regulars only, this season, before the day.
+        self.assertEqual(conn.execute.call_args.args[1][:3], (stats.REGULAR_MIN, "2026-27", day))
+
 
 class TradeTests(unittest.TestCase):
     def test_left_and_joined(self):
