@@ -10,6 +10,7 @@ import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, Team
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
 import { OffDef, OvrBadge } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
+import { injuryStatus } from "../labels";
 import { Tabs } from "../components/Tabs";
 import { GameTab, gameTabs } from "../gameTabs";
 import { playerName, teamName } from "../teams";
@@ -177,7 +178,7 @@ function Prediction({ p }: { p: GamePrediction }) {
           <div className="note" style={{ padding: "0 0 4px 12px" }}>
             {t("预测时的伤病报告")}{colon}{[p.away, p.home].map((tm) => {
               const hurt = (p.injuries ?? []).filter((i) => i.team === tm && i.available < 1);
-              return hurt.length ? `${teamName(tm, lang, true)} ${hurt.map((i) => `${playerName(i.name, lang)}${zh ? "（" : " ("}${i.available === 0 ? t("伤停") : t("出战成疑")}${zh ? "）" : ")"}`).join(zh ? "、" : ", ")}` : null;
+              return hurt.length ? `${teamName(tm, lang, true)} ${hurt.map((i) => `${playerName(i.name, lang)}${zh ? "（" : " ("}${injuryStatus(i.status, lang)}${zh ? "）" : ")"}`).join(zh ? "、" : ", ")}` : null;
             }).filter(Boolean).join(" · ")}
           </div>
         )}
@@ -195,13 +196,19 @@ function Prediction({ p }: { p: GamePrediction }) {
   );
 }
 
-/** The team's highest-rated player who can play in full. Once the game has started the stored prediction's pick stands
- *  (it is what the game was predicted with); before that the pick follows today's injury report, which the stored
- *  hourly snapshot can be behind (a star who has since been cleared, or one who has since been hurt). */
+/** The team's highest-rated player who is expected to play. Once the game has started the stored prediction's pick stands
+ *  (it is what the game was predicted with); before that the pick follows today's injury lists, which the stored
+ *  hourly snapshot can be behind (a star who has since been cleared, or one who has since been hurt). Today's lists are
+ *  about the team's next game: for a later one the prediction's own list counts. */
 const bestPlayer = (d: TeamPageData, team: string, pred: GamePrediction | undefined, started: boolean) => {
   const rated = d.roster.filter((r) => !r.departed && r.ovr != null).sort((x, y) => (y.ovr ?? 0) - (x.ovr ?? 0));
   const id = started ? pred?.best_player[team] : undefined;
-  return (id != null ? rated.find((r) => r.player_id === id) : undefined) ?? rated.find((r) => r.avail >= 1);
+  const next = d.games.find((g) => !g.completed)?.game_date === pred?.date;
+  const able = (r: TeamRosterRow) => {
+    const i = next || !pred ? r.injury : pred.injuries?.find((x) => x.player_id === r.player_id);
+    return !i || i.status === "Probable" || ("available" in i ? i.available >= 1 : !i.game && r.avail >= 1);
+  };
+  return (id != null ? rated.find((r) => r.player_id === id) : undefined) ?? rated.find(able);
 };
 
 function Star({ r, season, team }: { r: TeamRosterRow; season: string; team: string }) {

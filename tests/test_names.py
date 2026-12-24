@@ -67,8 +67,11 @@ def test_roster_never_shows_an_id(monkeypatch):
     monkeypatch.setattr(api, "q", q)
     monkeypatch.setattr(api, "pool", Pool())
     monkeypatch.setattr(api, "default_season", lambda: "2026-27")
+    monkeypatch.setattr(api, "injuries_now", lambda: {ROOKIE: {"player_id": ROOKIE, "status": "Questionable", "game": {"opp": "BOS"}}})
+    monkeypatch.setattr(api.team_model, "injury_availability", lambda conn: {ROOKIE: 0.95})
     view = api.team_page("LAL", "2026-27")
     assert [r["name"] for r in view["roster"]] == ["Rookie Name", None]
+    assert [(r["avail"], (r["injury"] or {}).get("status")) for r in view["roster"]] == [(0.95, "Questionable"), (1.0, None)]
     for lang, unknown in (("en", "Unknown player"), ("zh", "未知球员")):
         body = seo.team(lang, "2026-27", False, view).body
         assert "Rookie Name" in body and unknown in body and f">{NOBODY}<" not in body

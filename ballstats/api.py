@@ -306,11 +306,20 @@ def player(season: str, player_id: int) -> dict:
     }
 
 
+@lru_cache(maxsize=2)
+def _injuries(bucket: int) -> dict[int, dict]:
+    with pool.connection() as conn:
+        return live.current_injuries(conn)
+
+
+def injuries_now() -> dict[int, dict]:
+    """player -> his entry in the injury lists as they are now (live.current_injuries), read once a minute."""
+    return _injuries(int(time.time() // 60))
+
+
 def injury_for(player_id: int) -> dict | None:
-    """Current injury report entry (live.injury, refreshed daily by `ballstats live-update`)."""
-    rows = q("SELECT status, body_part, detail, side, return_date, short_comment, long_comment, reported_at, updated_at"
-             " FROM live.injury WHERE player_id = %s ORDER BY reported_at DESC NULLS LAST LIMIT 1", (player_id,))
-    return rows[0] if rows else None
+    entry = injuries_now().get(player_id)
+    return {k: v for k, v in entry.items() if k not in ("player_id", "name", "team")} if entry else None
 
 
 @app.get("/api/player/{player_id}/opportunity")
@@ -895,19 +904,18 @@ def team_page(team: str, season: str) -> dict:
         for k in ("pts", "reb", "ast"):
             r[k] = round(t[k] / gp, 1) if t and gp and t[k] is not None else None
     roster.sort(key=lambda r: -(r["minutes"] or 0))
-    # The injury report is a snapshot of today, so it only means something for the season in progress.
-    hurt = {}
+    # The injury lists are a snapshot of today, so they only mean something for the season in progress.
+    hurt, weights = {}, {}
     if season == default_season() and roster:
-        hurt = {r["player_id"]: r for r in q(
-            "SELECT DISTINCT ON (player_id) player_id, status, body_part, detail, side, return_date, short_comment"
-            " FROM live.injury WHERE player_id = ANY(%s) ORDER BY player_id, reported_at DESC NULLS LAST",
-            ([r["player_id"] for r in roster],))}
-    today = dt.date.today()
+        hurt = injuries_now()
+        with pool.connection() as conn:
+            weights = team_model.injury_availability(conn)
     for r in roster:
         h = hurt.get(r["player_id"])
-        r["injury"] = {k: v for k, v in h.items() if k != "player_id"} if h else None
-        # How much he counts toward the team's rating and rotation (teams.py); 1 = fully.
-        r["avail"] = round(team_model.availability(h["status"], h["return_date"], today), 2) if h else 1.0
+        r["injury"] = {k: h.get(k) for k in ("status", "body_part", "detail", "side", "return_date", "short_comment",
+                                             "reason", "game")} if h else None
+        # How much he counts toward the team's rating and rotation (teams.py, by ESPN's list); 1 = fully.
+        r["avail"] = round(weights.get(r["player_id"], 1.0), 2)
     games = q("SELECT game_id, season_type, opp, home, tipoff, game_date, completed, team_score, opp_score"
               " FROM live.game WHERE season = %s AND team = %s ORDER BY tipoff", (season, team))
     return {"team": team, "season": season, "profile": prof[0], "standing": standing[0] if standing else None,

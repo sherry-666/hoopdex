@@ -5,8 +5,10 @@ margin (home minus away, points) =
               + back-to-back + altitude + matchup
 
   roster       each team's rotation, minutes-weighted player ratings (minutes per game played, so a star with few games
-               still counts), with who can actually play on the game day: a player listed Out is left out unless his
-               return date is on or before that day; day-to-day players count at teams.DAY_TO_DAY_FACTOR. The minutes an
+               still counts), with who can actually play on the game day (live.merged): what the team filed for that game
+               in the NBA's official injury report, each status weighed by how often such players play (PLAYS); until it
+               has filed, ESPN's list, where a player listed Out is left out unless his return date is on or before that
+               day and day-to-day players count at teams.DAY_TO_DAY_FACTOR. The minutes an
                absence frees go to weaker teammates (teams._roster_with_injuries). A team loses more than that reshuffle
                alone predicts while the absence is new (the system has to be rebuilt): INJURY_AMP_NEW times it for a
                player who has missed at most RECENT_GAMES of the team's games, INJURY_AMP_LONG after that, because by
@@ -60,13 +62,17 @@ FIT_OVERLAP = 0.5               # share of a game two stars are on the floor tog
 MATCHUP_POSS = 4                # partial possessions of one star-pair matchup per game
 STAR_SHARE = 0.25               # the pair tables explain next to nothing held out: count a quarter of them
 COMPONENT_CAP = 1.5             # and never more than this many points each
+# How often regulars (15+ minutes a game) with each status in the official report about an hour before tipoff played,
+# Oct 20 - Dec 23, 2026 (449 games): Questionable 91 of 130, Probable 39 of 41, Doubtful 0 of 10 (3 of 33 a day before).
+PLAYS = {"Available": 1.0, "Probable": 0.95, "Questionable": 0.7, "Doubtful": 0.05}
 
 
 def can_play(status: str | None, return_date: dt.date | None, day: dt.date) -> float:
-    """Availability on a given day: 0 when out through it (or out with no return date), else 1 (day-to-day: DAY_TO_DAY_FACTOR)."""
-    if status == "Out":
+    """Availability on a given day: 0 when out through it (or out with no return date), PLAYS for the official report's
+    statuses, DAY_TO_DAY_FACTOR when day-to-day, else 1."""
+    if status in live.OUT:
         return 1.0 if return_date is not None and return_date <= day else 0.0
-    return teams.DAY_TO_DAY_FACTOR if status else 1.0
+    return PLAYS.get(status, teams.DAY_TO_DAY_FACTOR) if status else 1.0
 
 
 def _load(conn: psycopg.Connection, season: str):
@@ -81,10 +87,14 @@ def _load(conn: psycopg.Connection, season: str):
     df = pd.DataFrame(rows, columns=["team", "pid", "name", "min", "ovr", "off", "def", "off_type", "def_type"])   # min: per game played
     for c in ("min", "ovr", "off", "def"):
         df[c] = df[c].astype(float)
-    inj = {pid: (status, ret) for pid, status, ret in conn.execute(
-        "SELECT DISTINCT ON (player_id) player_id, status, return_date FROM live.injury WHERE player_id IS NOT NULL"
-        " ORDER BY player_id, reported_at DESC NULLS LAST")}
-    return df, inj
+    team_of = dict(zip(df.pid, df.team))
+    espn: dict[str, list[dict]] = {}
+    for pid, name, status, ret in conn.execute(
+            "SELECT DISTINCT ON (player_id) player_id, name, status, return_date FROM live.injury WHERE player_id IS NOT NULL"
+            " ORDER BY player_id, reported_at DESC NULLS LAST"):
+        if pid in team_of:
+            espn.setdefault(team_of[pid], []).append({"player_id": pid, "name": name, "status": status, "return_date": ret})
+    return df, espn
 
 
 def _rotation_ovr(df: pd.DataFrame, hurt: dict[int, float], replacement: pd.Series) -> float:
@@ -166,10 +176,10 @@ def _cap(v: float) -> float:
 
 
 def _able(df: pd.DataFrame, team: str, inj: dict, day: dt.date) -> pd.DataFrame:
-    """The team's rated players who can play in full on the day (out or day-to-day players are left out)."""
-    t = df[(df.team == team) & df.ovr.notna()].copy()
-    t["avail"] = [can_play(*inj.get(p, (None, None)), day) for p in t.pid]
-    return t[t.avail == 1]
+    """The team's rated players to count on that day (out, doubtful, questionable or day-to-day players are left out)."""
+    t = df[(df.team == team) & df.ovr.notna()]
+    sure = lambda e: e is None or e["status"] == "Probable" or can_play(e["status"], e["return_date"], day) == 1
+    return t.loc[[sure(inj.get(p)) for p in t.pid]]
 
 
 def _key_players(df: pd.DataFrame, team: str, inj: dict, day: dt.date) -> pd.DataFrame:
@@ -222,18 +232,19 @@ def predict_many(conn: psycopg.Connection, games: list[tuple[str, str, dt.date]]
     (the API pool hands out dict rows)."""
     saved, conn.row_factory = conn.row_factory, tuple_row
     try:
-        ctx = _context(conn)
+        ctx = _context(conn, games)
         return [_game(ctx, away, home, day) for away, home, day in games]
     finally:
         conn.row_factory = saved
 
 
-def _context(conn: psycopg.Connection) -> dict:
+def _context(conn: psycopg.Connection, games: list[tuple[str, str, dt.date]]) -> dict:
     season = blend.ongoing_season(conn) or conn.execute("SELECT max(season) FROM feat.team_profile").fetchone()[0]
-    df, inj = _load(conn, season)
+    df, espn = _load(conn, season)
     replacement = df.drop_duplicates("pid")[["ovr", "off", "def"]].quantile(teams.REPLACEMENT_QUANTILE)
     return {
-        "season": season, "df": df, "inj": inj, "replacement": replacement,
+        "season": season, "df": df, "espn": espn, "replacement": replacement,
+        "filed": live.official_lists(conn, [(team, day) for away, home, day in games for team in (away, home)]),
         "pairs": _pair_effects(conn),
         "game_days": _game_days(conn, season),
         "margins": _margins(conn, season),
@@ -246,8 +257,11 @@ def _context(conn: psycopg.Connection) -> dict:
 
 
 def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
-    df, inj, replacement = ctx["df"], ctx["inj"], ctx["replacement"]
-    hurt_day = {p: f for p, (st, ret) in inj.items() if (f := can_play(st, ret, day)) < 1}
+    df, replacement = ctx["df"], ctx["replacement"]
+    filed = {t: ctx["filed"].get((t, day), (None, None)) for t in (away, home)}
+    inj = {e["player_id"]: e for t in (away, home) for e in live.merged(ctx["espn"].get(t, []), filed[t][0], day)
+           if e["player_id"] and e["status"] != "Available"}
+    hurt_day = {p: f for p, e in inj.items() if (f := can_play(e["status"], e["return_date"], day)) < 1}
     team_of = dict(zip(df.pid, df.team))
     missed = {p: _missed(ctx, p, team_of[p], day) for p in hurt_day if p in team_of}
     hurt_long = {p: f for p, f in hurt_day.items() if missed.get(p, 0) > RECENT_GAMES}
@@ -297,11 +311,15 @@ def _game(ctx: dict, away: str, home: str, day: dt.date) -> dict:
                           "ALTITUDE": ALTITUDE, "SIGMA": SIGMA, "STAR_SHARE": STAR_SHARE, "COMPONENT_CAP": COMPONENT_CAP},
         },
         "injuries": [
-            {"team": r.team, "player_id": int(r.pid), "name": r["name"], "status": inj[r.pid][0],
-             "return_date": inj[r.pid][1].isoformat() if inj[r.pid][1] else None,
-             "available": can_play(*inj[r.pid], day), "missed": _missed(ctx, r.pid, r.team, day), "ovr": _num(r.ovr), "min": _num(r["min"])}
+            {"team": r.team, "player_id": int(r.pid), "name": r["name"], "status": e["status"],
+             "return_date": e["return_date"].isoformat() if e["return_date"] else None,
+             "available": can_play(e["status"], e["return_date"], day), "missed": _missed(ctx, r.pid, r.team, day),
+             "ovr": _num(r.ovr), "min": _num(r["min"]), "official": bool(e.get("official")), "reason": e.get("reason")}
             for _, r in df[df.team.isin((away, home)) & df.pid.isin(inj)].sort_values(["team", "min"], ascending=[True, False]).iterrows()
+            for e in (inj[r.pid],)
         ],
+        # When the official report behind each team's list was published, None while the list is ESPN's.
+        "injury_report": {t: at.isoformat() if at else None for t, (_, at) in filed.items()},
     }
 
 

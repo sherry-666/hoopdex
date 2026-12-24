@@ -25,6 +25,7 @@ from importlib import resources
 import numpy as np
 import pandas as pd
 import psycopg
+from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 from sklearn.cluster import KMeans
 
@@ -46,9 +47,9 @@ DEFENSE_TAGS = {"护框": "护框型防守", "抢断干扰": "侵略型防守", 
 
 
 def availability(status: str | None, return_date: dt.date | None, today: dt.date) -> float:
-    """How much of a player counts toward his team now: 0 when out for more than LONG_OUT_DAYS,
+    """How much of a player counts toward his team now: 0 when out (or suspended) for more than LONG_OUT_DAYS,
     between SHORT_OUT_FLOOR and 1 for a shorter absence, DAY_TO_DAY_FACTOR when day-to-day."""
-    if status == "Out":
+    if status in ("Out", "Suspension"):
         if return_date is None:
             return SHORT_OUT_FLOOR
         days = max((return_date - today).days, 0)
@@ -62,8 +63,9 @@ def injury_availability(conn: psycopg.Connection) -> dict[int, float]:
     """Availability of every player on the injury report who is below 1 (absent = fully available)."""
     today = dt.date.today()
     out = {}
-    for pid, status, ret in conn.execute("SELECT DISTINCT ON (player_id) player_id, status, return_date FROM live.injury"
-                                         " WHERE player_id IS NOT NULL ORDER BY player_id, reported_at DESC NULLS LAST"):
+    cur = conn.cursor(row_factory=tuple_row)   # the web pool's connections hand out dict rows
+    for pid, status, ret in cur.execute("SELECT DISTINCT ON (player_id) player_id, status, return_date FROM live.injury"
+                                        " WHERE player_id IS NOT NULL ORDER BY player_id, reported_at DESC NULLS LAST"):
         f = availability(status, ret, today)
         if f < 1:
             out[pid] = f

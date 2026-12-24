@@ -67,19 +67,38 @@ const BODY_EN: Record<string, string> = {
   Foot: "Foot", Ankle: "Ankle", Knee: "Knee", Hamstring: "Hamstring", Calf: "Calf", Back: "Back", Hip: "Hip", Groin: "Groin",
   Shoulder: "Shoulder", Wrist: "Wrist", Hand: "Hand", Finger: "Finger", Thumb: "Thumb", Elbow: "Elbow", Thigh: "Thigh",
   Quadricep: "Quad", Achilles: "Achilles", Head: "Head", Neck: "Neck", Toe: "Toe", Leg: "Leg", Arm: "Arm", Rib: "Rib", Ribs: "Ribs", Chest: "Chest", Abdomen: "Abdomen", Eye: "Eye", Face: "Face", Nose: "Nose", Illness: "Illness", Rest: "Rest",
+  Quadriceps: "Quad",
 };
 const BODY_ZH: Record<string, string> = {
   Foot: "脚", Ankle: "脚踝", Knee: "膝盖", Hamstring: "腿筋", Calf: "小腿", Back: "背部", Hip: "髋部", Groin: "腹股沟",
   Shoulder: "肩膀", Wrist: "手腕", Hand: "手", Finger: "手指", Thumb: "拇指", Elbow: "手肘", Thigh: "大腿",
   Quadricep: "股四头肌", Achilles: "跟腱", Head: "头部", Neck: "颈部", Toe: "脚趾", Leg: "腿部", Arm: "手臂", Rib: "肋骨", Ribs: "肋骨", Chest: "胸部", Abdomen: "腹部", Eye: "眼睛", Face: "面部", Nose: "鼻子", Illness: "生病", Rest: "轮休",
+  Quadriceps: "股四头肌", "Lower Leg": "小腿", Oblique: "腹斜肌", Pectoral: "胸肌", Teeth: "牙齿", Concussion: "脑震荡", Personal: "个人原因",
 };
 const SIDE_ZH: Record<string, string> = { Left: "左", Right: "右" };
+/** Reasons in the NBA's report that name no body part. */
+const REASON_ZH: Record<string, string> = {
+  "Personal Reasons": "个人原因", "Not With Team": "未随队", "League Suspension": "联盟禁赛", "Trade Pending": "等待交易完成",
+  "Return to Competition Reconditioning": "恢复比赛状态", "Coach's Decision": "教练决定",
+};
 
-/** "Left Knee" / "左膝盖": where the injury is, or null when ESPN gives no body part. */
-export function injuryWhere(injury: { body_part: string | null; side: string | null }, lang: "zh" | "en"): string | null {
+const STATUS: Record<string, [string, string]> = {
+  Out: ["缺阵", "Out"], Suspension: ["停赛", "Suspended"], Doubtful: ["大概率缺阵", "Doubtful"],
+  Questionable: ["出战成疑", "Questionable"], "Day-To-Day": ["出战成疑", "Day-to-day"], Probable: ["大概率出战", "Probable"],
+};
+/** A status of the NBA's injury report or of ESPN's list (the same words as seo.INJURY_STATUS). */
+export const injuryStatus = (status: string, lang: "zh" | "en") => STATUS[status]?.[lang === "zh" ? 0 : 1] ?? status;
+/** Not playing, or hardly likely to: marked red, the uncertain ones yellow. */
+export const sitsOut = (status: string) => status === "Out" || status === "Suspension" || status === "Doubtful";
+
+/** "Left Knee · Sprain" / "左膝盖": what the injury is, in English in the NBA report's own words when it is from there;
+ *  null when the list does not say. */
+export function injuryWhat(injury: { body_part: string | null; side: string | null; detail: string | null; reason?: string | null }, lang: "zh" | "en"): string | null {
+  if (injury.reason && lang === "en") return injury.reason;
+  if (injury.reason && !injury.body_part) return REASON_ZH[injury.reason] ?? null;
   const part = injury.body_part ? (lang === "zh" ? BODY_ZH : BODY_EN)[injury.body_part] ?? injury.body_part : null;
   const side = injury.side && lang === "zh" ? SIDE_ZH[injury.side] ?? "" : injury.side ?? "";
-  return part ? (lang === "zh" ? `${side}${part}` : `${side} ${part}`.trim()) : null;
+  return part ? (lang === "zh" ? `${side}${part}` : `${side} ${part}`.trim() + (injury.detail ? ` · ${injury.detail}` : "")) : null;
 }
 
 /** Out with a return date more than a month away (same cut-off as teams.LONG_OUT_DAYS). */

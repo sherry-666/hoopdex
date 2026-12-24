@@ -7,8 +7,9 @@ from statistics import mean
 from ballstats import athleticism, live, names
 
 log = logging.getLogger(__name__)
-OUT = {"out", "suspended", "suspension", "inactive"}   # ESPN says Suspension
-UNCERTAIN = {"questionable", "day-to-day", "doubtful", "game time decision"}
+# ESPN says Suspension. Doubtful players hardly ever play (predict.PLAYS); probable and available ones count as active.
+OUT = {"out", "suspended", "suspension", "inactive", "doubtful"}
+UNCERTAIN = {"questionable", "day-to-day", "game time decision"}
 
 
 def load(conn, team, season, day, cutoff):

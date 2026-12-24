@@ -12,21 +12,20 @@ import datetime as dt
 import psycopg
 from psycopg.rows import dict_row, tuple_row
 
-from ballstats import blend, predict, teams
+from ballstats import blend, live, predict, teams
 
 CM_PER_INCH = 2.54
 
 
 def _availability(conn: psycopg.Connection, away: str, home: str, day: dt.date) -> dict[int, float]:
     """Who can play on the day: the stored snapshot's injury list when the game has one (a finished game keeps what was
-    known before it), else today's injury report."""
+    known before it), else the lists as they are now."""
     snap = conn.execute("SELECT injuries FROM live.prediction_snapshot WHERE home = %s AND away = %s AND game_date = %s",
                         (home, away, day)).fetchone()
     if snap:
         return {int(i["player_id"]): float(i["available"]) for i in snap["injuries"]}
-    return {r["player_id"]: predict.can_play(r["status"], r["return_date"], day) for r in conn.execute(
-        "SELECT DISTINCT ON (player_id) player_id, status, return_date FROM live.injury WHERE player_id IS NOT NULL"
-        " ORDER BY player_id, reported_at DESC NULLS LAST")}
+    return {e["player_id"]: predict.can_play(e["status"], e["return_date"], day)
+            for team in (away, home) for e in live.game_injuries(conn, team, day)[0]}
 
 
 def _body(conn: psycopg.Connection, season: str, team: str, avail: dict[int, float]) -> dict:

@@ -44,7 +44,11 @@ export interface PlayerDetail {
   injury: Injury | null;
 }
 export interface Injury {
-  status: "Out" | "Day-To-Day" | string; body_part: string | null; detail: string | null; side: string | null;
+  /** ESPN's (Out, Day-To-Day, Suspension) or, with `game`, the NBA's (Out, Doubtful, Questionable, Probable). */
+  status: string; body_part: string | null; detail: string | null; side: string | null;
+  reason?: string | null;
+  /** From the NBA's official report: the game it is about (the team's next one) and when it was published. */
+  game?: { date: string; opp: string; home: boolean; published_at: string } | null;
   return_date: string | null; short_comment: string | null; long_comment: string | null;
   reported_at: string | null; updated_at: string;
 }
@@ -174,7 +178,7 @@ export interface TeamRosterRow {
   off_style: string | null; def_style: string | null; ovr: number | null; off: number | null; def: number | null;
   form_adj?: number | null;
   pts: number | null; reb: number | null; ast: number | null;
-  injury: Pick<Injury, "status" | "body_part" | "detail" | "side" | "return_date" | "short_comment"> | null;
+  injury: Pick<Injury, "status" | "body_part" | "detail" | "side" | "return_date" | "short_comment" | "reason" | "game"> | null;
   departed: boolean;   // played for the team, then was traded away
   avail: number;   // how much he counts toward the team's rating: 0 = left out, 1 = fully
 }
@@ -244,6 +248,8 @@ export interface GamePrediction {
   game_id?: string; snapshot_at?: string;   // set when the prediction is the stored snapshot
   /** The injury report the prediction was made with (players who could not play in full that day). */
   injuries?: { team: string; player_id: number; name: string; status: string; return_date: string | null; available: number; ovr: number | null; min: number | null }[];
+  /** When the NBA's official report behind each team's list was published; null while the list is ESPN's. */
+  injury_report?: Record<string, string | null>;
   home_edge: number; roster: number; form?: number; team_rating?: number; injury_hit: Record<string, number>; rest: number; altitude?: number; back_to_back: Record<string, boolean>; fit: number; matchup: number; margin: number; home_win: number;
   fit_items: Record<string, FitItem[]>; matchup_items: Record<string, MatchupItem[]>; component_cap: number;
   key_players: Record<string, { player_id: number; name: string; ovr: number }[]>;   // the five that count in fit and matchup
@@ -310,7 +316,7 @@ export interface GameReview {
   box: boolean;   // box scores are in; without them only the verdict is known
   why?: Record<"zh" | "en", string[]>;
   shooting: Record<string, { fg: ShotLine; three: ShotLine }>;
-  injuries: { team: string; player_id: number; name: string | null; expected: "out" | "doubt"; played: boolean; min: number }[];
+  injuries: { team: string; player_id: number; name: string | null; status: string; expected: "out" | "doubt"; played: boolean; min: number }[];
   minutes: { team: string; player_id: number; name: string | null; expected: number; actual: number }[];
   scorers: Record<string, { player_id: number; name: string | null; min: number; pts: number; reb: number; ast: number }[]>;
 }

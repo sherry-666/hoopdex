@@ -41,6 +41,11 @@ def minutes_gaps(plan: list[dict], rows: list[dict], team: str) -> list[dict]:
     return [g for g in out if abs(g["actual"] - g["expected"]) >= MIN_GAP]
 
 
+def expected_out(injury: dict) -> bool:
+    """Ruled out or doubtful before the game, rather than questionable, day-to-day or probable."""
+    return float(injury["available"]) < .5
+
+
 def compose(game: dict, pred: dict, box: list[dict], before: dict[str, dict], plans: dict[str, list[dict]]) -> dict:
     """The review from data already loaded. game: the home row of live.game; before: each team's season totals so far."""
     home, away = game["home_team"], game["away_team"]
@@ -62,9 +67,10 @@ def compose(game: dict, pred: dict, box: list[dict], before: dict[str, dict], pl
                                 sorted((r for r in rows if (r["min"] or 0) > 0), key=lambda r: (-(r["pts"] or 0), -(r["min"] or 0)))[:TOP_SCORERS]]
         out["minutes"] += minutes_gaps(plans.get(team, []), rows, team)
     out["minutes"].sort(key=lambda g: -abs(g["actual"] - g["expected"]))
-    out["minutes"] = out["minutes"][:GAPS_SHOWN]
+    listed = {i["player_id"] for i in pred.get("injuries") or []}
+    out["minutes"] = [{**g, "listed": g["player_id"] in listed} for g in out["minutes"][:GAPS_SHOWN]]
     out["injuries"] = [{"team": i["team"], "player_id": i["player_id"], "name": i["name"], "ovr": i.get("ovr"),
-                        "expected": "out" if float(i["available"]) == 0 else "doubt",
+                        "status": i.get("status"), "expected": "out" if expected_out(i) else "doubt",
                         "played": played.get(i["player_id"], 0) > 0, "min": played.get(i["player_id"], 0)}
                        for i in pred.get("injuries") or [] if i.get("available") is not None and float(i["available"]) < 1]
     out["why"] = {lang: sentences(out, lang) for lang in ("zh", "en")}
@@ -102,15 +108,15 @@ def sentences(r: dict, lang: str) -> list[str]:
     sat = [i for i in r["injuries"] if i["expected"] == "doubt" and not i["played"]]
     back = [i for i in r["injuries"] if i["expected"] == "out" and i["played"]]
     if sat:
-        who = join(f"{person(i)}（{nick(i['team'])}）" if zh else f"{person(i)} ({nick(i['team'])})" for i in sat)
-        out.append(f"赛前按出战成疑计算、最后没有出场：{who}。" if zh else f"Listed as day-to-day and did not play: {who}.")
+        who = join(f"{person(i)}（{nick(i['team'])}，{seo.injury_status(i['status'], lang)}）" if zh else
+                   f"{person(i)} ({nick(i['team'])}, {seo.injury_status(i['status'], lang).lower()})" for i in sat)
+        out.append(f"赛前不确定能否出战、最后没有出场：{who}。" if zh else f"Uncertain before the game and did not play: {who}.")
     if back:
         who = join(f"{person(i)}（{nick(i['team'])}，{i['min']} 分钟）" if zh else f"{person(i)} ({nick(i['team'])}, {i['min']} min)" for i in back)
         out.append(f"赛前按缺阵计算、实际出场：{who}。" if zh else f"Counted out before the game but played: {who}.")
     if r["injuries"] and not sat and not back:
         out.append("伤病名单上的球员，出场情况和赛前预计一致。" if zh else "Everyone on the injury report played or sat as expected.")
-    listed = {i["player_id"] for i in r["injuries"]}
-    absent = [g for g in r["minutes"] if not g["actual"] and g["player_id"] not in listed]
+    absent = [g for g in r["minutes"] if not g["actual"] and not g["listed"]]
     if absent:
         who = join(f"{person(g)}（{nick(g['team'])}，预计 {g['expected']:.0f} 分钟）" if zh else
                    f"{person(g)} ({nick(g['team'])}, {g['expected']:.0f} min projected)" for g in absent)

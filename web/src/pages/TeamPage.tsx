@@ -6,7 +6,7 @@ import { TeamHonors } from "../components/honors";
 import TeamAnalysis from "../components/TeamAnalysis";
 import { OffDef, OvrBadge, OvrBadgeForm } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
-import { injuryWhere, outLong } from "../labels";
+import { injuryStatus, injuryWhat, outLong, sitsOut } from "../labels";
 import { playerName, teamName } from "../teams";
 
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
@@ -17,18 +17,19 @@ function shortDate(iso: string, lang: "zh" | "en") {
   return new Date(y, m - 1, d).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric", weekday: "short" });
 }
 
-/** Red cross (red ambulance when out for over a month) next to an injured player; hover or focus for status, body part and expected return. */
+/** Cross next to a listed player, red when he is out (an ambulance when for over a month) and yellow when he may play;
+ *  hover or focus for status, body part, expected return and, from the NBA's report, the game it is about. */
 export function InjuryMark({ injury, avail }: { injury: NonNullable<TeamRosterRow["injury"]>; avail: number }) {
   const { t, lang } = useLang();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const where = injuryWhere(injury, lang);
-  const out = injury.status === "Out";
+  const what = injuryWhat(injury, lang);
+  const out = sitsOut(injury.status), status = injuryStatus(injury.status, lang);
   const show = (el: Element) => {
     const r = el.getBoundingClientRect();
     setAt({ x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 });
   };
   return (
-    <span tabIndex={0} role="img" aria-label={`${out ? t("伤停") : t("出战成疑")} ${where ?? ""}`}
+    <span tabIndex={0} role="img" aria-label={`${status} ${what ?? ""}`}
       onMouseEnter={(e) => show(e.currentTarget)} onMouseLeave={() => setAt(null)}
       onFocus={(e) => show(e.currentTarget)} onBlur={() => setAt(null)}
       style={{ display: "inline-block", marginLeft: 6, verticalAlign: "-2px", cursor: "help" }}>
@@ -41,21 +42,25 @@ export function InjuryMark({ injury, avail }: { injury: NonNullable<TeamRosterRo
         </svg>
       ) : (
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M6 1h4v5h5v4h-5v5H6v-5H1V6h5z" fill="var(--pop-red)" stroke="var(--ink)" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M6 1h4v5h5v4h-5v5H6v-5H1V6h5z" fill={out ? "var(--pop-red)" : "var(--pop-yellow)"} stroke="var(--ink)" strokeWidth="1.2" strokeLinejoin="round" />
         </svg>
       )}
       {at && (
         <div className="panel" style={{ position: "fixed", left: at.x, top: at.y, width: 280, zIndex: 50, margin: 0, padding: "10px 12px", background: "var(--panel)",
-          borderColor: out ? "var(--pop-red)" : "var(--pop-yellow)", textAlign: "left", fontWeight: 400, whiteSpace: "normal", pointerEvents: "none" }}>
+          borderColor: out ? "var(--pop-red)" : "var(--pop-yellow)", textAlign: "left", fontFamily: "var(--font-body)", fontWeight: 400, whiteSpace: "normal", pointerEvents: "none" }}>
           <div className="row" style={{ gap: 8 }}>
             <span className="tag" style={{ background: out ? "var(--pop-red)" : "var(--pop-yellow)", color: out ? "#fff" : "var(--on-yellow)", fontWeight: 700 }}>
-              {out ? t("伤停") : t("出战成疑")}
+              {status}
             </span>
-            {where && <b>{where}{injury.detail && lang === "en" ? ` · ${injury.detail}` : ""}</b>}
+            {what && <b>{what}</b>}
           </div>
-          <div style={{ marginTop: 6 }}>
+          {injury.game && <div style={{ marginTop: 6 }}>
+            {t(injury.game.home ? "NBA 官方伤病报告：{date} 主场对{opp}" : "NBA 官方伤病报告：{date} 客场对{opp}",
+              { date: shortDate(injury.game.date, lang), opp: teamName(injury.game.opp, lang, true) })}
+          </div>}
+          {(injury.return_date || !injury.game) && <div style={{ marginTop: 6 }}>
             {injury.return_date ? t("预计 {date} 前后复出", { date: injury.return_date }) : t("复出时间未定")}
-          </div>
+          </div>}
           {avail < 1 && (
             <div className="note" style={{ marginTop: 6 }}>
               {avail === 0 ? t("伤停超过一个月：不计入球队的评分和阵容构成。") : t("球队评分里按 {pct}% 计算。", { pct: Math.round(avail * 100) })}

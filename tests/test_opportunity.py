@@ -93,6 +93,7 @@ def test_uncertain_players_in_brief():
                  season='2026-27', date=DAY.isoformat(), playoffs=False, head_to_head=[], matchups=[],
                  availability=dict(rested=[60, 100], second_night=[4, 10], back_later=[1, 9]))
     named, blind, mapping = blind_test.prompts(brief)
+    assert 'Injury list (ESPN; the team has not filed the official report for this game yet): Player 2 (Day-To-Day)' in named
     assert '240-min scenario without Player 2 (uncertain)' in named
     code = next(c for c, name in mapping.items() if name == 'Player 2')
     assert f'240-min scenario without {code} (uncertain)' in blind and 'Player' not in blind.split('Away:')[1]

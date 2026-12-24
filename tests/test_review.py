@@ -39,9 +39,23 @@ def test_review_compares_the_game_with_the_locked_prediction():
     en, zh = " ".join(r["why"]["en"]), "".join(r["why"]["zh"])
     assert "Mavericks were expected to win by 3.2. The Lakers won by 12." in en
     assert "Mavericks shot 20.0% from three, 18.0 points below their season average" in en and "hurt the pick" in en
-    assert "day-to-day and did not play: Doubt (Mavericks)" in en and "Back (Lakers, 24 min)" in en
+    assert "Uncertain before the game and did not play: Doubt (Mavericks, day-to-day)" in en and "Back (Lakers, 24 min)" in en
+    assert "最后没有出场：Doubt（独行侠，出战成疑）" in zh
     assert "Not on the injury report but did not play: Ghost" in en
     assert "比本季平均低 18.0 个百分点" in zh and "对赛前预测不利" in zh
+
+
+def test_official_statuses():
+    """Doubtful counts as out, probable as uncertain, and nobody on the list is called missing from it."""
+    pred = {**PRED, "injuries": [
+        {"team": "DAL", "player_id": 11, "name": "Doubt", "status": "Doubtful", "available": 0.05, "ovr": 88},
+        {"team": "DAL", "player_id": 13, "name": "Ghost", "status": "Out", "return_date": "2026-12-22", "available": 1.0, "ovr": 70},
+        {"team": "LAL", "player_id": 24, "name": "Prob", "status": "Probable", "available": 0.95, "ovr": 85}]}
+    r = review.compose(GAME, pred, BOX, BEFORE, PLANS)
+    assert [(i["status"], i["expected"], i["played"]) for i in r["injuries"]] == [("Doubtful", "out", False), ("Probable", "doubt", False)]
+    en, zh = " ".join(r["why"]["en"]), "".join(r["why"]["zh"])
+    assert "did not play: Prob (Lakers, probable)" in en and "Prob（湖人，大概率出战）" in zh
+    assert "Not on the injury report" not in en
 
 
 def test_no_box_scores_yet_keeps_the_verdict_only():

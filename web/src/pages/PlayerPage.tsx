@@ -6,7 +6,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CareerLine, Injury, num, pct, Side, SIDE_LABEL, seriesColor, useCareer, useDefaultSeason, usePlayer, usePlayerSeasons, usePlayerUp, postPlayerUp, useRecentGames, useSeasons } from "../api";
 import { Burst, TeamLink, Failed, Loading, MixBar, PowerBubble, SeasonSelect } from "../components/comic";
 import { useLang, usePageTitle } from "../i18n";
-import { injuryWhere, label } from "../labels";
+import { injuryStatus, injuryWhat, label, sitsOut } from "../labels";
 import { teamName } from "../teams";
 import { PlayerHonors } from "../components/honors";
 import { PlayerAnswer, PointsBars } from "../components/PlayerAnswer";
@@ -237,20 +237,26 @@ function UpButton({ id }: { id: number }) {
 
 function InjuryBanner({ injury }: { injury: Injury }) {
   const { t, lang } = useLang();
-  const out = injury.status === "Out";
-  const where = injuryWhere(injury, lang);
+  const out = sitsOut(injury.status), g = injury.game;
+  const what = injuryWhat(injury, lang);
+  const locale = lang === "zh" ? "zh-CN" : "en-US";
   return (
     <div className="bubble" style={{ "--bubble-edge": out ? "var(--pop-red)" : "var(--pop-yellow)", margin: 0 } as React.CSSProperties}>
       <div className="row" style={{ gap: 8 }}>
         <span className="tag" style={{ background: out ? "var(--pop-red)" : "var(--pop-yellow)", color: out ? "#fff" : "var(--on-yellow)", fontWeight: 700 }}>
-          {out ? t("伤停") : t("出战成疑")}
+          {injuryStatus(injury.status, lang)}
         </span>
-        {where && <b>{where}{injury.detail && lang === "en" ? ` · ${injury.detail}` : ""}</b>}
+        {what && <b>{what}</b>}
         {injury.return_date && <span className="note">{t("预计 {date} 前后复出", { date: injury.return_date })}</span>}
       </div>
       {injury.short_comment && <p className="note" style={{ margin: "8px 0 0" }}>{injury.short_comment}</p>}
       <p className="note" style={{ margin: "6px 0 0" }}>
-        {t("来源 ESPN，{date} 更新。", { date: new Date(injury.updated_at).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") })}
+        {g ? t(g.home ? "来源：NBA 官方伤病报告（{date} 主场对{opp}），{time} 发布。" : "来源：NBA 官方伤病报告（{date} 客场对{opp}），{time} 发布。", {
+            // The game day is a calendar date: noon keeps it on that day in every time zone.
+            date: new Date(`${g.date}T12:00:00`).toLocaleDateString(locale, { month: "short", day: "numeric" }), opp: teamName(g.opp, lang, true),
+            time: new Date(g.published_at).toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) })
+          : t("来源 ESPN，{date} 更新。", { date: new Date(injury.updated_at).toLocaleDateString(locale) })}
+        {g && injury.short_comment && t("说明文字来自 ESPN。")}
       </p>
     </div>
   );

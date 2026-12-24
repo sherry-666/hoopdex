@@ -68,6 +68,16 @@ def player_name(name: str | None, lang: str) -> str:
     return name if name and not name.isdigit() else "未知球员" if lang == "zh" else "Unknown player"
 
 
+INJURY_STATUS = {"Out": ("缺阵", "Out"), "Suspension": ("停赛", "Suspended"), "Doubtful": ("大概率缺阵", "Doubtful"),
+                 "Questionable": ("出战成疑", "Questionable"), "Day-To-Day": ("出战成疑", "Day-to-day"),
+                 "Probable": ("大概率出战", "Probable")}
+
+
+def injury_status(status: str | None, lang: str) -> str:
+    """A status of the NBA's injury report or of ESPN's list, as the pages name it (web/src/labels.ts)."""
+    return INJURY_STATUS.get(status, (status or "", status or ""))[0 if lang == "zh" else 1]
+
+
 def role_name(zh: str | None, lang: str) -> str:
     if not zh:
         return ""
@@ -550,8 +560,15 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
                            for zh_, en, v in factors if v is not None and abs(float(v)) >= 0.05)
     out = [i for i in pred.get("injuries") or [] if i.get("available") is not None and float(i["available"]) < 1]
     inj_text = ("、" if zh else ", ").join(
-        f"{i['name']}（{nickname(i['team'], lang)}，{i['status']}）" if zh else f"{i['name']} ({nickname(i['team'], lang)}, {i['status']})"
-        for i in out)
+        f"{player_name(i['name'], lang)}（{nickname(i['team'], lang)}，{injury_status(i['status'], lang)}）" if zh else
+        f"{i['name']} ({nickname(i['team'], lang)}, {injury_status(i['status'], lang)})" for i in out)
+    if inj_text:
+        filed = [t for t in (away, home) if (pred.get("injury_report") or {}).get(t)]
+        inj_text += "。" if zh else "."
+        if filed:
+            both = len(filed) == 2
+            inj_text += (f"来源：NBA 官方伤病报告{'' if both else f'（{nickname(filed[0], lang)}），另一队为 ESPN 名单'}。" if zh else
+                         f" Source: the NBA's official injury report{'' if both else f' for the {nickname(filed[0], lang)}, ESPN for the other team'}.")
     key = pred.get("key_players") or {}
 
     def players(team: str) -> str:
@@ -613,7 +630,7 @@ def game(lang: str, g: dict, pred: dict, ai: dict | None, modified: str | None =
     faq = [(q_win, (result + " " if result else "") + answer)]
     if inj_text:
         faq.append(((f"{an}对{hn}有哪些伤病？" if zh else f"Who is injured for {an} vs {hn}?"),
-                    (f"开赛前的伤病名单：{inj_text}。" if zh else f"Injury report before the game: {inj_text}.")))
+                    (f"开赛前的伤病名单：{inj_text}" if zh else f"Injury report before the game: {inj_text}")))
     if ai_answer:
         faq.append(((f"AI 模型怎么预测{an}对{hn}？" if zh else f"What do AI models predict for {an} vs {hn}?"), ai_answer))
     if form_text:
@@ -773,8 +790,8 @@ def llms_txt(base: str, record: dict | None = None) -> str:
 > play-by-play and tracking data, rates players and teams, and predicts every NBA game with a win probability and a
 > predicted margin. It also runs an AI prediction arena where AI language models pick the same games and are graded.
 {rec}
-Predictions are made by Hoopedia's own model (team rating, the rotation available on game day including injuries,
-back-to-backs, home court and altitude, style matchups). They update hourly and are locked at tipoff, so the record is
+Predictions are made by Hoopedia's own model (team rating, the rotation available on game day by the NBA's official injury
+report, back-to-backs, home court and altitude, style matchups). They update hourly and are locked at tipoff, so the record is
 graded on what was published before each game. Pages are in English; add ?lang=zh to any URL for Chinese.
 
 ## Predictions

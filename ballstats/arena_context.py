@@ -32,7 +32,7 @@ def box_context(rows, rotation, day):
         recent = [r for r in history if (day-r["game_date"]).days in range(1, 8) and r["min"]]
         if recent:
             p["load7"] = [len(recent), sum(r["min"] for r in recent)]
-        if not p["status"]:
+        if not p["status"] or p["status"] in ("Probable", "Available"):
             continue
         absent = {r["game_id"] for r in history if r["dnp_reason"] and not r["min"]}
         played = {r["game_id"] for r in history if r["min"]}

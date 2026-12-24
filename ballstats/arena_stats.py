@@ -15,7 +15,7 @@ def pct(a, b):
 
 def totals(rows):
     return Counter({k: sum(r[k] or 0 for r in rows)
-                    for k in "pts fgm fga fg3a fta ast oreb dreb tov".split()})
+                    for k in "pts fgm fga fg3m fg3a fta ast oreb dreb tov".split()})
 
 
 def possessions(t):
@@ -36,7 +36,19 @@ def efficiency(boxes):
                 ts=pct(a["pts"], 2*(a["fga"]+.44*a["fta"])), oreb=pct(a["oreb"], a["oreb"]+b["dreb"]),
                 tov=pct(a["tov"], a["fga"]+.44*a["fta"]+a["tov"]),
                 three=pct(a["fg3a"], a["fga"]), ft=pct(a["fta"], a["fga"]), assisted=pct(a["ast"], a["fgm"]),
-                opp_three=pct(b["fg3a"], b["fga"]))
+                opp_three=pct(b["fg3a"], b["fga"]),
+                fg3_pct=pct(a["fg3m"], a["fg3a"]), opp_fg3_pct=pct(b["fg3m"], b["fg3a"]))
+
+
+def three_luck(season, recent):
+    """Net points per 100 possessions a stretch of games (boxes as in efficiency) owes to threes falling above or below
+    the season's rate, the team's own and those it allowed."""
+    (a, b), (own, opp) = ([sum(group, Counter()) for group in zip(*boxes)] if boxes else (Counter(), Counter())
+                          for boxes in (season, recent))
+    if not (a["fg3a"] and b["fg3a"] and own["fg3a"] and opp["fg3a"]):
+        return None
+    extra = lambda part, whole: 3*(part["fg3m"] - part["fg3a"]*whole["fg3m"]/whole["fg3a"])
+    return round(100*(extra(own, a)/possessions(own) - extra(opp, b)/possessions(opp)), 1)
 
 
 def schedule(conn, season, team, day):
@@ -91,7 +103,7 @@ def rotation(rows, injuries, left=(), elsewhere=None):
         name = played[-1]["name"] or "?"
         status = statuses.get(live.norm(name))
         latest = [r for r in played if r["game_id"] in recent]
-        if latest and name != "?" and (status or "").lower() not in opportunity.OUT | {"doubtful"}:
+        if latest and name != "?" and (status or "").lower() not in opportunity.OUT:
             starts = sum(recent.index(r["game_id"])+1 for r in latest if r["started"])
             candidates.append((starts, sum(r["min"] for r in latest), name, status))
         if len(played) < 3:
@@ -101,7 +113,7 @@ def rotation(rows, injuries, left=(), elsewhere=None):
         t = totals(played)
         line = dict(player_id=pid, name=name, status=status, gp=len(played),
                     **{k: avg(played, k) for k in ("min", "pts", "reb", "ast", "stl", "blk", "fg3a")},
-                    fg_pct=pct(t["fgm"], t["fga"]), fg3_pct=pct(sum(r["fg3m"] or 0 for r in played), t["fg3a"]),
+                    fg_pct=pct(t["fgm"], t["fga"]), fg3_pct=pct(t["fg3m"], t["fg3a"]),
                     ts=pct(t["pts"], 2*(t["fga"]+.44*t["fta"])),
                     last5=[len(last), *[avg(last, k) for k in ("min", "pts", "reb", "ast")]])
         eligible = [r for r in played if r["game_id"] in margins and r["plus_minus"] is not None
@@ -122,6 +134,7 @@ def rotation(rows, injuries, left=(), elsewhere=None):
         lines.append(line)
     starters = [name + (f" [{status}]" if status else "") for _, _, name, status in sorted(candidates, reverse=True)[:5]]
     return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters,
+                three_luck=three_luck(boxes, boxes[-10:]) if len(boxes) > 10 else None,
                 rotation=sorted(lines, key=lambda p: (-p["min"], p["player_id"]))[:8])
 
 
@@ -167,6 +180,13 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
               SELECT 1 FROM live.player_game b WHERE b.game_id=g.game_id AND b.team=g.team)
         """, (season, team, day)).fetchone()[0]
     stats["context"] = arena_context.box_context(rows, stats["rotation"], day)
+    try:
+        with conn.transaction():
+            prior = prior_threes(conn, season, [p["player_id"] for p in stats["rotation"]])
+        for p in stats["rotation"]:
+            p["prior3"] = prior.get(p["player_id"])
+    except Exception:
+        logging.exception("Earlier three-point shooting unavailable for %s", team)
     if injuries and cutoff:
         try:
             with conn.transaction():
@@ -178,10 +198,40 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
     return {**schedule(conn, season, team, day), **stats}
 
 
+def prior_threes(conn, season, ids):
+    """player -> [3P%, attempts] over the three seasons before this one, regular season. A better guide to how he will
+    shoot than this season so far: scripts/backtest_threes.py."""
+    year = int(season[:4])
+    before = [f"{y}-{(y+1)%100:02d}" for y in range(year-3, year)]
+    return {pid: [pct(made, tried), tried] for pid, made, tried in conn.execute("""
+        SELECT player_id, sum(fg3m), sum(fg3a) FROM (
+            SELECT *, bool_or(team='TOT') OVER (PARTITION BY player_id, season) AS has_total
+            FROM core.player_season WHERE player_id=ANY(%s) AND season=ANY(%s) AND season_type='regular') s
+        WHERE NOT has_total OR team='TOT' GROUP BY player_id HAVING sum(fg3a) >= 50""", (ids, before))}
+
+
+# What scripts/backtest_threes.py found on this season's games through Dec 23, 2026.
+THREES_NOTE = ("Three-point spells rarely last: this season teams' last-10 swings barely carried into the next game, "
+               "and players' previous three seasons predicted their 3P% better than the season so far. "
+               "Judge shooting by the longer record.\n")
+
+# How often regulars played by their status in the NBA's official report, Oct 20 - Dec 23, 2026: the last report before
+# T-24h (early round) and before T-55m (final round) of 449 games against the box scores.
+_RATES = "Regulars (15+ MPG) who played, by official status {when}, Oct 20-Dec 23, 2026: {rates}. Weigh the scenarios by these rates.\n"
+OFFICIAL_RATES = {
+    "early": _RATES.format(when="the evening before", rates=
+                           "Out 0 of 566, Doubtful 3 of 33, Questionable 192 of 328 (59%), Probable 59 of 67 (88%), Available 63 of 64, "
+                           "not listed 97%"),
+    "final": _RATES.format(when="an hour before tipoff", rates=
+                           "Out 0 of 1071, Doubtful 0 of 10, Questionable 91 of 130 (70%; second night of a back-to-back 17 of 33), "
+                           "Probable 39 of 41 (95%), Available 303 of 308, not listed 98%"),
+}
+
+
 def chance(injury, day):
-    """What a listed player's status and expected return say about a game on `day`: "uncertain" (day-to-day or
-    questionable, or out but due back by then), "later" (day-to-day but due back only afterwards), else None.
-    Through Dec 23, 2026 these played 268 of 503, 60 of 129 and 1 of 13 times; players out for longer 2 of 978."""
+    """What a listed player's status says about a game on `day`: "uncertain" (questionable or day-to-day, or on ESPN's
+    list out but due back by then), "later" (day-to-day but due back only afterwards), else None. On ESPN's list these
+    played 268 of 503, 60 of 129 and 1 of 13 times through Dec 23, 2026; players out for longer 2 of 978."""
     status, back = (injury["status"] or "").lower(), injury.get("return_date") or ""
     if status in opportunity.UNCERTAIN:
         return "later" if back > day.isoformat() else "uncertain"
@@ -212,7 +262,7 @@ def scenarios(team, injuries, day):
 
 
 def uncertain_record(conn, season, day):
-    """How often players listed as uncertain before tipoff (see chance) played in this season's games before `day`:
+    """How often players ESPN lists as uncertain before tipoff (see chance) played in this season's games before `day`:
     [played, listed], from the list stored with each game's prediction snapshot, the last one before tipoff, and the box
     score. Regulars only, since a deep bench player often stays on the bench when healthy, split by rest; day-to-day
     players due back only after the game are counted apart, whatever their role."""
@@ -227,7 +277,7 @@ def uncertain_record(conn, season, day):
           FROM live.prediction_snapshot s CROSS JOIN LATERAL (
               SELECT lower(x->>'status') AS status, (x->>'return_date')::date AS back, x->>'team' AS team,
                      (x->>'min')::float AS min, (x->>'player_id')::bigint AS player_id
-              FROM jsonb_array_elements(s.injuries) x) i
+              FROM jsonb_array_elements(s.injuries) x WHERE x->>'official' IS DISTINCT FROM 'true') i
           WHERE s.season=%s AND s.game_date < %s
             AND (i.status=ANY(%s) OR i.status=ANY(%s) AND i.back <= s.game_date)
             AND EXISTS (SELECT FROM live.player_game b WHERE b.game_id=s.game_id AND b.team=i.team AND b.min > 0)

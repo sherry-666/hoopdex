@@ -17,7 +17,7 @@ class Freshness(unittest.TestCase):
                     date="2026-12-20", playoffs=False, head_to_head=[], matchups=[]))
         self.assertEqual(ai_arena.PROMPT_VERSION, "v9")
         for phrase in ("Use only this pregame brief", "from memory", "2026-12-17", "without player boxes 2",
-                       "availability unconfirmed", "last synced (ET): unknown"):
+                       "availability unconfirmed", "has not filed the official report for this game yet"):
             self.assertIn(phrase, prompt)
 
     def test_refusal_does_not_erase_injuries_or_retry(self):
@@ -27,6 +27,19 @@ class Freshness(unittest.TestCase):
                 live.update_injuries(conn, {})
             call.assert_called_once()
         conn.execute.assert_not_called()
+
+    def test_each_injury_source_may_fail_alone(self):
+        stored = (["Someone New"], {"report": "Injury-Report_x.pdf", "teams": 4, "pending": []})
+        with patch.object(live, "update_injuries", side_effect=RuntimeError("HTTP 403")), \
+                patch.object(live, "update_official", return_value=stored):
+            self.assertEqual(live.update_injuries_any(Mock(), {}), (None, ["Someone New"], "nba Injury-Report_x.pdf"))
+        with patch.object(live, "update_injuries", return_value=(90, [])), \
+                patch.object(live, "update_official", side_effect=RuntimeError("no report")):
+            self.assertEqual(live.update_injuries_any(Mock(), {}), (90, [], "espn"))
+        with patch.object(live, "update_injuries", side_effect=RuntimeError("HTTP 403")), \
+                patch.object(live, "update_official", side_effect=RuntimeError("no report")):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 403; no report"):
+                live.update_injuries_any(Mock(), {})
 
     def test_partial_box_remains_retryable(self):
         conn = Mock()

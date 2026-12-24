@@ -18,6 +18,8 @@ import unicodedata
 from zoneinfo import ZoneInfo
 
 import requests
+from psycopg.rows import dict_row, tuple_row
+from psycopg.types.json import Jsonb
 
 from ballstats.cli import current_season
 
@@ -117,46 +119,121 @@ def nba_team_names() -> dict[str, str]:
     return names
 
 
-def nba_report_rows(conn, index: dict[str, int], now: dt.datetime | None = None) -> tuple[list[tuple], list[str], dict]:
-    """live.injury rows built from the NBA's official report (nba_injury.py) on top of the stored ESPN list: teams in the
-    report get its entries (their first game in it), every other team keeps its stored rows."""
+def update_official(conn, index: dict[str, int], now: dt.datetime | None = None) -> tuple[list[str], dict]:
+    """Store the NBA's official injury report (nba_injury.py) in live.injury_report: each team's list for each game in
+    it that has not tipped off yet, so what stays is the last one before the game. Returns the names without an NBA id
+    and what was stored."""
     from ballstats import nba_injury
 
     pdf, published, url = nba_injury.latest(session, now)
-    entries, pending = nba_injury.parse(pdf, nba_team_names())
-    if not any(e["team"] for e in entries):
-        log.error("NBA report %s gave no rows; its first lines:\n%s", url.rsplit("/", 1)[-1], nba_injury.describe(pdf))
-        raise RuntimeError(f"NBA report {url.rsplit('/', 1)[-1]} gave no rows; keeping the old list")
-    first_game: dict[str, str] = {}
-    for e in entries:
-        if e["team"]:
-            first_game.setdefault(e["team"], e["matchup"])
-    covered = set(first_game) - pending
-    stored = conn.execute(
-        "SELECT espn_id, player_id, name, team, status, body_part, detail, side, return_date, short_comment, long_comment,"
-        " reported_at FROM live.injury").fetchall()
-    old = {norm(r[2]): r for r in stored}
-    rows = [r for r in stored if r[3] not in covered]
-    unmatched = []
-    for e in entries:
-        if e["team"] not in covered or e["matchup"] != first_game[e["team"]] or e["status"] == "Available" \
-                or any(e["reason"].startswith(x) for x in nba_injury.NOT_INJURIES):
+    name = url.rsplit("/", 1)[-1]
+    rows, pending = nba_injury.parse(pdf, nba_team_names())
+    if not rows and not pending:
+        log.error("NBA report %s gave no rows; its first lines:\n%s", name, nba_injury.describe(pdf))
+        raise RuntimeError(f"NBA report {name} gave no rows; keeping the stored lists")
+    unmatched, teams = [], 0
+    for (day, team), players in nba_injury.filings(rows, pending).items():
+        for p in players:
+            key = norm(p["name"])
+            p["player_id"] = index.get(nba_injury.SPELLING.get(key, key))
+            if p["player_id"] is None and not p["reason"].startswith(nba_injury.G_LEAGUE):
+                unmatched.append(p["name"])
+        teams += conn.execute(
+            "INSERT INTO live.injury_report (game_date, team, published_at, players) SELECT %s, %s, %s, %s WHERE EXISTS ("
+            " SELECT FROM live.game WHERE team = %s AND game_date = %s AND NOT completed AND tipoff > now())"
+            " ON CONFLICT (game_date, team) DO UPDATE SET published_at = excluded.published_at, players = excluded.players"
+            " WHERE injury_report.published_at <= excluded.published_at",
+            (day, team, published, Jsonb(players), team, day)).rowcount
+    return unmatched, {"report": name, "teams": teams, "pending": sorted({str(r["team"]) for r in pending})}
+
+
+OUT = ("Out", "Suspension")   # ESPN's statuses for a player who is not playing
+
+
+def merged(espn: list[dict], filed: list[dict] | None, day: dt.date) -> list[dict]:
+    """A team's injury list for its game on `day`. Once the team has filed in the NBA's official report (`filed`, the
+    players of live.injury_report; None = not yet) that is the list: whoever is on it has that status, the rest play.
+    ESPN's entries (`espn`, rows of live.injury) add the return date and the notes where they agree with it, and the
+    players ESPN has out beyond the game whom the report leaves out (2 of 24 such players played, Oct 20 - Dec 23, 2026).
+    Entries from the report have official=True and its reason."""
+    from ballstats import nba_injury
+
+    if filed is None:
+        return espn
+
+    def gone(e):
+        return e["status"] in OUT and not (e["return_date"] and e["return_date"] <= day)
+
+    known = {norm(e["name"]): e for e in espn}
+    by_id = {e["player_id"]: norm(e["name"]) for e in espn if e["player_id"]}
+    out = []
+    for p in filed:
+        e = known.pop(by_id.get(p["player_id"], norm(p["name"])), None) or {}
+        agree = bool(e) and gone(e) == (p["status"] == "Out")
+        entry = {**e, "player_id": p["player_id"], "name": e.get("name") or p["name"], "status": p["status"],
+                 "return_date": e["return_date"] if agree and p["status"] == "Out" else None,
+                 "official": True, "reason": nba_injury.short(p["reason"])}
+        if not agree:   # written about something else, or before the team decided
+            entry.update({k: None for k in ("short_comment", "long_comment") if k in entry})
+        out.append(entry)
+    return out + [e for e in known.values() if gone(e)]
+
+
+def official_lists(conn, games: list[tuple[str, dt.date]]) -> dict[tuple[str, dt.date], tuple[list[dict], dt.datetime]]:
+    """(team, game date) -> the players it listed and when the report was published, for the teams that have filed."""
+    wanted = set(games)
+    cur = conn.cursor(row_factory=tuple_row)
+    cur.execute("SELECT team, game_date, players, published_at FROM live.injury_report WHERE game_date = ANY(%s)",
+                (sorted({day for _, day in wanted}),))
+    return {(team, day): (players, at) for team, day, players, at in cur if (team, day) in wanted}
+
+
+ESPN_ENTRY = ("player_id, name, team, status, body_part, detail, side, return_date, short_comment, long_comment,"
+              " reported_at, updated_at")
+
+
+def game_injuries(conn, team: str, day: dt.date) -> tuple[list[dict], dt.datetime | None]:
+    """The team's injury list for its game on `day` (merged), and when the official report behind it was published:
+    None while the list is ESPN's."""
+    cur = conn.cursor(row_factory=dict_row)
+    espn = cur.execute(f"SELECT {ESPN_ENTRY} FROM live.injury WHERE team = %s", (team,)).fetchall()
+    filed, at = official_lists(conn, [(team, day)]).get((team, day), (None, None))
+    return merged(espn, filed, day), at
+
+
+def current_injuries(conn) -> dict[int, dict]:
+    """player -> his entry now, for the player and team pages: ESPN's list, and on top the official report for each team's
+    next game or the one being played. Entries from the report name that game (`game`: date, opp, home, published_at)."""
+    from ballstats import nba_injury
+
+    cur = conn.cursor(row_factory=dict_row)
+    by_team: dict[str | None, list[dict]] = {}
+    found: dict[int, dict] = {}
+    for e in cur.execute(f"SELECT DISTINCT ON (player_id) {ESPN_ENTRY} FROM live.injury WHERE player_id IS NOT NULL"
+                         " ORDER BY player_id, reported_at DESC NULLS LAST"):
+        by_team.setdefault(e["team"], []).append(e)
+        found[e["player_id"]] = e
+    upcoming = cur.execute("SELECT DISTINCT ON (team) team, opp, home, game_date FROM live.game WHERE NOT completed"
+                           " AND tipoff > now() - interval '4 hours' ORDER BY team, tipoff").fetchall()
+    filed = official_lists(conn, [(g["team"], g["game_date"]) for g in upcoming])
+    for g in upcoming:
+        players, at = filed.get((g["team"], g["game_date"]), (None, None))
+        if players is None:
             continue
-        key = norm(e["player"])
-        pid = index.get(key)
-        if pid is None:
-            unmatched.append(e["player"])
-        prev = old.get(key)
-        if prev and prev[3] == e["team"]:
-            rows.append((prev[0], pid, prev[2], e["team"], e["status"], prev[5], prev[6], prev[7],
-                         prev[8] if e["status"] == "Out" else None, prev[9], prev[10], published))
-        else:
-            part, detail, side = nba_injury.reason_parts(e["reason"])
-            rows.append((nba_injury.synthetic_id(pid, e["player"]), pid, e["player"], e["team"], e["status"], part, detail,
-                         side, None, e["reason"] or None, None, published))
-    info = {"report": url.rsplit("/", 1)[-1], "teams": len(covered), "listed": sum(1 for r in rows if r[3] in covered),
-            "pending": sorted(t for t in pending if t)}
-    return rows, unmatched, info
+        espn = by_team.get(g["team"], [])
+        for e in espn:
+            found.pop(e["player_id"], None)
+        for e in merged(espn, players, g["game_date"]):
+            if e["player_id"] is None or e["status"] == "Available" or e.get("reason") == nba_injury.G_LEAGUE:
+                continue
+            if e.get("official"):
+                if e["reason"]:
+                    part, side = nba_injury.body_part(e["reason"])
+                    e.update(body_part=part, side=side, detail=None)
+                e.update(team=g["team"], updated_at=at, reported_at=at,
+                         game={"date": g["game_date"], "opp": g["opp"], "home": g["home"], "published_at": at})
+            found[e["player_id"]] = e
+    return found
 
 
 def write_injuries(conn, rows: list[tuple]) -> None:
@@ -176,20 +253,28 @@ def write_injuries(conn, rows: list[tuple]) -> None:
                 status=excluded.status,body_part=excluded.body_part,detail=excluded.detail""")
 
 
-def update_injuries_any(conn, index: dict[str, int]) -> tuple[int, list[str], str]:
-    """ESPN's injury report; when ESPN refuses, the NBA's official one for the teams it covers. Returns
-    (rows, unmatched names, source)."""
+def update_injuries_any(conn, index: dict[str, int]) -> tuple[int | None, list[str], str]:
+    """Both injury sources: ESPN's list (every team, with expected return dates) and the NBA's official report (each
+    team's word on its next game). Either may fail, its stored rows then stay; raises if both do. Returns (ESPN rows,
+    unmatched names, sources)."""
+    n, missed, sources, errors = None, [], [], []
     try:
         n, missed = update_injuries(conn, index)
-        return n, missed, "espn"
+        sources.append("espn")
     except Exception as e:
-        log.warning("ESPN injuries unavailable (%s); trying the NBA's official report", e)
-        rows, missed, info = nba_report_rows(conn, index)
-        if not rows:
-            raise RuntimeError(f"ESPN refused and the NBA report gave nothing ({info}); keeping the old list") from e
-        write_injuries(conn, rows)
-        log.info("injuries from the NBA report: %s", info)
-        return len(rows), missed, f"nba {info['report']}"
+        log.warning("ESPN injuries unavailable, keeping its last list: %s", e)
+        errors.append(e)
+    try:
+        names, info = update_official(conn, index)
+        missed = missed + names
+        sources.append(f"nba {info['report']}")
+        log.info("official injury report: %s", info)
+    except Exception as e:
+        log.warning("The NBA's injury report is unavailable, keeping the stored lists: %s", e)
+        errors.append(e)
+    if not sources:
+        raise RuntimeError(f"no injury source answered: {'; '.join(map(str, errors))}")
+    return n, missed, " + ".join(sources)
 
 
 def split_made(s: str) -> tuple[int | None, int | None]:

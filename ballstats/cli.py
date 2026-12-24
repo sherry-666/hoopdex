@@ -256,26 +256,28 @@ def cmd_schedule_update(args) -> int:
 
 
 def cmd_nba_injury_report(args) -> int:
-    """Read the NBA's official injury report and show what it would write to live.injury. Writes nothing."""
-    from collections import Counter
+    """Read the NBA's newest official injury report and show who each team lists. Uses no database, writes nothing."""
+    from ballstats import live, nba_injury
 
-    from ballstats import live
-
-    conn = db.connect()
-    rows, unmatched, info = live.nba_report_rows(conn, live.player_index(conn))
-    print("nba-injury-report:", info)
-    print("statuses:", dict(Counter(r[4] for r in rows)))
-    print("unmatched names:", unmatched)
-    for r in rows[-args.show:]:
-        print("  ", r[3], r[2], r[4], r[5], r[6], r[8])
+    pdf, _, url = nba_injury.latest(live.session)
+    rows, pending = nba_injury.parse(pdf, live.nba_team_names())
+    print("nba-injury-report:", url.rsplit("/", 1)[-1])
+    for (day, team), players in nba_injury.filings(rows, pending).items():
+        print(day, team, "; ".join(f"{p['name']} {p['status']} ({nba_injury.short(p['reason'])})" for p in players) or "nobody listed")
+    for r in pending:
+        print(r["date"], r["team"], "not submitted yet")
     return 0
 
 
 def cmd_snapshot(args) -> int:
-    from ballstats import predict, push
+    from ballstats import live, predict, push
 
     conn = db.connect()
     db.init_schema(conn)
+    try:       # teams file and change their lists until tipoff, and this run may be the last one before it
+        print("injury report:", live.update_official(conn, live.player_index(conn))[1])
+    except Exception as e:
+        log.warning("the NBA's injury report is unavailable, predicting with the stored lists: %s", e)
     print("snapshot:", predict.snapshot(conn), "games")
     try:       # notifications go by the predictions just stored; a problem there must not fail the snapshot
         print("push:", push.run(conn))
@@ -324,7 +326,7 @@ def cmd_ai_predict(args) -> int:
             pick = "abstained: " + str(a["error"]) if a["abstained"] else f'{a["winner"]} {a["home_win_prob"]:.2f} {a["reason"]}'
             print(f'{a["matchup"]:12} {a["final"]:8} {a["model"]:32} {"OK " if a["correct"] else "-- "} ${a["cost_usd"]:.5f}  {pick}')
         return 0
-    if not conn.execute("SELECT to_regclass('live.ai_repick')").fetchone()[0]:
+    if not all(conn.execute("SELECT to_regclass('live.ai_repick'), to_regclass('live.injury_report')").fetchone()):
         db.init_schema(conn)
     print("ai-predict:", ai_arena.run(conn, force=args.force))
     return 0
@@ -402,8 +404,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("schedule-update", help="schedule and scores, injury report and standings from ESPN (the hourly cron job)")
 
-    nir_p = sub.add_parser("nba-injury-report", help="read the NBA's official injury report (the backup for ESPN's) and show what it would store; writes nothing")
-    nir_p.add_argument("--show", type=int, default=40, help="print this many of the resulting rows")
+    sub.add_parser("nba-injury-report", help="read the NBA's newest official injury report and show who each team lists; writes nothing")
 
     sub.add_parser("snapshot", help="store the predictions of today's and the next 3 days' games with every input, games that have tipped off left as they are (the hourly cron job)")
 

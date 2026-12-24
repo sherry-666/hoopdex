@@ -21,6 +21,16 @@ CREATE TABLE IF NOT EXISTS live.injury (
 );
 CREATE INDEX IF NOT EXISTS injury_player_idx ON live.injury (player_id);
 
+-- The NBA's official injury report (ballstats/nba_injury.py), one row per team and game: everyone the team listed, as
+-- last published before tipoff. An empty list: the team reported nobody. No row: it had not filed.
+CREATE TABLE IF NOT EXISTS live.injury_report (
+    game_date    date NOT NULL,           -- US Eastern calendar date
+    team         text NOT NULL,
+    published_at timestamptz NOT NULL,    -- of the report
+    players      jsonb NOT NULL,          -- [{player_id (null if unmatched), name, status, reason}]
+    PRIMARY KEY (game_date, team)
+);
+
 -- One row per player per finished game; players who sat out have dnp_reason instead of stats.
 CREATE TABLE IF NOT EXISTS live.player_game (
     player_id    bigint NOT NULL,

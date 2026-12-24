@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GamePrediction, GameReview, LiveScore, ShotLine, useAiPicks } from "../api";
 import { useLang } from "../i18n";
+import { injuryStatus } from "../labels";
 import { tally } from "../votes";
 import { nickname, playerName } from "../teams";
 import { TeamLogo } from "./comic";
@@ -26,16 +27,35 @@ function Row({ label, wide, children }: { label: string; wide?: boolean; childre
   return <div className="gc-row" data-wide={wide}><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function Injuries({ p, team }: { p: GamePrediction; team: string }) {
-  const { t, lang } = useLang();
+/** Where the two injury lists come from: the NBA's official report, or ESPN for a team that has not filed it yet. */
+export function InjurySource({ p }: { p: GamePrediction }) {
+  const { lang } = useLang();
   const zh = lang === "zh";
+  if (!p.injury_report) return null;
+  const times = [p.away, p.home].map((team) => p.injury_report![team]).filter((x): x is string => !!x);
+  const waiting = [p.away, p.home].filter((team) => !p.injury_report![team]);
+  const at = times.length && new Date(Math.max(...times.map((x) => +new Date(x)))).toLocaleString(zh ? "zh-CN" : "en-US",
+    { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const who = waiting.map((team) => nickname(team, lang)).join(zh ? "和" : " and ");
+  return (
+    <small className="note">
+      {at && (zh ? `NBA 官方伤病报告，${at} 发布。` : `NBA official injury report, ${at}. `)}
+      {who && (zh ? `${who}还没交官方报告，先用 ESPN 名单。` : `${who}: ESPN’s list until the team files its official report.`)}
+    </small>
+  );
+}
+
+function Injuries({ p, team }: { p: GamePrediction; team: string }) {
+  const { lang } = useLang();
+  const zh = lang === "zh";
+  // The best players first; the ones who will probably play come last.
   const hurt = (p.injuries ?? []).filter((i) => i.team === team && i.available < 1)
-    .sort((x, y) => (y.ovr ?? 0) - (x.ovr ?? 0));
+    .sort((x, y) => Number(x.status === "Probable") - Number(y.status === "Probable") || (y.ovr ?? 0) - (x.ovr ?? 0));
   return (
     <div>
       <b>{nickname(team, lang)}</b>{zh ? "：" : ": "}
       {hurt.length === 0 ? (zh ? "无" : "none") : hurt.slice(0, INJURIES_SHOWN)
-        .map((i) => `${playerName(i.name, lang)}${zh ? "（" : " ("}${i.available === 0 ? t("伤停") : t("出战成疑")}${zh ? "）" : ")"}`)
+        .map((i) => `${playerName(i.name, lang)}${zh ? "（" : " ("}${injuryStatus(i.status, lang)}${zh ? "）" : ")"}`)
         .join(zh ? "、" : ", ")}
       {hurt.length > INJURIES_SHOWN && (zh ? ` 等 ${hurt.length} 人` : ` +${hurt.length - INJURIES_SHOWN} more`)}
     </div>
@@ -101,6 +121,7 @@ export function AnswerCard({ p, live, review }: { p: GamePrediction; live?: Live
         {!winner && <Row label={zh ? "关键伤病" : "Key injuries"}>
           <Injuries p={p} team={p.away} />
           <Injuries p={p} team={p.home} />
+          <InjurySource p={p} />
         </Row>}
       </dl>
     </section>
@@ -144,7 +165,7 @@ export function ReviewPanel({ r }: { r: GameReview }) {
             <h3>{zh ? "赛前伤病和实际出场" : "Injury report vs who played"}</h3>
             <table className="data"><thead><tr><th>{zh ? "球员" : "Player"}</th><th>{zh ? "赛前" : "Before"}</th><th>{zh ? "实际" : "Game"}</th></tr></thead>
               <tbody>{r.injuries.map((i) => <tr key={i.player_id}>{who(i)}
-                <td>{i.expected === "out" ? (zh ? "缺阵" : "Out") : zh ? "出战成疑" : "Day-to-day"}</td>
+                <td>{injuryStatus(i.status, lang)}</td>
                 <td>{i.played ? (zh ? `出场 ${i.min} 分钟` : `${i.min} min`) : zh ? "未出场" : "Did not play"}</td></tr>)}</tbody>
             </table>
           </div>}
