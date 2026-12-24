@@ -13,15 +13,15 @@ function market(t, history, closed = false) {
   return fetchMarket("WAS", "BKN", "2026-12-20");
 }
 
-test("home token, sorted v2 points and pregame cutoff", async t => {
+test("home token, sorted v2 points and a pregame price without the odd one at tipoff", async t => {
   const start = Date.parse("2026-12-20T20:00:00Z") / 1000;
-  const m = await market(t, {data: [{timestamp: start+5, price: 1}, {timestamp: start-5, price: 0.51}]}, true);
+  const m = await market(t, {data: [{timestamp: start+600, price: 1}, {timestamp: start, price: 0.255}, {timestamp: start-600, price: 0.51}]}, true);
   assert.equal(globalThis.fetch.mock.calls[1].arguments[0],
     "https://data-api.polymarket.com/v2/prices-history?tokenId=home&interval=max&bucketSeconds=600");
   assert.equal(m.closed, true);
   assert.equal(m.start, start);
   assert.equal(m.pregame, 0.51);
-  assert.deepEqual(m.history, [[start-5,0.51],[start+5,1]]);
+  assert.deepEqual(m.history, [[start-600,0.51],[start+600,1]]);
 });
 for (const [name, response] of [["timeout", new Error("timeout")], ["empty", {data: []}]]) {
   test(name + " keeps the live quote separate from the pregame price", async t => {

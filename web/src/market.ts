@@ -22,21 +22,22 @@ export async function fetchMarket(away: string, home: string, date: string): Pro
   if (!mk) return null;
   // Moneyline outcomes and tokens are in away/home order.
   const quote = Number(JSON.parse(mk.outcomePrices || "[]")[1] ?? NaN);
+  const iso: string = (mk.gameStartTime ?? ev.startTime).replace(" ", "T");
+  const start = Math.floor(new Date(/[Zz]|[+-]\d\d(:\d\d)?$/.test(iso) ? iso.replace(/([+-]\d\d)$/, "$1:00") : `${iso}Z`).getTime() / 1000);
   let history: GameMarket["history"] = [];
   try {
     const token = JSON.parse(mk.clobTokenIds)[1];
     const { data } = await polymarket<{ data: { timestamp: number; price: number }[] }>(
       `https://data-api.polymarket.com/v2/prices-history?tokenId=${token}&interval=max&bucketSeconds=600`
     );
-    history = data.filter(h => Number.isFinite(h.timestamp) && Number.isFinite(h.price) && h.price >= 0 && h.price <= 1)
+    // Open orders are cancelled at tipoff, so the price recorded in that minute is halfway to 0 or 1: leave it out.
+    history = data.filter(h => Math.abs(h.timestamp - start) > 60 && Number.isFinite(h.timestamp) && Number.isFinite(h.price) && h.price >= 0 && h.price <= 1)
       .map((h): [number, number] => [h.timestamp, Math.round(h.price * 10000) / 10000])
       .sort(([a], [b]) => a - b);
   } catch {
     // Gamma still provides a live quote when the history service is unavailable.
   }
   const current = quote >= 0 && quote <= 1 ? quote : history.at(-1)?.[1] ?? null;
-  const iso: string = (mk.gameStartTime ?? ev.startTime).replace(" ", "T");
-  const start = Math.floor(new Date(/[Zz]|[+-]\d\d(:\d\d)?$/.test(iso) ? iso.replace(/([+-]\d\d)$/, "$1:00") : `${iso}Z`).getTime() / 1000);
   const before = history.filter(([t]) => t <= start);
   return {
     url: `https://polymarket.com/event/${slug}`, start, closed: !!(ev.closed || mk.closed || ev.ended), volume: ev.volume ?? null,
