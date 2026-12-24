@@ -76,6 +76,13 @@ const UI_EN: Record<string, string> = {
   "赛季最佳防守球员": "Best defensive players", "（{season} · 防守评分）": "({season} · defense rating)",
   // injuries and recent games
   "助威": "Hype",
+  "球员内容": "Player sections", "概览": "Overview", "能力": "Ability", "比赛": "Games", "明天": "Tomorrow", "看预测": "Prediction",
+  "本季 {n} 场，场均": "{n} games this season, averaging", "{season} 赛季 {n} 场，场均": "{n} games in {season}, averaging",
+  "{n} 分": "{n} points", "。": ". ", "{what}全联盟最高。": "{what}: first in the league. ",
+  "{what}超过全联盟 {p}% 的球员。": "{what}: better than {p}% of the league. ",
+  "每 36 分钟{what}": "{what} per 36", "最近 {n} 场场均": "Last {n} games:", "，球队 {w} 胜 {l} 负。": " a game, team {w}-{l}.",
+  "近 {n} 场得分": "Points, last {n} games", "柱高是得分；黄色赢球，灰色输球。": "Bar height is points. Yellow: won, grey: lost.",
+  "真实命中%": "TS%", "还没有比赛记录。": "No games on record yet.",
   "点太快了，歇一会儿再来。": "Too fast, give it a moment.",
   "伤停": "Out", "出战成疑": "Day-to-day", "预计 {date} 前后复出": "Expected back around {date}",
   "来源 ESPN，{date} 更新。": "Source: ESPN, updated {date}.", "近期比赛": "Recent games", "日期": "Date", "对手": "Opponent",

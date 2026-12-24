@@ -10,7 +10,8 @@ import { GamePrediction, LiveScore, MatchupItem, TeamCompare, TeamPageData, Team
 import { Failed, Loading, Portrait, TeamLogo } from "../components/comic";
 import { OffDef, OvrBadge } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
-import { GameTab, gameTabs, openTab } from "../gameTabs";
+import { Tabs } from "../components/Tabs";
+import { GameTab, gameTabs } from "../gameTabs";
 import { playerName, teamName } from "../teams";
 import { InjuryMark } from "./TeamPage";
 
@@ -21,25 +22,11 @@ const TAB_LABELS: Record<GameTab, [string, string]> = {
   review: ["复盘", "Review"], analysis: ["分析", "Analysis"], form: ["近况", "Form"], teams: ["阵容", "Teams"], ai: ["AI", "AI picks"],
 };
 
-/** The sections of a game page under the answer card, one at a time. The open one is in the address (?tab=), and the
- *  others stay mounted, so what was opened or ticked in them is kept. */
 function GameTabs({ sections }: { sections: Partial<Record<GameTab, ReactNode>> }) {
   const { lang } = useLang();
-  const [params, setParams] = useSearchParams();
-  const tabs = gameTabs(!!sections.analysis, !!sections.review);
-  const open = openTab(params.get("tab"), tabs);
-  const pick = (tab: GameTab) => setParams((old) => { const next = new URLSearchParams(old); next.set("tab", tab); return next; },
-    { replace: true, preventScrollReset: true });
-  return (
-    <>
-      <div className="seg seg-lg gc-tabs" role="group" aria-label={lang === "zh" ? "比赛内容" : "Game sections"}>
-        {tabs.map((tab) => (
-          <button key={tab} type="button" aria-pressed={tab === open} onClick={() => pick(tab)}>{TAB_LABELS[tab][lang === "zh" ? 0 : 1]}</button>
-        ))}
-      </div>
-      {tabs.map((tab) => <div key={tab} className="gc-tab" hidden={tab !== open}>{sections[tab]}</div>)}
-    </>
-  );
+  const at = lang === "zh" ? 0 : 1;
+  return <Tabs label={at ? "Game sections" : "比赛内容"}
+    tabs={gameTabs(!!sections.analysis, !!sections.review).map((id) => ({ id, title: TAB_LABELS[id][at], body: sections[id] }))} />;
 }
 
 function Head({ data, team, align }: { data: TeamPageData; team: string; align: "left" | "right" }) {

@@ -4,12 +4,15 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CareerLine, Injury, num, pct, Side, SIDE_LABEL, seriesColor, useCareer, useDefaultSeason, usePlayer, usePlayerSeasons, usePlayerUp, postPlayerUp, useRecentGames, useSeasons } from "../api";
-import { Burst, TeamLink, Failed, Loading, MixBar, Portrait, PowerBubble, SeasonSelect } from "../components/comic";
+import { Burst, TeamLink, Failed, Loading, MixBar, PowerBubble, SeasonSelect } from "../components/comic";
 import { useLang, usePageTitle } from "../i18n";
 import { injuryWhere, label } from "../labels";
 import { teamName } from "../teams";
 import { PlayerHonors } from "../components/honors";
-import { FormTag, OffDef, OvrBadge, RatingPanel } from "../components/rating";
+import { PlayerAnswer, PointsBars } from "../components/PlayerAnswer";
+import { RatingPanel } from "../components/rating";
+import { Tabs } from "../components/Tabs";
+import { PlayerTab } from "../playerCard";
 
 const BURSTS: { key: string; title: string; fmt: (v: number) => string; tone: "red" | "yellow" | "blue" }[] = [
   { key: "pts_36", title: "得分 / 36", fmt: (v) => v.toFixed(1), tone: "red" },
@@ -35,140 +38,126 @@ export default function PlayerPage() {
     : playerSeasons.data?.includes(defaultSeason ?? "") ? defaultSeason : playerSeasons.data?.[0];
   const q = usePlayer(season, id);
   const career = useCareer(id);
+  const recent = useRecentGames(id);
   usePageTitle(q.data ? t("{name} 的打法原型与超能力 · NBA {season}", { name: q.data.name, season: season ?? "" }) : undefined);
   const seasonInfos = allSeasons.data?.filter((s) => playerSeasons.data?.includes(s.season));
   if (q.isLoading || !season) return <Loading what="球员档案" />;
   if (q.error || !q.data) return <Failed error={q.error ?? "没有这名球员"} />;
   const p = q.data;
   const off = p.roles.offense;
+  const current = season === defaultSeason;   // form and the next game belong to the season being played
   const powers = [...p.powers.filter((x) => x.side === "offense"), ...p.powers.filter((x) => x.side === "defense")];
 
   return (
     <>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <p className="note" style={{ margin: 0 }}><Link to={`/players?season=${season}`}>{t("← 球员名册")}</Link></p>
-        <SeasonSelect value={season} seasons={seasonInfos} onChange={(s) => setParams({ season: s }, { replace: true })} />
+        <SeasonSelect value={season} seasons={seasonInfos} onChange={(s) => setParams((old) => { const next = new URLSearchParams(old); next.set("season", s); return next; }, { replace: true })} />
       </div>
-      <div style={{ display: "grid", gap: 24, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", alignItems: "start" }}>
-        <section className="panel" style={{ padding: 10 }}>
-          <Portrait id={p.player_id} name={p.name} archetype={off?.mix[0]?.id} play="view" />
-          <div style={{ display: "flex", justifyContent: "center", marginTop: 14, marginBottom: 6 }}><UpButton id={p.player_id} /></div>
-        </section>
-        <section className="panel" style={{ gridColumn: "span 2", display: "flex", flexDirection: "column", gap: 14 }}>
-          <span className="caption">{t("{season} 赛季 · {family}", { season, family: off ? name(off.family) : t("未分类") })}</span>
-          <div className="row" style={{ marginTop: 10, gap: 16, flexWrap: "nowrap", alignItems: "center" }}>
-            <h1 className="hero-name">{p.name}</h1>
-            <OvrBadge ovr={p.rating?.ovr} size={64} />
-            <FormTag adj={p.rating?.detail.form?.adj_ovr} full />
-            <OffDef off={p.rating?.off} def={p.rating?.def} size={18} />
-          </div>
-          <div className="row">
-            <span className="tag"><TeamLink team={p.team} season={season} long /></span>
-            <span className="tag">{t("{n} 场", { n: p.gp })}</span>
-            <span className="tag">{t("{n} 分钟", { n: p.minutes.toLocaleString() })}</span>
-            {off && <span className="tag" style={{ background: seriesColor(off.mix[0].id), color: "#fff", borderColor: "var(--ink)" }}>{name(off.style)}</span>}
-          </div>
-          {p.injury && season === playerSeasons.data?.[0] && <InjuryBanner injury={p.injury} />}
-          {off?.blend_weight != null ? (
-            <p className="bubble" style={{ "--bubble-edge": "var(--pop-yellow)", margin: 0 } as React.CSSProperties}>
-              {t("赛季初过渡值：定位、超能力和评分按本赛季 {w} + {prior} 赛季 {pw} 合成，本赛季打得越多，占比越高。", {
-                w: `${Math.round(off.blend_weight * 100)}%`, prior: off.prior_season ?? "", pw: `${Math.round((1 - off.blend_weight) * 100)}%` })}
-            </p>
-          ) : !p.in_fit && (
-            <p className="bubble" style={{ "--bubble-edge": "var(--pop-red)", margin: 0 } as React.CSSProperties}>
-              {t("样本不足：上场不满 500 分钟，定位和超能力只是投影出来的参考，可信度低。")}
-            </p>
-          )}
-          <div>
-            <h2 style={{ fontSize: "var(--size-h2)", marginBottom: 10 }}>{t("超能力")}</h2>
-            {powers.length === 0 && <p className="note">{t("没有哪项打法高出联盟平均 1 个标准差以上：一个均衡型选手。")}</p>}
-            {powers.map((pw) => (
-              <PowerBubble key={pw.feature} power={pw} label={`${t(SIDE_LABEL[pw.side])} · ${label(pw.feature, lang)}`} />
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <PlayerHonors id={id} />
-
-      <RatingPanel rating={p.rating} career={p.career_rating} lines={career.data?.regular ?? []} season={season} />
-      <Opportunity key={"opp"+id+season} id={id} season={season} />
-      <Athleticism key={id+"-"+season} season={season} id={id} />
-
-      <section className="panel">
-        <span className="caption">{t("战力数值")}</span>
-        <div className="row" style={{ justifyContent: "space-around", gap: 18, marginTop: 14 }}>
-          {BURSTS.map((b) => {
-            const v = p.stats[b.key];
-            const rank = p.percentiles[b.key];
-            return (
-              <div key={b.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                <Burst value={v == null ? "—" : b.fmt(v)} label={t(b.title)} tone={b.tone} />
-                <span className="note">{rank == null ? "" : t("超过 {p} 的球员", { p: pct(rank) })}</span>
+      <PlayerAnswer p={p} season={season} current={current} line={career.data?.regular.find((l) => l.season === season)} games={recent.data ?? []}
+        cheer={<UpButton id={p.player_id} />} injury={p.injury && season === playerSeasons.data?.[0] ? <InjuryBanner injury={p.injury} /> : null} />
+      <Tabs<PlayerTab> label={t("球员内容")} tabs={[
+        { id: "overview", title: t("概览"), body: <>
+            {current && <PointsBars games={recent.data ?? []} />}
+            <section className="panel">
+              <span className="caption">{t("超能力")}</span>
+              <div style={{ marginTop: 14 }}>
+                {powers.length === 0 && <p className="note">{t("没有哪项打法高出联盟平均 1 个标准差以上：一个均衡型选手。")}</p>}
+                {powers.map((pw) => (
+                  <PowerBubble key={pw.feature} power={pw} label={`${t(SIDE_LABEL[pw.side])} · ${label(pw.feature, lang)}`} />
+                ))}
               </div>
-            );
-          })}
-        </div>
-        <p className="note" style={{ marginTop: 10 }}>{t("比较对象：{season} 赛季满 500 分钟的球员。计数类按每 36 分钟换算。", { season: p.compare_season })}</p>
-      </section>
-
-      <div className="grid">
-        {(["offense", "defense"] as Side[]).map((side) => {
-          const r = p.roles[side];
-          if (!r) return null;
-          return (
-            <section key={side} className="panel">
-              <span className="caption">{t("{side}风格", { side: t(SIDE_LABEL[side]) })}</span>
-              <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <span style={{ fontFamily: "var(--font-display)", fontSize: 22 }}>{name(r.style)}</span>
-                  <span className="tag">{t("大类：{name}", { name: name(r.family) })}</span>
-                </div>
-                <MixBar mix={r.mix} height={18} />
-                <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 4 }}>
-                  {r.mix.filter((m) => m.weight >= 0.05).map((m) => (
-                    <li key={m.id} className="row" style={{ gap: 6, fontSize: "var(--size-caption)" }}>
-                      <span className="swatch" style={{ background: seriesColor(m.id) }} />{name(m.name)} <b>{pct(m.weight)}</b>
-                    </li>
-                  ))}
-                </ul>
-                <div>
-                  <div className="note" style={{ marginBottom: 6 }}>{t("风格最像的球员（同大类）")}</div>
-                  <div className="row">
-                    {r.similar.map((s) => (
-                      <Link key={s.player_id} to={`/players/${s.player_id}`} className="chip">
-                        {s.name}<span style={{ color: "var(--muted)" }}>{pct(s.similarity)}</span>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              {off?.blend_weight != null ? (
+                <p className="note">
+                  {t("赛季初过渡值：定位、超能力和评分按本赛季 {w} + {prior} 赛季 {pw} 合成，本赛季打得越多，占比越高。", {
+                    w: `${Math.round(off.blend_weight * 100)}%`, prior: off.prior_season ?? "", pw: `${Math.round((1 - off.blend_weight) * 100)}%` })}
+                </p>
+              ) : !p.in_fit && (
+                <p className="note">{t("样本不足：上场不满 500 分钟，定位和超能力只是投影出来的参考，可信度低。")}</p>
+              )}
             </section>
-          );
-        })}
-      </div>
-
-      <section className="panel">
-        <span className="caption">{t("更多数据")}</span>
-        <div className="table-box" style={{ marginTop: 12, maxHeight: "none" }}>
-          <table className="data">
-            <thead><tr><th>{t("指标")}</th><th className="num-col">{t("数值")}</th></tr></thead>
-            <tbody>
-              {MORE.map((k) => {
-                const v = p.stats[k];
-                const isPct = /share|pct|rate|^shot_/.test(k);
+          </> },
+        { id: "ability", title: t("能力"), body: <>
+            <RatingPanel rating={p.rating} career={p.career_rating} lines={career.data?.regular ?? []} season={season} />
+            <section className="panel">
+              <span className="caption">{t("战力数值")}</span>
+              <div className="row" style={{ justifyContent: "space-around", gap: 18, marginTop: 14 }}>
+                {BURSTS.map((b) => {
+                  const v = p.stats[b.key];
+                  const rank = p.percentiles[b.key];
+                  return (
+                    <div key={b.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                      <Burst value={v == null ? "—" : b.fmt(v)} label={t(b.title)} tone={b.tone} />
+                      <span className="note">{rank == null ? "" : t("超过 {p} 的球员", { p: pct(rank) })}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="note" style={{ marginTop: 10 }}>{t("比较对象：{season} 赛季满 500 分钟的球员。计数类按每 36 分钟换算。", { season: p.compare_season })}</p>
+            </section>
+            <div className="grid">
+              {(["offense", "defense"] as Side[]).map((side) => {
+                const r = p.roles[side];
+                if (!r) return null;
                 return (
-                  <tr key={k}><td>{label(k, lang)}</td><td className="num-col">{v == null ? "—" : isPct ? pct(v, 1) : num(v, k.endsWith("cm") || k.endsWith("kg") ? 0 : 1)}</td></tr>
+                  <section key={side} className="panel">
+                    <span className="caption">{t("{side}风格", { side: t(SIDE_LABEL[side]) })}</span>
+                    <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div className="row" style={{ justifyContent: "space-between" }}>
+                        <span style={{ fontFamily: "var(--font-display)", fontSize: 22 }}>{name(r.style)}</span>
+                        <span className="tag">{t("大类：{name}", { name: name(r.family) })}</span>
+                      </div>
+                      <MixBar mix={r.mix} height={18} />
+                      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 4 }}>
+                        {r.mix.filter((m) => m.weight >= 0.05).map((m) => (
+                          <li key={m.id} className="row" style={{ gap: 6, fontSize: "var(--size-caption)" }}>
+                            <span className="swatch" style={{ background: seriesColor(m.id) }} />{name(m.name)} <b>{pct(m.weight)}</b>
+                          </li>
+                        ))}
+                      </ul>
+                      <div>
+                        <div className="note" style={{ marginBottom: 6 }}>{t("风格最像的球员（同大类）")}</div>
+                        <div className="row">
+                          {r.similar.map((s) => (
+                            <Link key={s.player_id} to={`/players/${s.player_id}`} className="chip">
+                              {s.name}<span style={{ color: "var(--muted)" }}>{pct(s.similarity)}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <RecentGames id={p.player_id} />
-
-      <CareerTable id={p.player_id} season={season} />
+            </div>
+            <section className="panel">
+              <span className="caption">{t("更多数据")}</span>
+              <div className="table-box" style={{ marginTop: 12, maxHeight: "none" }}>
+                <table className="data">
+                  <thead><tr><th>{t("指标")}</th><th className="num-col">{t("数值")}</th></tr></thead>
+                  <tbody>
+                    {MORE.map((k) => {
+                      const v = p.stats[k];
+                      const isPct = /share|pct|rate|^shot_/.test(k);
+                      return (
+                        <tr key={k}><td>{label(k, lang)}</td><td className="num-col">{v == null ? "—" : isPct ? pct(v, 1) : num(v, k.endsWith("cm") || k.endsWith("kg") ? 0 : 1)}</td></tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <Athleticism key={id + "-" + season} season={season} id={id} />
+          </> },
+        { id: "games", title: t("比赛"), body: <>
+            <RecentGames id={p.player_id} />
+            <Opportunity key={"opp" + id + season} id={id} season={season} />
+          </> },
+        { id: "career", title: t("生涯"), body: <>
+            <CareerTable id={p.player_id} season={season} />
+            <PlayerHonors id={id} />
+          </> },
+      ]} />
     </>
   );
 }
@@ -271,7 +260,8 @@ function RecentGames({ id }: { id: number }) {
   const { t } = useLang();
   const q = useRecentGames(id);
   const games = q.data ?? [];
-  if (q.isLoading || games.length === 0) return null;
+  if (q.isLoading) return null;
+  if (games.length === 0) return <section className="panel"><p className="note">{t("还没有比赛记录。")}</p></section>;
   const n = (v: number | null) => (v == null ? "—" : String(v));
   return (
     <section className="panel">

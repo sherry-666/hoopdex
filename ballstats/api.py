@@ -22,7 +22,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
-from ballstats import arena_rank, athleticism, featured, opportunity, push, recent, review, teams as team_model
+from ballstats import arena_rank, athleticism, career, featured, opportunity, push, recent, review, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -1052,6 +1052,11 @@ def player_career(player_id: int) -> dict:
                                "ovr_qualified": ovr[season]["qualified"] if stype == "regular" and season in ovr else None})
     for r in q("SELECT * FROM core.player_career WHERE player_id = %s", (player_id,)):
         out["career"][r["season_type"]] = {k: v for k, v in r.items() if k not in ("player_id", "season_type")}
+    career.freshen(out, q(career.SQL, (player_id,)))
+    for line in out["regular"]:   # a season only the live games have
+        if "ovr" not in line:
+            r = ovr.get(line["season"], {})
+            line.update(ovr=r.get("ovr"), off=r.get("off"), ovr_qualified=r.get("qualified"), **{"def": r.get("def")})
     return out
 
 
