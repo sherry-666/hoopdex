@@ -33,14 +33,15 @@
 .hz details { margin-top: 8px; font-size: 14px; color: var(--ink-soft); }
 .hz summary { cursor: pointer; font-weight: bold; }
 .hz details .hz-grid { margin: 10px 0; }
-@media (max-width: 640px) { .hz-label b { font-size: 15px; } .hz-label small { display: none; } }
 /* phones: the two halves meet at the halfway line, his own basket at the bottom */
 @media (max-width: 640px) {
-  .hz[data-join] .hz-courts { gap: 0; }
-  .hz[data-join] .hz-half { display: flex; flex-direction: column; }
-  .hz[data-join] .hz-half .hz-say { min-height: 0; margin: 0 0 8px; }
-  .hz[data-join] [data-end="their"] .hz-court { order: 1; border-bottom-width: 1.5px; }
-  .hz[data-join] [data-end="own"] .hz-court { order: -1; border-top-width: 1.5px; margin-bottom: 8px; }
-  .hz[data-join] [data-end="own"] svg { transform: scaleY(-1); }
-  .hz[data-join] [data-end="own"] .hz-label { top: calc((1 - var(--y)) * 100%); }
+  .hz-label b { font-size: 15px; }
+  .hz-label small { display: none; }
+  .hz .hz-courts { gap: 0; }
+  .hz .hz-half { display: flex; flex-direction: column; }
+  .hz .hz-half .hz-say { min-height: 0; margin: 0 0 8px; }
+  .hz [data-end="their"] .hz-court { order: 1; border-bottom-width: 1.5px; }
+  .hz [data-end="own"] .hz-court { order: -1; border-top-width: 1.5px; margin-bottom: 8px; }
+  .hz [data-end="own"] svg { transform: scaleY(-1); }
+  .hz [data-end="own"] .hz-label { top: calc((1 - var(--y)) * 100%); }
 }
