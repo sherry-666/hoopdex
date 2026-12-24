@@ -48,3 +48,17 @@ def test_view_puts_the_league_next_to_him():
     assert {"zone": "corner_r", "made": 0, "att": 0, "league": 0.0} in seen["offense"]     # nobody's zone is left out
     assert [z["zone"] for z in seen["defense"]] == ["ft6", "two", "three"]                 # the league took none from 6-10 ft
     assert sz.view({sz.LEAGUE: rows[sz.LEAGUE]}) is None
+
+
+def test_a_broken_season_does_not_stop_the_update(monkeypatch):
+    class Conn:                                             # two seasons are due
+        execute = lambda self, *_: self
+        fetchall = lambda self: [("2026-27", None), ("2025-26", None)]
+    asked = []
+
+    def load(conn, endpoint, season, *_, **__):
+        asked.append(season)
+        raise TypeError("a number is missing")
+    monkeypatch.setattr(sz, "_load", load)
+    sz.refresh(Conn())
+    assert asked == ["2026-27", "2025-26"]

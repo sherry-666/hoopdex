@@ -74,15 +74,17 @@ def refresh(conn) -> None:
         try:
             guarded = defense({c: _load(conn, "LeagueDashPtDefend", season, defense_category=c) for c in CATEGORIES})
             shots = offense(_load(conn, "ShotChartDetail", season, "Shot_Chart_Detail"))
-        except LookupError as gap:
+            with conn.transaction(), conn.cursor() as cur:
+                cur.executemany("""INSERT INTO live.shot_zones (season, player_id, source_at, offense, defense)
+                    VALUES (%s, %s, %s, %s, %s) ON CONFLICT (season, player_id) DO UPDATE
+                    SET source_at = excluded.source_at, offense = excluded.offense, defense = excluded.defense""",
+                    [(season, int(p), source_at, Jsonb(shots.get(p, {})), Jsonb(guarded.get(p, {}))) for p in {*shots, *guarded}])
+        except LookupError as gap:      # not collected yet
             log.info("shot zones %s: %s", season, gap)
-            continue
-        with conn.transaction(), conn.cursor() as cur:
-            cur.executemany("""INSERT INTO live.shot_zones (season, player_id, source_at, offense, defense)
-                VALUES (%s, %s, %s, %s, %s) ON CONFLICT (season, player_id) DO UPDATE
-                SET source_at = excluded.source_at, offense = excluded.offense, defense = excluded.defense""",
-                [(season, int(p), source_at, Jsonb(shots.get(p, {})), Jsonb(guarded.get(p, {}))) for p in {*shots, *guarded}])
-        log.info("shot zones %s: %d players", season, len({*shots, *guarded}) - 1)
+        except Exception:               # one panel of a page must not stop the update of the whole site
+            log.exception("shot zones %s", season)
+        else:
+            log.info("shot zones %s: %d players", season, len({*shots, *guarded}) - 1)
 
 
 def view(rows: dict[int, dict]) -> dict | None:
