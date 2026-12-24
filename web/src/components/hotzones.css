@@ -1,0 +1,46 @@
+/* Hot zones of a player page */
+.hz { --hz-3: #1e5bd8; --hz-2: #608bdd; --hz-1: #9fb6df; --hz0: #e9e4da; --hz1: #ebab9a; --hz2: #e57561; --hz3: #d9301f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hz { --hz-3: #5b8df5; --hz-2: #5270b9; --hz-1: #485381; --hz0: #3a3446; --hz1: #7a474d; --hz2: #b65550; --hz3: #f4604f; }
+}
+:root[data-theme="dark"] .hz { --hz-3: #5b8df5; --hz-2: #5270b9; --hz-1: #485381; --hz0: #3a3446; --hz1: #7a474d; --hz2: #b65550; --hz3: #f4604f; }
+.hz [data-heat="-3"] { fill: var(--hz-3); background: var(--hz-3); }
+.hz [data-heat="-2"] { fill: var(--hz-2); background: var(--hz-2); }
+.hz [data-heat="-1"] { fill: var(--hz-1); background: var(--hz-1); }
+.hz [data-heat="0"] { fill: var(--hz0); background: var(--hz0); }
+.hz [data-heat="1"] { fill: var(--hz1); background: var(--hz1); }
+.hz [data-heat="2"] { fill: var(--hz2); background: var(--hz2); }
+.hz [data-heat="3"] { fill: var(--hz3); background: var(--hz3); }
+.hz h3 { margin: 0 0 6px; font-size: var(--size-h3); }
+.hz-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 14px 0 12px; }
+.hz-steps { display: flex; gap: 2px; }
+.hz-steps i { width: 18px; height: 12px; }
+.hz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px 26px; align-items: start; }
+.hz-court { position: relative; border: 3px solid var(--ink); }
+.hz-court svg { display: block; width: 100%; height: 100%; }
+.hz-court path { stroke: var(--panel); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.hz-court g { cursor: pointer; }
+.hz-court pattern circle { fill: #111; fill-opacity: .2; }
+.hz-court .hz-line, .hz-court .hz-on { fill: none; stroke: var(--ink); stroke-width: 2.5; pointer-events: none; }
+.hz-court .hz-on { stroke: var(--pop-yellow); stroke-width: 5; }
+.hz-label { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); transform: translate(-50%, -50%); display: grid; justify-items: center; padding: 0; border: 0; background: none; color: #fff; font-family: var(--font-body); line-height: 1.1; white-space: nowrap; cursor: pointer;
+  text-shadow: 1.5px 0 #111, -1.5px 0 #111, 0 1.5px #111, 0 -1.5px #111, 1px 1px #111, -1px 1px #111, 1px -1px #111, -1px -1px #111; }
+.hz-label b { font-size: 20px; font-weight: 800; }
+.hz-label i { font-style: normal; text-shadow: none; }
+.hz-label[data-narrow] i { display: block; text-align: center; }
+.hz-label small { font-size: 12.5px; font-weight: 700; }
+.hz-say { display: block; min-height: 3em; margin-top: 6px; font-size: 14.5px; line-height: 1.5; }
+.hz details { font-size: 14px; color: var(--ink-soft); }
+.hz summary { cursor: pointer; font-weight: bold; }
+.hz details .hz-grid { margin: 10px 0; }
+@media (max-width: 640px) { .hz-label b { font-size: 15px; } .hz-label small { display: none; } }
+/* phones: the two halves meet at the halfway line, his own basket at the bottom */
+@media (max-width: 640px) {
+  .hz[data-join] .hz-courts { gap: 0; }
+  .hz[data-join] .hz-half { display: flex; flex-direction: column; }
+  .hz[data-join] .hz-half .hz-say { min-height: 0; margin: 0 0 8px; }
+  .hz[data-join] [data-end="their"] .hz-court { order: 1; border-bottom-width: 1.5px; }
+  .hz[data-join] [data-end="own"] .hz-court { order: -1; border-top-width: 1.5px; margin-bottom: 8px; }
+  .hz[data-join] [data-end="own"] svg { transform: scaleY(-1); }
+  .hz[data-join] [data-end="own"] .hz-label { top: calc((1 - var(--y)) * 100%); }
+}

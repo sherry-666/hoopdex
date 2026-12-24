@@ -338,12 +338,13 @@ def cmd_daily_update(args) -> int:
     Cheap when nothing is new (requests already cached are skipped). Stops before touching `feat` if
     the collection did not fully succeed, e.g. when stats.nba.com refuses this host.
     """
-    from ballstats import athleticism, blend
+    from ballstats import athleticism, blend, shot_zones
 
     reference = args.reference or blend.previous(args.season)
     conn = db.connect()
     db.init_schema(conn)
     athleticism.refresh(conn)
+    shot_zones.refresh(conn)
     have = conn.execute(
         "SELECT count(*) FROM raw.raw_response WHERE endpoint = 'LeagueDashPtStats' AND status = 'ok'"
         " AND params->>'season' = %s", (reference,)).fetchone()[0]
@@ -370,6 +371,7 @@ def cmd_daily_update(args) -> int:
     cmd_teams(args)
     with db.connect() as conn:
         athleticism.refresh(conn)
+        shot_zones.refresh(conn)
     return 0
 
 

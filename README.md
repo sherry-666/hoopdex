@@ -344,6 +344,18 @@ Aggregate these ratios with the same weights. It can exceed 100%. Daily snapshot
 appearance changes in the cumulative score when exact baselines exist. Return workload separately
 compares up to 20 earlier games with the first 5/15/30 appearances following a recorded absence.
 
+### Shooting and defense zones
+
+The ability tab of a player page opens with two half courts (`ballstats/shot_zones.py`, `web/src/court.ts`), from data the
+nba stats refresh collects anyway. Offense counts his shots in twelve areas: the NBA's shot zones, with mid-range and
+above-the-break shots split by their angle at the hoop. Shots from beyond 36 feet are left out as heaves. Defense counts the
+shots with him as the closest defender by distance: inside 6 ft, 6-10 ft, longer twos and threes, the difference of the NBA's
+nested categories. The NBA does not publish which side they came from.
+
+An area's color is his percentage against the league's from the same area, with 25 attempts at the league's percentage added
+to his so that a few shots do not paint an area: 2, 5 and 9 points are the steps. `daily-update` fills `live.shot_zones` for
+every season with both raw sources, whenever they are newer than the table. Seasons without them show no courts.
+
 ### V7 opportunity and rotation scenarios
 
 Only prior regular-season team boxes enter a matchup. Compare production per 36

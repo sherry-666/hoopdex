@@ -1,0 +1,10 @@
+-- Shooting by area and defended shots by distance, one row per player and season, for the player page.
+-- player_id 0 holds the league's totals. Each jsonb is {zone: [made, attempted]} (ballstats/shot_zones.py).
+CREATE TABLE IF NOT EXISTS live.shot_zones (
+    season text NOT NULL,
+    player_id bigint NOT NULL,
+    source_at timestamptz NOT NULL,
+    offense jsonb NOT NULL,
+    defense jsonb NOT NULL,
+    PRIMARY KEY (season, player_id)
+);

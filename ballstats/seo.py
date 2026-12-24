@@ -347,7 +347,7 @@ def player(lang: str, season: str, explicit_season: bool, p: dict) -> Page:
         + "<ul>" + stat("pts_36", "每 36 分钟得分", "Points per 36") + stat("reb_36", "每 36 分钟篮板", "Rebounds per 36")
         + stat("ast_36", "每 36 分钟助攻", "Assists per 36") + stat("ts_pct", "真实命中率", "True shooting", True)
         + "</ul>"
-        + _similar(off, lang) + "</main>"
+        + _zones(p.get("shots"), lang) + _similar(off, lang) + "</main>"
     )
     jsonld = {"@type": "Person", "name": name, "description": desc}
     if p.get("team") in TEAMS:
@@ -355,6 +355,37 @@ def player(lang: str, season: str, explicit_season: bool, p: dict) -> Page:
     return Page(200, title, desc, f"/players/{p['player_id']}", {"season": season} if explicit_season else {},
                 og_type="profile", jsonld=jsonld, body=body,
                 crumbs=_crumbs(lang, "/players", "球员名册", "Player Roster", f"/players/{p['player_id']}", name))
+
+
+# The areas of the hot zone charts (shot_zones.py), as (Chinese, English).
+ZONE_NAMES = {
+    "rim": ("篮下", "at the rim"), "paint": ("油漆区", "in the paint"),
+    "mid_l": ("左侧底线中投", "left baseline mid-range"), "mid_lc": ("左侧 45° 中投", "left wing mid-range"),
+    "mid_c": ("正面中投", "straight-on mid-range"), "mid_rc": ("右侧 45° 中投", "right wing mid-range"),
+    "mid_r": ("右侧底线中投", "right baseline mid-range"), "corner_l": ("左侧底角三分", "left corner threes"),
+    "arc_lc": ("左侧 45° 三分", "left wing threes"), "arc_c": ("弧顶三分", "top of the arc threes"),
+    "arc_rc": ("右侧 45° 三分", "right wing threes"), "corner_r": ("右侧底角三分", "right corner threes"),
+    "ft6": ("篮下 6 英尺内", "inside 6 ft"), "ft10": ("6–10 英尺", "6–10 ft"), "two": ("10 英尺到三分线", "10 ft to the arc"),
+    "three": ("三分线外", "beyond the arc"),
+}
+
+
+def _zones(shots: dict | None, lang: str) -> str:
+    """How he shoots from the places he shoots from most, and how opponents shoot in front of him, next to the league."""
+    zh = lang == "zh"
+
+    def area(a: dict) -> str:
+        name, rate, league = ZONE_NAMES[a["zone"]][0 if zh else 1], f"{a['made'] / a['att']:.1%}", f"{a['league']:.1%}"
+        return (f"{name} {rate}（{a['att']} 投 {a['made']} 中，联盟平均 {league}）" if zh
+                else f"{name} {rate} ({a['made']} of {a['att']}, league average {league})")
+
+    out = ""
+    for side, title in (("offense", ("各区域命中率", "Shooting by area")),
+                        ("defense", ("对手在他防守下的命中率", "Opponents' shooting against his defense"))):
+        most = sorted((a for a in (shots or {}).get(side, []) if a["att"] >= 10), key=lambda a: -a["att"])[:5]
+        if most:
+            out += f"<h2>{title[0 if zh else 1]}</h2><p>{html.escape(('；' if zh else '; ').join(map(area, most)))}</p>"
+    return out
 
 
 def _similar(side: dict | None, lang: str) -> str:

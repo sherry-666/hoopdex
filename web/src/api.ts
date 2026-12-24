@@ -42,7 +42,11 @@ export interface PlayerDetail {
   rating: SeasonRating | null; career_rating: CareerRating | null;
   roles: Partial<Record<Side, SideRole>>; powers: Power[];
   injury: Injury | null;
+  shots: PlayerShots | null;
 }
+/** Made and attempted per area of the court with the league's percentage there; defense counts shots with him as the closest defender. */
+export interface ShotArea { zone: string; made: number; att: number; league: number }
+export interface PlayerShots { offense: ShotArea[]; defense: ShotArea[] }
 export interface Injury {
   /** ESPN's (Out, Day-To-Day, Suspension) or, with `game`, the NBA's (Out, Doubtful, Questionable, Probable). */
   status: string; body_part: string | null; detail: string | null; side: string | null;

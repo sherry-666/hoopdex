@@ -22,7 +22,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
-from ballstats import arena_rank, athleticism, career, featured, opportunity, push, recent, review, teams as team_model
+from ballstats import arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -61,6 +61,7 @@ def _open_pool() -> None:
         db.init_schema(conn, only="014_ai_arena.sql")
         db.init_schema(conn, only="016_athleticism.sql")
         db.init_schema(conn, only="017_push.sql")
+        db.init_schema(conn, only="018_shot_zones.sql")
 
 
 @app.on_event("shutdown")
@@ -303,6 +304,9 @@ def player(season: str, player_id: int) -> dict:
         "rating": rating_for(season, player_id),
         "career_rating": career_rating_for(player_id),
         "injury": injury_for(player_id),
+        "shots": shot_zones.view({r["player_id"]: r for r in q(
+            "SELECT player_id, offense, defense FROM live.shot_zones WHERE season = %s AND player_id IN (%s, %s)",
+            (season, player_id, shot_zones.LEAGUE))}),
     }
 
 

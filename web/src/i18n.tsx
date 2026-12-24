@@ -27,6 +27,23 @@ const UI_EN: Record<string, string> = {
   // game page sections
   "球队对比": "Team comparison", "最强球员": "Best players", "进攻效率": "Offensive rating", "防守效率": "Defensive rating",
   "场均得分": "Points per game", "场均失分": "Points allowed per game", "合计 {v} 分": "Total {v} pts", "另有 {n} 对影响较小": "{n} more pairs with a smaller effect",
+  // hot zones of a player page
+  "投篮与防守热区": "Shooting & defense zones", "冷": "Cold", "热": "Hot",
+  "和联盟在同一位置的平均命中率比；出手少的地方颜色更淡。": "Compared with the league's percentage from the same spot. Paler where there are few shots.",
+  "进攻：红色是他的热区": "Offense: red is where he is hot", "防守：蓝色是他防得好的距离": "Defense: blue is where he shuts shots down",
+  "全部数字和说明": "All numbers and how they are counted", "他的出手": "His shots", "对手在他面前的出手": "Shots against him",
+  "防守只算他是最近防守人的出手，NBA 只公布距离，不分左右。对手三分进不进有很大运气成分。数据来自 NBA 官网，每天更新。":
+    "Defense counts only shots with him as the closest defender. The NBA publishes their distance, not the side of the court. Whether opponents' threes go in is largely luck. From NBA.com, updated daily.",
+  "{zone}：{att} 投 {made} 中，命中率 {pct}，联盟平均 {league}。": "{zone}: {made} of {att}, {pct}. League average {league}.",
+  "{zone}：对手 {att} 投 {made} 中，命中率 {pct}，联盟平均 {league}。": "{zone}: opponents made {made} of {att}, {pct}. League average {league}.",
+  "每个区域都接近联盟平均。": "Close to the league average everywhere.",
+  "最热：{zone} {pct}（联盟 {league}）。": "Hottest: {zone}, {pct} (league {league}). ", "最冷：{zone} {pct}（联盟 {league}）。": "Coldest: {zone}, {pct} (league {league}).",
+  "防得最好：{zone}，对手 {pct}（联盟 {league}）。": "Best: {zone}, opponents shoot {pct} (league {league}). ", "最吃力：{zone}，对手 {pct}（联盟 {league}）。": "Weakest: {zone}, {pct} (league {league}).",
+  "投中/出手": "Made/att.", "联盟": "League", "占比": "Share",
+  "篮下": "At the rim", "油漆区": "Paint", "左侧底线中投": "Left baseline mid-range", "左侧 45° 中投": "Left wing mid-range", "正面中投": "Straight-on mid-range",
+  "右侧 45° 中投": "Right wing mid-range", "右侧底线中投": "Right baseline mid-range", "左侧底角三分": "Left corner three", "左侧 45° 三分": "Left wing three",
+  "弧顶三分": "Top of the arc three", "右侧 45° 三分": "Right wing three", "右侧底角三分": "Right corner three",
+  "篮下 6 英尺内": "Inside 6 ft", "6–10 英尺": "6–10 ft", "10 英尺到三分线": "10 ft to the arc", "三分线外": "Beyond the arc",
   // shell
   "昨天到后天的比赛，标出预测会赢的一方和胜率。点进去看两队对比。": "Games from yesterday through the day after tomorrow, with the predicted winner and win probability. Open one for the side-by-side.",
   "昨天": "Yesterday", "进行中": "In progress",

@@ -10,6 +10,7 @@ import { injuryStatus, injuryWhat, label, sitsOut } from "../labels";
 import { teamName } from "../teams";
 import { PlayerHonors } from "../components/honors";
 import { PlayerAnswer, PointsBars } from "../components/PlayerAnswer";
+import { HotZones } from "../components/HotZones";
 import { RatingPanel } from "../components/rating";
 import { Tabs } from "../components/Tabs";
 import { PlayerTab } from "../playerCard";
@@ -78,6 +79,7 @@ export default function PlayerPage() {
             </section>
           </> },
         { id: "ability", title: t("能力"), body: <>
+            {p.shots && <HotZones key={`zones${id}${season}`} shots={p.shots} />}
             <RatingPanel rating={p.rating} career={p.career_rating} lines={career.data?.regular ?? []} season={season} />
             <section className="panel">
               <span className="caption">{t("战力数值")}</span>
