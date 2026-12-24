@@ -101,6 +101,18 @@ export function injuryWhat(injury: { body_part: string | null; side: string | nu
   return part ? (lang === "zh" ? `${side}${part}` : `${side} ${part}`.trim() + (injury.detail ? ` · ${injury.detail}` : "")) : null;
 }
 
+/** Where a game's two injury lists come from: the NBA's official report, or ESPN for a team that has not filed it yet.
+ *  `report` is team -> when its list was published (null: not filed), `nick` a team's short name. */
+export function injurySource(report: Record<string, string | null>, nick: (team: string) => string, lang: "zh" | "en"): string {
+  const zh = lang === "zh";
+  const waiting = Object.keys(report).filter((team) => !report[team]);
+  const times = Object.values(report).filter((at): at is string => !!at).map((at) => +new Date(at));
+  if (!times.length) return zh ? "两队都还没交官方报告，先用 ESPN 名单。" : "ESPN’s lists: neither team has filed its official report yet.";
+  const at = new Date(Math.max(...times)).toLocaleString(zh ? "zh-CN" : "en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (zh ? `NBA 官方伤病报告，${at} 发布。` : `NBA official injury report, ${at}.`) + waiting.map((team) =>
+    zh ? `${nick(team)}还没交官方报告，先用 ESPN 名单。` : ` ${nick(team)}: ESPN’s list until the team files its official report.`).join("");
+}
+
 /** Out with a return date more than a month away (same cut-off as teams.LONG_OUT_DAYS). */
 export function outLong(injury: { status: string; return_date: string | null }): boolean {
   if (injury.status !== "Out" || !injury.return_date) return false;

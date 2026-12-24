@@ -2,7 +2,7 @@ import { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GamePrediction, GameReview, LiveScore, ShotLine, useAiPicks } from "../api";
 import { useLang } from "../i18n";
-import { injuryStatus } from "../labels";
+import { injurySource, injuryStatus } from "../labels";
 import { tally } from "../votes";
 import { nickname, playerName } from "../teams";
 import { TeamLogo } from "./comic";
@@ -25,24 +25,6 @@ function Side({ team, score }: { team: string; score?: number | null }) {
 
 function Row({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return <div className="gc-row" data-wide={wide}><dt>{label}</dt><dd>{children}</dd></div>;
-}
-
-/** Where the two injury lists come from: the NBA's official report, or ESPN for a team that has not filed it yet. */
-export function InjurySource({ p }: { p: GamePrediction }) {
-  const { lang } = useLang();
-  const zh = lang === "zh";
-  if (!p.injury_report) return null;
-  const times = [p.away, p.home].map((team) => p.injury_report![team]).filter((x): x is string => !!x);
-  const waiting = [p.away, p.home].filter((team) => !p.injury_report![team]);
-  const at = times.length && new Date(Math.max(...times.map((x) => +new Date(x)))).toLocaleString(zh ? "zh-CN" : "en-US",
-    { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const who = waiting.map((team) => nickname(team, lang)).join(zh ? "和" : " and ");
-  return (
-    <small className="note">
-      {at && (zh ? `NBA 官方伤病报告，${at} 发布。` : `NBA official injury report, ${at}. `)}
-      {who && (zh ? `${who}还没交官方报告，先用 ESPN 名单。` : `${who}: ESPN’s list until the team files its official report.`)}
-    </small>
-  );
 }
 
 function Injuries({ p, team }: { p: GamePrediction; team: string }) {
@@ -121,7 +103,7 @@ export function AnswerCard({ p, live, review }: { p: GamePrediction; live?: Live
         {!winner && <Row label={zh ? "关键伤病" : "Key injuries"}>
           <Injuries p={p} team={p.away} />
           <Injuries p={p} team={p.home} />
-          <InjurySource p={p} />
+          {p.injury_report && <small className="note">{injurySource(p.injury_report, (team) => nickname(team, lang), lang)}</small>}
         </Row>}
       </dl>
     </section>
