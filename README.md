@@ -144,8 +144,8 @@ REMOTE_DATABASE_URL="$(railway variables --service Postgres --json | jq -r '"pos
 
 ### Daily update (cron)
 
-`python -m ballstats live-update [--days 3]` pulls finished games' box scores and the current injury report
-from ESPN's public feeds into the `live` schema
+`python -m ballstats live-update [--days 3]` pulls finished games' box scores and the current injury lists
+from ESPN's public feeds (and the NBA's own injury report, see below) into the `live` schema
 (`live.player_game`, `live.injury`, `live.standing`; `ballstats/live.py`). Players are matched to NBA ids by name; names it
 cannot match (mostly rookies not in the data yet) are logged and skipped. The player page shows the injury
 as a banner (current season only) and the last 10 games. It also keeps the conference standings per season (1996-97 on; past seasons are fetched once, the current one every run),
@@ -160,9 +160,29 @@ daily: after the last games end in the US, and again before the evening tip-offs
 3. Service → Variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`.
 4. The first run, with an empty `live.player_game`, looks back 45 days to fill the season so far.
 
+### Injuries: the NBA's official report and ESPN's list
+
+Both are read by `live-update`, `schedule-update` and the AI arena before it writes a brief, and the official one also by
+`snapshot`. Either may fail; what is stored then stays.
+
+* The NBA's official injury report (`ballstats/nba_injury.py`) is a public PDF, published every 15 minutes at
+  ak-static.cms.nba.com. Teams list every player who is out, doubtful, questionable, probable or available for one
+  game, and change the list until tipoff. `live.injury_report` keeps the last list of each team and game from before tipoff:
+  an empty list means the team reported nobody, no row that it has not filed (most file by the evening before, on the
+  second night of a back-to-back only on game day). `python -m ballstats nba-injury-report` prints the newest one.
+* ESPN's list (`live.injury`) covers every team at any time and has expected return dates and a comment.
+
+`live.merged` makes one list of the two for a game: the team's official list once it has filed (with ESPN's return date
+and comment where the two agree, and players ESPN has out beyond the game whom the report leaves out), ESPN's until
+then. Our predictions, the AI brief, the comparison, the review and the pages use this list and say which source it is.
+The predictor counts a questionable player at 0.7, a probable one at 0.95 and a doubtful one at 0.05
+(`predict.PLAYS`), about how often each played this season. On 381 games up to Dec 23, 2026 that
+gave a Brier score of .2179 against .2195 with ESPN's list alone (difference .0017 ± .0023): in the right direction,
+not proven.
+
 ### Hourly schedule update (third cron)
 
-`python -m ballstats schedule-update` is the light part of `live-update`: schedule and scores, the injury report and the
+`python -m ballstats schedule-update` is the light part of `live-update`: schedule and scores, the injury lists and the
 standings. After a successful scoreboard refresh it checks for missed finals and collects up to 16 missing boxes from the last 45 days. Service `schedule-cron`, same repo, `0 * * * *`, start command
 `python -m ballstats schedule-update` (`railway.schedule.json` has the same settings; Railway no longer reads
 config-as-code for a service made from the CLI, so they are set on the service itself), `DATABASE_URL=${{Postgres.DATABASE_URL}}`.
@@ -179,7 +199,8 @@ The regular feed remains the default.
 `live.prediction_snapshot`: margin, win probability, every component, the raw inputs (rotation ratings healthy / on the day /
 effective, recent form, back-to-back, constants) and the injury report for both teams, plus the full `/api/predict` payload.
 Later, join `game_id` to `live.game` for the final score and fit the coefficients (`INJURY_AMP`, `C_ROSTER`, ...).
-Service `snapshot-cron`, `10 * * * *` (every hour, ten minutes after the schedule cron has refreshed the injury report; `railway.snapshot.json` has the settings,
+It refreshes the NBA's official injury report first.
+Service `snapshot-cron`, `10 * * * *` (every hour, ten minutes after the schedule cron; `railway.snapshot.json` has the settings,
 which are set on the service itself), start command `python -m ballstats snapshot`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`.
 A game has a single row, updated by every run until tipoff and then locked (a game in progress or finished is never rewritten, checked again at write time), so what stays is the last snapshot before the game. `/api/predict` reads the latest snapshot of a game back (finished
 or not) instead of recomputing, and falls back to a live computation when the game has none.
@@ -344,25 +365,35 @@ briefs including blind replays. Frozen picks and the numerical predictor are unc
 Run python scripts/backtest_opportunity.py for a shadow adjustment using
 public saved predictions and reconstructed pregame plans, without model calls.
 
-### V9 uncertain players
+### V9 official injury report, uncertain players and three-point luck
 
-Two additions, both only when the game has a player whose availability is open.
-Day-to-day, questionable and doubtful players count as uncertain, and so do players
-listed Out whose expected return is on or before game day. Day-to-day players due
-back only after the game count as out (arena_stats.chance).
+Each team's injury line names its source and time: the NBA's official report, or ESPN's
+list while the team has not filed. Questionable and day-to-day players count as uncertain,
+and so do players ESPN has out with an expected return on or before game day. Doubtful
+players count as out, and so do day-to-day players due back only after the game
+(arena_stats.chance).
 
-* Play rate: how often uncertain regulars (15+ minutes a game) played this season,
-  overall and on the second night of a back-to-back. It compares the injury list in
-  each earlier game's prediction snapshot with its box score, so it uses nothing from
-  game day on. A group with fewer than ten listings is left out. Through Dec 23, 2026
-  it was 248 of 414 (60%) and 44 of 110 (40%), against 1 of 13 for day-to-day players
-  due back later.
+* Play rates. For the official report, how often regulars (15+ minutes a game) with each
+  status played, for the early and the final round apart (arena_stats.OFFICIAL_RATES, a
+  dated constant from 449 games: questionable 59% the evening before and 70% an hour
+  before tipoff, doubtful 3 of 33 and 0 of 10, out 0 of 1,637). For ESPN's list, computed
+  from this season's earlier prediction snapshots and box scores, so it uses nothing from
+  game day on; a group with fewer than ten listings is left out. Through Dec 23, 2026 it
+  was 248 of 414 (60%), 44 of 110 (40%) on the second night of a back-to-back, and 1 of 13
+  for day-to-day players due back later.
 * Second rotation scenario: the 240-minute estimate again without the uncertain
   regulars, for the three teammates who gain most compared with the scenario in which
   they play. The quoted split is from games without one of those players.
+* Three-point luck: each team's 3P% and its opponents', season and last ten games, and what
+  the difference was worth in net points per 100 possessions; and key players' 3P% over
+  the previous three seasons (50+ attempts). A note says why: a team's last-ten swing
+  barely showed in its next game (correlation +0.03 for its own threes and +0.11 for its
+  opponents', noise ±0.06, 298 team games), and the previous three seasons told a
+  shooter's second-half 3P% better than the first half did (off by 5.4 against 6.7 points,
+  91 shooters). Reproduce with `python scripts/backtest_threes.py`.
 
 Suspended players now count as out in the scenarios, projected starters and role pairs.
-The numerical predictor is unchanged: counting listed players at these rates did not
-improve its Brier score over 381 games (+0.0005 ± 0.0010).
+Counting ESPN's uncertain players at these rates did not improve the numerical predictor's
+Brier score over 381 games (+0.0005 ± 0.0010), so they still count as they did.
 Rounds are recognised by the end of prompt_version (-early, -final), so picks from
 older versions stay on the pages and a game may have rounds from two versions.
