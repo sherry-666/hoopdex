@@ -30,7 +30,7 @@ const UI_EN: Record<string, string> = {
   // hot zones of a player page
   "投篮与防守热区": "Shooting & defense zones", "冷": "Cold", "热": "Hot",
   "和联盟在同一位置的平均命中率比；出手少的地方颜色更淡。": "Compared with the league's percentage from the same spot. Paler where there are few shots.",
-  "进攻：红色是他的热区": "Offense: red is where he is hot", "防守：蓝色是他防得好的距离": "Defense: blue is where he shuts shots down",
+  "进攻：红色是他的热区": "Offense: red means hot", "防守：蓝色是他防得好的距离": "Defense: blue means lockdown",
   "全部数字和说明": "All numbers and how they are counted", "他的出手": "His shots", "对手在他面前的出手": "Shots against him",
   "防守只算他是最近防守人的出手，NBA 只公布距离，不分左右。对手三分进不进有很大运气成分。数据来自 NBA 官网，每天更新。":
     "Defense counts only shots with him as the closest defender. The NBA publishes their distance, not the side of the court. Whether opponents' threes go in is largely luck. From NBA.com, updated daily.",

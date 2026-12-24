@@ -10,7 +10,7 @@ const NAME: Record<string, string> = {
   ft6: "篮下 6 英尺内", ft10: "6–10 英尺", two: "10 英尺到三分线", three: "三分线外",
 };
 const W = 2 * SIDELINE, H = DEPTH - BASELINE;
-const FEW = 5;   // fewer attempts than this show as made/attempted, not as a percentage
+const FEW = 10;   // fewer attempts than this show as made/attempted, not as a percentage
 const pct = (v: number, digits = 0) => `${(v * 100).toFixed(digits)}%`;
 
 /** Where he shoots well and how opponents shoot in front of him: two half courts, each area colored by its shooting
@@ -50,7 +50,8 @@ function Court({ title, areas, shapes, defense }: { title: string; areas: ShotAr
   const sign = (a: ShotArea) => (defense ? (a === cold ? "🔒" : "") : a === hot ? "🔥" : a === cold ? "🧊" : "");
   const say = (a: ShotArea) => t(defense ? "{zone}：对手 {att} 投 {made} 中，命中率 {pct}，联盟平均 {league}。" : "{zone}：{att} 投 {made} 中，命中率 {pct}，联盟平均 {league}。",
     { zone: t(NAME[a.zone]), att: a.att, made: a.made, pct: a.att ? pct(a.made / a.att, 1) : "—", league: pct(a.league, 1) });
-  const brief = (a: ShotArea) => ({ zone: t(NAME[a.zone]), pct: pct(a.made / a.att), league: pct(a.league) });
+  const inline = (s: string) => s[0].toLowerCase() + s.slice(1);   // an area's name inside an English sentence
+  const brief = (a: ShotArea) => ({ zone: inline(t(NAME[a.zone])), pct: pct(a.made / a.att), league: pct(a.league) });
   const on = (id: string) => ({ onClick: () => setPicked(id), onPointerEnter: (e: React.PointerEvent) => e.pointerType === "mouse" && setPicked(id) });
   const chosen = drawn.find((s) => s.id === picked);
   return (
