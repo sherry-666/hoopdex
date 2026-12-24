@@ -7,7 +7,7 @@ from statistics import mean
 from ballstats import athleticism, live, names
 
 log = logging.getLogger(__name__)
-OUT = {"out", "suspended", "inactive"}
+OUT = {"out", "suspended", "suspension", "inactive"}   # ESPN says Suspension
 UNCERTAIN = {"questionable", "day-to-day", "doubtful", "game time decision"}
 
 

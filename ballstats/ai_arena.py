@@ -23,7 +23,7 @@ from ballstats import arena_context, arena_profiles, arena_stats, live
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v8"
+PROMPT_VERSION = "v9"         # v9: how often uncertain players play, and the rotation if they sit
 MONTHLY_CAP_USD = min(75.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "75")))
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -197,7 +197,15 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=
         context = slate_context(conn, [game])
     for team in (home, away):
         team["context"].extend(context.get(team["team"], []))
+    availability = None
+    if any(arena_stats.chance(i, day) for i in home["injuries"] + away["injuries"]):
+        try:
+            with conn.transaction():
+                availability = arena_stats.uncertain_record(conn, season, day)
+        except Exception:
+            log.exception("Record of uncertain players unavailable; leaving it out")
     return {"prompt_version": PROMPT_VERSION,
+            "availability": availability,
             "injury_refresh_et": refreshed.astimezone(live.EASTERN).isoformat(timespec="minutes") if refreshed else None,
             "role_pairs": arena_context.role_pairs(conn, season, day, home["rotation"], away["rotation"]),
             "matchups": arena_stats.matchups(conn, season, day, home["rotation"], away["rotation"]),
@@ -206,12 +214,36 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=
             "head_to_head": _head_to_head(conn, season, game["home"], game["away"], day)}
 
 
+MIN_LISTED = 10   # a play rate from fewer listings than this is left out
+
+
+def availability_line(record: dict | None) -> str:
+    """This season's play rate of players listed as uncertain (arena_stats.uncertain_record), as a line of the brief."""
+    def share(group):
+        played, listed = (record or {}).get(group) or (0, 0)
+        return f"{played} of {listed} times ({played/listed:.0%})" if listed >= MIN_LISTED else None
+    rested, second, later = share("rested"), share("second_night"), share("back_later")
+    parts = []
+    if rested:
+        parts.append("regulars (15+ MPG) listed as uncertain (day-to-day, questionable, doubtful, or out but expected back "
+                     f"by game day) played {rested}" + (f", on the second night of a back-to-back {second}" if second else ""))
+    if later:
+        parts.append(f"day-to-day but expected back only after game day {later}")
+    return f"Availability this season: {'; '.join(parts)}. Weigh the scenarios by these rates.\n" if parts else ""
+
+
 def render_prompt(b: dict) -> str:
     def values(items):
         return "/".join("-" if x is None else str(x) for x in items)
 
     def fields(row, keys):
         return values(row[k] for k in keys.split())
+
+    def scenario_row(r):
+        line = (f"{r['name']} {r['baseline']}->{r['min']} score {r['score'] if r['score'] is not None else '-'} "
+                + fields(r["projected"], "pts ast reb stl blk"))
+        m = r["evidence"]
+        return line + (f"; without {m['name']} GP/MIN/PTS/AST/STL/BLK " + fields(m["out"], "n min pts ast stl blk") if m else "")
 
     def side(label, t):
         injuries = "; ".join(f"{i['name']} ({i['status']}" + (f", expected back {i['return_date']}" if i.get("return_date") else "")
@@ -249,12 +281,12 @@ def render_prompt(b: dict) -> str:
             lines.append("240-min scenario (uncertain players active). Recent team MPG to estimated MIN, "
                          "role score /100 (50 neutral), projected PTS/AST/REB/STL/BLK. "
                          "Consider replacement skills; small splits are descriptive, not causal.")
-            for r in t["opportunities"]:
-                line = f"{r['name']} {r['baseline']}->{r['min']} score {r['score'] if r['score'] is not None else '-'} " + fields(r["projected"], "pts ast reb stl blk")
-                m = r["evidence"]
-                if m:
-                    line += f"; without {m['name']} GP/MIN/PTS/AST/STL/BLK " + fields(m["out"], "n min pts ast stl blk")
-                lines.append(line)
+            lines.extend(map(scenario_row, t["opportunities"]))
+        if t.get("if_sit"):
+            lines.append(f"240-min scenario without {', '.join(t['if_sit']['names'])} (uncertain). Estimated MIN with to without, "
+                         "role score /100 (50 neutral), projected PTS/AST/REB/STL/BLK without. "
+                         "Small splits are descriptive, not causal.")
+            lines.extend(map(scenario_row, t["if_sit"]["rows"]))
         lines.append("Injury report: " + injuries)
         return "\n".join(lines)
 
@@ -272,7 +304,8 @@ def render_prompt(b: dict) -> str:
             "If coverage is incomplete, temper confidence and explain material uncertainty. "
             "Cite concrete evidence from the brief for the decisive matchup.\n"
             f"Injury feed last synced (ET): {b.get('injury_refresh_et') or 'unknown'}. "
-            "Pregame stats. Team/player averages use regular season. Dash means unavailable. Player columns:\n"
+            "Pregame stats. Team/player averages use regular season. Dash means unavailable.\n"
+            f"{availability_line(b.get('availability'))}Player columns:\n"
             "Season GP/MIN/PTS/REB/AST/STL/BLK/FG%/3P%/3PA/TS% | last 5 appearances GP/MIN/PTS/REB/AST | "
             "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP | appearances/minutes over previous 7 days.\n"
             f"{legend}{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"

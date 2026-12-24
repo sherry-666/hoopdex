@@ -232,7 +232,7 @@ python -m ballstats push-test --endpoint <URL>     # send that one a test notifi
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.
-Every model gets the same anonymous V8 brief for a given round without web search. It includes season and recent records, home/away splits,
+Every model gets the same anonymous V9 brief for a given round without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
@@ -343,3 +343,26 @@ Uncertain players default to active. Three potential beneficiaries enter new AI
 briefs including blind replays. Frozen picks and the numerical predictor are unchanged.
 Run python scripts/backtest_opportunity.py for a shadow adjustment using
 public saved predictions and reconstructed pregame plans, without model calls.
+
+### V9 uncertain players
+
+Two additions, both only when the game has a player whose availability is open.
+Day-to-day, questionable and doubtful players count as uncertain, and so do players
+listed Out whose expected return is on or before game day. Day-to-day players due
+back only after the game count as out (arena_stats.chance).
+
+* Play rate: how often uncertain regulars (15+ minutes a game) played this season,
+  overall and on the second night of a back-to-back. It compares the injury list in
+  each earlier game's prediction snapshot with its box score, so it uses nothing from
+  game day on. A group with fewer than ten listings is left out. Through Dec 23, 2026
+  it was 248 of 414 (60%) and 44 of 110 (40%), against 1 of 13 for day-to-day players
+  due back later.
+* Second rotation scenario: the 240-minute estimate again without the uncertain
+  regulars, for the three teammates who gain most compared with the scenario in which
+  they play. The quoted split is from games without one of those players.
+
+Suspended players now count as out in the scenarios, projected starters and role pairs.
+The numerical predictor is unchanged: counting listed players at these rates did not
+improve its Brier score over 381 games (+0.0005 ± 0.0010).
+Rounds are recognised by the end of prompt_version (-early, -final), so picks from
+older versions stay on the pages and a game may have rounds from two versions.

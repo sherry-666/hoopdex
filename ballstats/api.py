@@ -731,7 +731,7 @@ def prediction_summary() -> dict:
 @app.get("/api/ai-arena/game/{game_id}")
 def ai_arena_game(game_id: str) -> dict:
     fields = "model,winner,home_win_prob,reason,abstained,error,predicted_at,prompt_version"
-    picks = q(f"SELECT {fields} FROM live.ai_all_picks WHERE game_id=%s AND prompt_version IN ('v8-early','v8-final')",
+    picks = q(f"SELECT {fields} FROM live.ai_all_picks WHERE game_id=%s AND prompt_version ~ '-(early|final)$'",
               (game_id,))
     order = {m.id: i for i,m in enumerate(ai_model.MODELS)}
     def group(rows):
@@ -745,7 +745,7 @@ def ai_arena_game(game_id: str) -> dict:
         return dict(picks=rows,consensus=round(sum(ps)/len(ps),3) if ps else None)
     if not picks:
         return dict(game_id=game_id, **group(q(f"SELECT {fields} FROM live.ai_display_picks WHERE game_id=%s",(game_id,))))
-    rounds = {stage: group([p for p in picks if p["prompt_version"]=="v8-"+stage])
+    rounds = {stage: group([p for p in picks if p["prompt_version"].endswith("-"+stage)])
               for stage in ("early","final")}
     current = "final" if rounds["final"]["picks"] else "early"
     return dict(game_id=game_id,current=current,rounds=rounds,**rounds[current])

@@ -57,3 +57,14 @@ def test_chinese_early_round_is_redone_once():
     assert not any(c.args[0].startswith("DELETE") for c in conn.execute.call_args_list)
     conn.execute.return_value.fetchone.return_value = None
     assert not arena.redo_chinese_early(conn, "401910172")
+
+
+def test_rounds_of_every_version_stay_visible():
+    pick = lambda version, model, prob: dict(model=model, winner="BOS", home_win_prob=prob, reason="x", abstained=False,
+                                             error=None, predicted_at=NOW, prompt_version=version)
+    one, two = arena.MODELS[0].id, arena.MODELS[1].id
+    # The day a new brief goes out, a game can have its early round from the old version.
+    with patch.object(api, "q", return_value=[pick("v8-early", one, .6), pick("v8-early", two, .7), pick("v9-final", one, .8)]):
+        game = api.ai_arena_game("1")
+    assert game["current"] == "final" and game["consensus"] == .8
+    assert len(game["rounds"]["early"]["picks"]) == 2 and game["rounds"]["early"]["consensus"] == .65

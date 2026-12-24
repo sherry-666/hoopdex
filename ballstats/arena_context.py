@@ -227,7 +227,7 @@ def role_pairs(conn, season, day, home, away):
     if not home or not away:
         return []
     sides = [{p["player_id"]: p["name"] for p in group
-              if (p["status"] or "").lower() not in ("out", "suspended", "doubtful")} for group in (home, away)]
+              if (p["status"] or "").lower() not in ("out", "suspended", "suspension", "doubtful")} for group in (home, away)]
     ids = list(sides[0]) + list(sides[1])
     rows = conn.execute("""
         SELECT o.player_id, d.player_id, o.top_archetype_name, d.top_archetype_name, m.effect

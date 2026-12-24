@@ -6,6 +6,9 @@ from statistics import mean
 from ballstats import arena_context, live, names, opportunity
 
 
+REGULAR_MIN = 15   # minutes a game that make a player a regular, whose absence changes the rotation
+
+
 def pct(a, b):
     return round(100 * a / b, 1) if b else None
 
@@ -88,7 +91,7 @@ def rotation(rows, injuries, left=(), elsewhere=None):
         name = played[-1]["name"] or "?"
         status = statuses.get(live.norm(name))
         latest = [r for r in played if r["game_id"] in recent]
-        if latest and name != "?" and (status or "").lower() not in {"out", "suspended", "doubtful"}:
+        if latest and name != "?" and (status or "").lower() not in opportunity.OUT | {"doubtful"}:
             starts = sum(recent.index(r["game_id"])+1 for r in latest if r["started"])
             candidates.append((starts, sum(r["min"] for r in latest), name, status))
         if len(played) < 3:
@@ -169,12 +172,72 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
             with conn.transaction():
                 own = [r for r in rows if r["mine"]]
                 motor = opportunity.motors(conn, own, season, cutoff)
-                plan = opportunity.Team(own, day, motor, left, joined).plan(injuries)
-                if plan["out"]:
-                    stats["opportunities"] = sorted(plan["rows"], key=lambda r: r["min"]-r["baseline"]+6*r["shift"], reverse=True)[:3]
+                stats.update(scenarios(opportunity.Team(own, day, motor, left, joined), injuries, day))
         except Exception:
             logging.exception("Optional rotation scenarios unavailable for %s", team)
     return {**schedule(conn, season, team, day), **stats}
+
+
+def chance(injury, day):
+    """What a listed player's status and expected return say about a game on `day`: "uncertain" (day-to-day or
+    questionable, or out but due back by then), "later" (day-to-day but due back only afterwards), else None.
+    Through Dec 23, 2026 these played 260 of 505, 60 of 129 and 1 of 13 times; players out for longer 2 of 978."""
+    status, back = (injury["status"] or "").lower(), injury.get("return_date") or ""
+    if status in opportunity.UNCERTAIN:
+        return "later" if back > day.isoformat() else "uncertain"
+    return "uncertain" if status in opportunity.OUT and back and back <= day.isoformat() else None
+
+
+def scenarios(team, injuries, day):
+    """Rotation estimates for the brief (team: opportunity.Team). `opportunities`: who gains from the players ruled out,
+    the uncertain ones playing. `if_sit`: who gains further if every uncertain regular sits as well, `baseline` being his
+    minutes if they play."""
+    assumed = dict(uncertain="Questionable", later="Out")
+    injuries = [dict(i, status=assumed.get(chance(i, day), i["status"])) for i in injuries]
+    def top(rows):
+        return sorted(rows, key=lambda r: r["min"]-r["baseline"]+6*r["shift"], reverse=True)[:3]
+    plan, found = team.plan(injuries), {}
+    if plan["out"]:
+        found["opportunities"] = top(plan["rows"])
+    active = {r["id"]: r for r in plan["rows"]}
+    doubtful = {o["id"]: o["name"] for o in plan["options"] if o["id"] in active and active[o["id"]]["min"] >= REGULAR_MIN}
+    rows = team.plan(injuries, doubtful)["rows"] if doubtful else []
+    if rows:
+        rows = top([dict(r, baseline=active[r["id"]]["min"], shift=r["shift"]-active[r["id"]]["shift"]) for r in rows])
+        # His games without one of them, not without someone already ruled out.
+        for r in rows:
+            r["evidence"] = next((m for m in team.profile(r["id"], doubtful)["mates"] if m["id"] in doubtful), None)
+        found["if_sit"] = dict(names=list(doubtful.values()), rows=rows)
+    return found
+
+
+def uncertain_record(conn, season, day):
+    """How often players listed as uncertain before tipoff (see chance) played in this season's games before `day`:
+    [played, listed], from the list stored with each game's prediction snapshot, the last one before tipoff, and the box
+    score. Regulars only, since a deep bench player often stays on the bench when healthy, split by rest; day-to-day
+    players due back only after the game are counted apart, whatever their role."""
+    record = dict(rested=[0, 0], second_night=[0, 0], back_later=[0, 0])
+    for later, second, played, listed in conn.execute("""
+        WITH listed AS (
+          SELECT coalesce(i.back > s.game_date, false) AS later,
+                 EXISTS (SELECT FROM live.game y WHERE y.team=i.team AND y.game_date=s.game_date-1) AS second,
+                 coalesce(i.min, 0) >= %s AS regular,
+                 EXISTS (SELECT FROM live.player_game b WHERE b.game_id=s.game_id AND b.min > 0
+                         AND b.player_id=i.player_id) AS played
+          FROM live.prediction_snapshot s CROSS JOIN LATERAL (
+              SELECT lower(x->>'status') AS status, (x->>'return_date')::date AS back, x->>'team' AS team,
+                     (x->>'min')::float AS min, (x->>'player_id')::bigint AS player_id
+              FROM jsonb_array_elements(s.injuries) x) i
+          WHERE s.season=%s AND s.game_date < %s
+            AND (i.status=ANY(%s) OR i.status=ANY(%s) AND i.back <= s.game_date)
+            AND EXISTS (SELECT FROM live.player_game b WHERE b.game_id=s.game_id AND b.team=i.team AND b.min > 0)
+        )
+        SELECT later, second, count(*) FILTER (WHERE played), count(*) FROM listed WHERE later OR regular GROUP BY 1, 2
+        """, (REGULAR_MIN, season, day, sorted(opportunity.UNCERTAIN), sorted(opportunity.OUT))):
+        group = record["back_later" if later else "second_night" if second else "rested"]
+        group[0] += played
+        group[1] += listed
+    return record
 
 
 def matchups(conn, season, day, home, away):
