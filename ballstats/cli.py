@@ -333,6 +333,8 @@ def cmd_ai_predict(args) -> int:
     if not all(conn.execute("SELECT to_regclass('live.ai_repick'), to_regclass('live.injury_report')").fetchone()):
         db.init_schema(conn)
     print("ai-predict:", ai_arena.run(conn, force=args.force))
+    from ballstats import what_if
+    what_if.run(conn)
     return 0
 
 

@@ -181,12 +181,16 @@ def slate_context(conn, games):
         return {}
 
 
-def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=None, phase: str = "final") -> dict:
+def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=None, phase: str = "final",
+                statuses: dict | None = None) -> dict:
+    """statuses: player -> a status to assume in place of the one listed (what_if.py); never set for the arena's rounds."""
+    assumed = {live.norm(name): status for name, status in (statuses or {}).items()}
     day, season = game["game_date"], game["season"]
     inj = ((lambda t: _injuries_snapshot(conn, game["game_id"], t)) if injuries_from_snapshot
            else (lambda t: _injuries_now(conn, t, day)))
     def side(t: str) -> dict:
         injuries, source = inj(t)
+        injuries = [dict(i, status=assumed.get(live.norm(i["name"]), i["status"])) for i in injuries]
         facts = _team_facts(conn, season, t, day)
         stats = arena_stats.team_stats(conn, season, t, day, injuries, game["tipoff"])
         # Players out with the G League team say nothing about the game, unless one of them is in the rotation.
