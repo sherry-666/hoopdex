@@ -10,6 +10,7 @@ import pandas as pd
 import psycopg
 
 from ballstats.collector import result_rows
+from ballstats.shots import every_shot
 
 PER36 = 36.0
 SYNERGY_PSEUDO_POSS = 50.0
@@ -32,8 +33,8 @@ def _per36(count: pd.Series, minutes: pd.Series) -> pd.Series:
     return count / minutes.where(minutes > 0) * PER36
 
 
-def _shot_zones(conn, season: str) -> pd.DataFrame:
-    shots = _load(conn, "ShotChartDetail", season, "Shot_Chart_Detail")
+def _shot_zones(conn, season: str, all_shots: bool) -> pd.DataFrame:
+    shots = every_shot(conn, season) if all_shots else _load(conn, "ShotChartDetail", season, "Shot_Chart_Detail")
     dist = np.hypot(shots["LOC_X"], shots["LOC_Y"]) / 10.0
     three = shots["SHOT_TYPE"].str.startswith("3")
     corner = shots["SHOT_ZONE_BASIC"].str.contains("Corner")
@@ -76,8 +77,9 @@ def _synergy(conn, season: str, side: str) -> pd.DataFrame:
     return shares.add_prefix(prefix)
 
 
-def build(conn: psycopg.Connection, season: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Returns (info, offense, defense), all indexed by PLAYER_ID."""
+def build(conn: psycopg.Connection, season: str, all_shots: bool = False) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Returns (info, offense, defense), all indexed by PLAYER_ID. Without all_shots his shot shares stop where one answer
+    of the NBA's shot chart does, in the middle of a season: the role model was fitted and its roles were named on those."""
     base = _load(conn, "LeagueDashPlayerStats", season, measure_type_detailed_defense="Base").set_index("PLAYER_ID")
     adv = _load(conn, "LeagueDashPlayerStats", season, measure_type_detailed_defense="Advanced").set_index("PLAYER_ID")
     scoring = _load(conn, "LeagueDashPlayerStats", season, measure_type_detailed_defense="Scoring").set_index("PLAYER_ID")
@@ -103,7 +105,7 @@ def build(conn: psycopg.Connection, season: str) -> tuple[pd.DataFrame, pd.DataF
     touches = pt["Possessions"]["TOUCHES"].reindex(base.index)
     fga = base["FGA"].where(base["FGA"] > 0)
     off = pd.DataFrame(index=base.index)
-    off = off.join(_shot_zones(conn, season))
+    off = off.join(_shot_zones(conn, season, all_shots))
     off["fta_rate"] = base["FTA"] / fga
     off["usg_pct"] = adv["USG_PCT"]
     off["ast_pct"] = adv["AST_PCT"]

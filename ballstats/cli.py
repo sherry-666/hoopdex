@@ -154,8 +154,8 @@ def cmd_roles(args) -> int:
         reference = args.reference or args.season
         print(f"rebuilding {seasons} on the {reference} model:", views.rebuild_all(conn, reference, seasons))
         return 0
-    info, off, de = features.build(conn, args.season)
     reference = args.reference or args.season
+    info, off, de = features.build(conn, args.season, all_shots=reference != args.season)
     if reference != args.season:
         # Fit on the reference season, then project this season onto that model so the
         # roles carry the same meaning; the explorer views stay with the reference season.
@@ -338,11 +338,12 @@ def cmd_daily_update(args) -> int:
     Cheap when nothing is new (requests already cached are skipped). Stops before touching `feat` if
     the collection did not fully succeed, e.g. when stats.nba.com refuses this host.
     """
-    from ballstats import athleticism, blend, shot_zones
+    from ballstats import athleticism, blend, shot_zones, shots
 
     reference = args.reference or blend.previous(args.season)
     conn = db.connect()
     db.init_schema(conn)
+    shots.collect(conn, dt.date.today())
     athleticism.refresh(conn)
     shot_zones.refresh(conn)
     have = conn.execute(

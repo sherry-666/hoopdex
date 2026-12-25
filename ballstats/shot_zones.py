@@ -8,6 +8,7 @@ import pandas as pd
 from psycopg.types.json import Jsonb
 
 from ballstats.features import _load
+from ballstats.shots import every_shot
 
 log = logging.getLogger(__name__)
 LEAGUE = 0      # player_id of the row with the league's totals
@@ -66,8 +67,8 @@ def defense(categories: dict[str, pd.DataFrame]) -> dict[int, dict]:
 
 
 def cut_off(shots: pd.DataFrame, taken: int) -> bool:
-    """Whether the NBA's answer ended before the season did, given the season's field goal attempts. These can be a night
-    ahead of the shots, no more than 3% of the games by the time the limit is near."""
+    """Whether the answer for the whole season ended early and not all of its months are here yet, given the season's field
+    goal attempts. These can be a night or two ahead of the shots, no more than 3% of the games by the time the limit is near."""
     return len(shots) >= LIMIT and len(shots) < 0.95 * taken
 
 
@@ -83,7 +84,7 @@ def refresh(conn) -> None:
             guarded = defense({c: _load(conn, "LeagueDashPtDefend", season, defense_category=c) for c in CATEGORIES})
             taken = _load(conn, "LeagueDashPlayerStats", season, measure_type_detailed_defense="Base",
                           per_mode_detailed="Totals")["FGA"].sum()
-            chart = _load(conn, "ShotChartDetail", season, "Shot_Chart_Detail")
+            chart = every_shot(conn, season)
             log.info("shot zones %s: %d of %d shots", season, len(chart), taken)
             shots = offense(chart)
             if cut_off(chart, taken):       # half a season must not pass for all of it: no zones, and no second try

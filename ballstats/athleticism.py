@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from psycopg.types.json import Jsonb
 
+from ballstats import shots
 from ballstats.collector import result_rows
 
 log = logging.getLogger(__name__)
@@ -118,14 +119,9 @@ def season_inputs(conn, season):
         tracks[measure or endpoint] = {r['PLAYER_ID']:r for r in result_rows(body)}
     if 'SpeedDistance' not in tracks or 'LeagueDashPlayerStats' not in tracks:
         return {}
-    shot = conn.execute("""SELECT body FROM raw.raw_response WHERE status='ok' AND endpoint='ShotChartDetail'
-        AND params->>'season_nullable'=%s AND params->>'season_type_all_star'='Regular Season'
-        AND params->>'player_id'='0' AND params->>'team_id'='0' ORDER BY fetched_at DESC LIMIT 1""",
-                        (season,)).fetchone()
+    chart = shots.season_chart(conn, season)
     dunks, seen = Counter(), set()
-    for rs in (shot[0].get('resultSets',[]) if shot else []):
-        if rs['name'] != 'Shot_Chart_Detail':
-            continue
+    for rs in (chart['resultSets'] if chart else []):
         player, action = [rs['headers'].index(k) for k in ('PLAYER_ID','ACTION_TYPE')]
         for r in rs['rowSet']:
             seen.add(r[player])

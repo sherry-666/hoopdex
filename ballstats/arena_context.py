@@ -6,6 +6,7 @@ from statistics import mean, pstdev
 
 from nba_api.stats.static import teams
 
+from ballstats import shots
 from ballstats.collector import result_rows
 
 ABBR = {t["id"]: t["abbreviation"] for t in teams.get_teams()}
@@ -113,12 +114,9 @@ def cached_context(conn, season, day, sides):
     notes = defaultdict(list)
     if not conn.execute("SELECT to_regclass('raw.raw_response')").fetchone()[0]:
         return notes
-    shots = conn.execute("""SELECT body FROM raw.raw_response WHERE status='ok'
-        AND endpoint='ShotChartDetail' AND params->>'season_nullable'=%s
-        AND params->>'season_type_all_star'='Regular Season' AND params->>'player_id'='0'
-        AND params->>'team_id'='0' ORDER BY fetched_at DESC LIMIT 1""", (season,)).fetchone()
-    if shots:
-        for (team, side), c in zones(shots[0], day).items():
+    chart = shots.season_chart(conn, season)
+    if chart:
+        for (team, side), c in zones(chart, day).items():
             parts = [f"{label} {100*c[z]/c['all']:.0f}/{100*c[z,'made']/c[z]:.0f} ({c[z]})"
                      for z, label in (("Restricted Area","rim"), ("In The Paint (Non-RA)","paint"),
                                       ("Mid-Range","mid"), ("Corner3","corner3"), ("Above the Break 3","arc3"))

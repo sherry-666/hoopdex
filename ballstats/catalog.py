@@ -76,7 +76,8 @@ def season_jobs(season: str, season_type: str) -> list[Job]:
         Job("LeagueDashPlayerBioStats", {**common, "league_id": "00",
                                          "per_mode_simple": "Totals"}),
         Job("LeagueHustleStatsPlayer", {**common, "per_mode_time": "Totals"}),
-        # PlayerID=0/TeamID=0 returns every shot in the league for the season.
+        # PlayerID=0/TeamID=0 returns the league's shots, but only the first 100,000 or so: half a season.
+        # The roles are fitted on these; for all of them see shot_jobs.
         Job("ShotChartDetail", {"team_id": 0, "player_id": 0,
                                 "context_measure_simple": "FGA",
                                 "season_nullable": season,
@@ -108,6 +109,26 @@ def season_jobs(season: str, season_type: str) -> list[Job]:
                                             "per_mode_detailed": "Totals",
                                             "measure_type_detailed_defense": "Base"})
              for t in teams.get_teams()]
+    return jobs
+
+
+# The months with regular-season games, where they are not October to April.
+SHOT_MONTHS = {"2019-20": (10, 11, 12, 1, 2, 3, 7, 8), "2020-21": (12, 1, 2, 3, 4, 5)}
+
+
+def shot_jobs(season: str, today: dt.date) -> list[Job]:
+    """Every shot in the league, one request for each month that has begun. A month is asked for daily until the second
+    day after its end; a copy from later than that is kept for good."""
+    jobs = []
+    for month in SHOT_MONTHS.get(season, (10, 11, 12, 1, 2, 3, 4)):
+        first = dt.date(int(season[:4]) + (month < 10), month, 1)
+        last = (first + dt.timedelta(days=31)).replace(day=1) - dt.timedelta(days=1)
+        if first <= today:
+            jobs.append(Job("ShotChartDetail", {"team_id": 0, "player_id": 0, "context_measure_simple": "FGA",
+                                                "season_nullable": season, "season_type_all_star": "Regular Season",
+                                                "date_from_nullable": first.strftime("%m/%d/%Y"),
+                                                "date_to_nullable": last.strftime("%m/%d/%Y")},
+                            max_age_h=max(SEASON_MAX_AGE_H, ((today - last).days - 2) * 24.0)))
     return jobs
 
 

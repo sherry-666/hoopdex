@@ -75,12 +75,13 @@ def test_a_cut_off_shot_chart_gives_no_zones(monkeypatch, taken, players):
         fetchall = lambda self: [("2024-25", None)]
         transaction = cursor = lambda self: contextlib.nullcontext(self)
         executemany = lambda self, sql, rows: self.rows.extend(rows)
-    chart = pd.concat([SHOTS] * 8400)                       # 100,800 shots: where the NBA's answer ends
+    chart = pd.concat([SHOTS] * 8400)                       # 100,800 shots: where one answer of the NBA ends
     frames = categories(p1=((1, 4), (1, 4), (2, 6), (0, 1)))
 
     def load(conn, endpoint, season, *_, defense_category=None, **__):
-        return {"ShotChartDetail": chart, "LeagueDashPlayerStats": pd.DataFrame({"FGA": [taken]})}.get(endpoint, frames.get(defense_category))
+        return pd.DataFrame({"FGA": [taken]}) if endpoint == "LeagueDashPlayerStats" else frames[defense_category]
     monkeypatch.setattr(sz, "_load", load)
+    monkeypatch.setattr(sz, "every_shot", lambda conn, season: chart)
     conn = Conn()
     conn.rows = []
     sz.refresh(conn)
