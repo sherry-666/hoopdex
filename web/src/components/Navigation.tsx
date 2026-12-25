@@ -57,7 +57,7 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
   return <>
     <header className="masthead">
       <div className="brand-row">
-        <Link to="/" className="logo">HOOPEDIA!</Link>
+        <Link to="/" className="logo"><img alt="" src="/logo.svg" width="46" height="46" />HOOPEDIA</Link>
         <nav className="primary-nav" aria-label={t("主导航")}>
           {link("/", t("首页"), !section)}
           {link("/predict", zh ? "比赛中心" : "Games", games)}

@@ -80,7 +80,9 @@ html { scroll-padding-top: 130px; }
 .brand-row, .primary-nav, .masthead-tools, .secondary-nav, .global-search { display:flex; align-items:center; }
 .brand-row { max-width:1240px; margin:auto; gap:20px; padding:8px var(--gutter); }
 .masthead a, .bottom-nav a, .more-links a { text-decoration:none; }
-.logo { font: 32px var(--font-latin); letter-spacing:1px; -webkit-text-stroke:3px #111; paint-order:stroke fill; text-shadow:2px 2px #111; }
+.logo { display:flex; align-items:center; gap:8px; font: 32px var(--font-latin); letter-spacing:1px; -webkit-text-stroke:3px #111; paint-order:stroke fill; text-shadow:2px 2px #111; }
+/* Our own logo is a full disc: no white circle around it, unlike the other models. */
+img.own-logo { padding:0 !important; border:0 !important; background:none !important; border-radius:0 !important; }
 .primary-nav { gap:6px; white-space:nowrap; }
 .primary-nav a { font: 18px var(--font-display); padding:7px 12px; }
 .primary-nav a[aria-current], .bottom-nav [aria-current], .bottom-nav .selected {
@@ -110,7 +112,8 @@ html { scroll-padding-top: 130px; }
   body { padding-bottom:calc(75px + env(safe-area-inset-bottom)); }
   .brand-row { flex-wrap:wrap; gap:4px; padding:5px var(--gutter); }
   .masthead { position:relative; border-bottom:3px solid #111; }
-  .logo { font-size:clamp(21px,6.6vw,28px); }
+  .logo { gap:6px; font-size:clamp(21px,6.6vw,28px); }
+  .logo img { width:36px; height:36px; }
   .masthead-tools { margin-left:auto; }
   .masthead .search-toggle { display:grid; }
   .primary-nav,.secondary-nav,.global-search { display:none; }

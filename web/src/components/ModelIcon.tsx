@@ -31,10 +31,11 @@ export const variants: Record<string, string> = {
 };
 
 export function Icon({ id }: { id: string }) {
+  if (id === "hoopedia") return <img alt="" className="own-logo" src="/logo.svg" />;
   const file = id.startsWith("google/gemma-") ? "gemma-color" : icons[id.split("/")[0]];
   return file ? (
     <img alt="" src={`/models/${file}.svg`} />
   ) : (
-    <b>{id === "hoopedia" ? "H!" : id === "consensus" ? "Σ" : id[0].toUpperCase()}</b>
+    <b>{id === "consensus" ? "Σ" : id[0].toUpperCase()}</b>
   );
 }
