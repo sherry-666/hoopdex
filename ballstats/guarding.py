@@ -1,12 +1,14 @@
 """Who guarded whom. For every finished game the NBA publishes how many possessions each defender spent on each scorer and
 what came of them (BoxScoreMatchupsV3). `daily-update` collects that and has refresh() keep it per game in live.guarding.
-Season adds up the games before a day and gives the AI arena's brief the players' own matchups: the possessions and
-points, next to the points that were to be expected.
+Season adds up the games before a day and gives the AI arena's brief the players' own matchups.
 
-A possession here is the NBA's partial possession: the share of it a defender spent on a scorer."""
+A possession here is the NBA's partial possession, the share of it a defender had the scorer, while a basket counts on one
+defender only. In the first 448 games of 2026-27 small scorers made 36.5 points per 100 on defenders from 206 cm and 20.9 on
+small ones, which looks like late pickups at the rim more than like poor defending. That is why no number here rates a
+defender: points allowed next to expected ones would mark a team's rim protector as its worst."""
 import datetime as dt
 import logging
-import math
+from bisect import bisect
 from collections import Counter, defaultdict
 
 from psycopg.types.json import Jsonb
@@ -22,11 +24,11 @@ MAX_GAP = 0.25      # most the tracked points of a game may miss the players' bo
 BATCH = 25          # games read at a time: one answer is a few hundred kB
 
 BANDS = ("up to 193", "196-203", "206+")    # cm, for heights up to 6'4", 6'5"-6'8" and from 6'9"
-PRIOR = 100         # possessions at the league's pace added to a scorer's, so that a few of his do not make an expectation
 MIN_GUARDED = 100   # possessions a player needs for a line of his own
 MIN_PAIR = 5        # possessions two players need to be listed as a pair
 MIN_TOP = 10        # possessions that make a player one of the scorers of a game
-DEFENDERS, SCORERS, PAIRS = 5, 3, 8     # most lines per team, and per game
+DEFENDERS, PAIRS = 5, 8     # most players of a team, and pairs of a game
+SIZES = (1, 4, 16)  # for the log: possessions of a pair in one game, the bounds between brief and lasting matchups
 
 
 def read(body: dict, points: dict[int, int]) -> dict[str, list]:
@@ -125,32 +127,20 @@ class Season:
         self.season, self.games, self.through = season, len(games), max(day for day, _ in games)
         self.band = {p: (h > 76) + (h > 80) for p, h in inches.items()}     # player -> index in BANDS
         self.pair = defaultdict(lambda: [0]*6)          # scorer, defender -> possessions, points, FGM, FGA, 3PM, 3PA
-        self.scored = defaultdict(lambda: [0, 0])       # scorer -> possessions, points
-        self.faced = defaultdict(lambda: [0, 0])        # scorer, defenders' band -> the same
-        self.men = defaultdict(set)                     # defender -> the scorers he guarded
-        played = Counter()
+        self.guarded = defaultdict(lambda: [0]*len(BANDS))      # defender -> possessions on scorers of each band
+        self.sizes = defaultdict(lambda: [0, 0])        # index in SIZES -> possessions, points
+        played, scored = Counter(), Counter()
         sides = [side for _, pairs in games for side in pairs.values()]
         for side in sides:
             for o, d, *stats in side:
                 _add(self.pair[o, d], stats)
-                _add(self.scored[o], stats[:2])
-                _add(self.faced[o, self.band.get(d)], stats[:2])
-                self.men[d].add(o)
+                _add(self.sizes[bisect(SIZES, stats[0])], stats[:2])
+                if o in self.band:
+                    self.guarded[d][self.band[o]] += stats[0]
+                scored[o] += stats[1]
             played.update({r[0] for r in side})
-        league = defaultdict(lambda: [0, 0])            # scorers' band, defenders' band -> the same
-        for (o, b), made in self.faced.items():
-            _add(league[self.band.get(o), b], made)
-        self.rate = {bands: points/poss for bands, (poss, points) in league.items()}
-        self.prior = PRIOR * sum(points for _, points in league.values()) / sum(poss for poss, _ in league.values())
-        self.base = Counter()       # scorer -> the points the league's scorers of his height would make on the defenders he has seen
-        for (o, b), (poss, _) in self.faced.items():
-            self.base[o] += poss * self.rate[self.band.get(o), b]
-        # How far the points of a pair stray from what was to be expected, in points squared per possession.
-        off = [(points - poss*self._expect(o, d, own=True), poss) for side in sides for o, d, poss, points, *_ in side]
-        self.noise = sum(x*x for x, _ in off) / sum(poss for _, poss in off)
         # The share of the other team's top scorer each defender took in his games. The top scorer is the one of that game's
         # scorers with the most points a game this season.
-        average = {o: points/played[o] for o, (_, points) in self.scored.items()}
         took, there = Counter(), Counter()
         for side in sides:
             poss = defaultdict(Counter)
@@ -158,57 +148,38 @@ class Season:
                 poss[o][d] += n
             regulars = [o for o, by in poss.items() if by.total() >= MIN_TOP]
             if regulars:
-                top = poss[max(regulars, key=average.get)]
+                top = poss[max(regulars, key=lambda o: scored[o]/played[o])]
                 for d in {r[1] for r in side}:
                     took[d] += top[d]
                     there[d] += top.total()
         self.on_top = {d: took[d]/n for d, n in there.items()}
 
-    def _expect(self, o: int, d: int, own: bool = False) -> float:
-        """Points per possession for scorer o on defender d: what the league's scorers of o's height make on defenders of
-        d's height, times how o does against that on everyone else (own: on everyone)."""
-        rate = self.rate[self.band.get(o), self.band.get(d)]
-        poss, points = (0, 0) if own else self.pair[o, d][:2]
-        return rate * (self.scored[o][1]-points + self.prior) / (self.base[o]-poss*rate + self.prior)
-
-    def _line(self, poss: float, points: int, expected: float) -> list:
-        """[possessions, points, expected points, whether the gap is more than chance]"""
-        return [round(poss), points, round(expected), abs(points-expected) > 2*math.sqrt(self.noise*poss)]
-
-    def defending(self, d: int) -> list | None:
-        """All the scorers he guarded, and his share of the opposing top scorer's possessions in %."""
-        men = [(o, *self.pair[o, d][:2]) for o in self.men.get(d, ())]
-        poss = sum(n for _, n, _ in men)
-        if poss < MIN_GUARDED:
+    def guarding(self, d: int) -> list | None:
+        """The share of his possessions on scorers of each band, and his share of the opposing top scorer's possessions, in %."""
+        by = self.guarded.get(d, [0])
+        if sum(by) < MIN_GUARDED:
             return None
-        return [*self._line(poss, sum(p for *_, p in men), sum(n*self._expect(o, d) for o, n, _ in men)), round(100*self.on_top.get(d, 0))]
-
-    def scoring(self, o: int) -> list | None:
-        """A line for each of BANDS: how he does on defenders of that height against his own season."""
-        poss, points = self.scored.get(o, (0, 0))
-        if poss < MIN_GUARDED:
-            return None
-        seen = [self.faced.get((o, b), (0, 0)) for b in range(len(BANDS))]
-        return [self._line(n, p, n * self.rate[self.band.get(o), b] * points/self.base[o]) if n >= 1 else None
-                for b, (n, p) in enumerate(seen)]
+        return [[round(100*n/sum(by)) for n in by], round(100*self.on_top.get(d, 0))]
 
     def check(self) -> str:
         """A few numbers for the job's log, to tell whether the NBA's answers still mean what this module takes them for."""
-        lines = [x for d in self.men if (x := self.defending(d))]
+        total = sum(n for n, _ in self.sizes.values())
+        players = {p for pair in self.pair for p in pair}
+        lines = {d: x for d in self.guarded if (x := self.guarding(d))}
         longest = sorted(self.pair.items(), key=lambda kv: -kv[1][0])[:5]
-        return (f"{self.games} games; {sum(n for n, _ in self.scored.values())/self.games:.0f} possessions a game; points per 100 by "
-                "height of scorer/defender: " + ", ".join(f"{o}/{d} {100*r:.1f}" for (o, d), r in sorted(
-                    (k, r) for k, r in self.rate.items() if None not in k))
-                + f"; heights unknown: {len(set(self.scored) - set(self.band))} of {len(self.scored)}; spread {self.noise:.2f}; "
-                f"{sum(x[3] for x in lines)} of {len(lines)} defenders beyond chance; most possessions (scorer, defender): "
-                + ", ".join(f"{o} {d} {n:.0f} poss {p} pts" for (o, d), (n, p, *_) in longest))
+        stoppers = sorted(lines, key=lambda d: -self.on_top.get(d, 0))[:12]
+        return (f"{self.games} games; {total/self.games:.0f} possessions a game; heights unknown: {len(players - set(self.band))} of "
+                f"{len(players)}; points per 100 by a pair's possessions in the game, bounds {SIZES}: "
+                + ", ".join(f"{100*points/n:.0f} ({n/total:.0%})" for _, (n, points) in sorted(self.sizes.items()))
+                + "; most possessions (scorer, defender): "
+                + ", ".join(f"{o} {d} {n:.0f} poss {points} pts" for (o, d), (n, points, *_) in longest)
+                + f"; {len(lines)} defenders, most of the opposing top scorers: "
+                + ", ".join(f"{d} {lines[d][1]}% ({'/'.join(map(str, lines[d][0]))})" for d in stoppers))
 
-    def side(self, rotation: list[dict]) -> dict:
-        """One team's own matchups, from its rotation (arena_stats.rotation, by minutes)."""
-        here = [p for p in rotation if (p["status"] or "").lower() not in OUT]
-        lines = lambda players, line: [[p["name"], found] for p in players if (found := line(p["player_id"]))]
-        return dict(defending=lines(here[:DEFENDERS], self.defending),
-                    scoring=lines(sorted(here, key=lambda p: -p["pts"])[:SCORERS], self.scoring))
+    def side(self, rotation: list[dict]) -> list[list]:
+        """One team's defenders, from its rotation (arena_stats.rotation, by minutes)."""
+        here = [p for p in rotation if (p["status"] or "").lower() not in OUT][:DEFENDERS]
+        return [[p["name"], *found] for p in here if (found := self.guarding(p["player_id"]))]
 
     def between(self, home: list[dict], away: list[dict]) -> list[list]:
         """The pairs of the two rotations that have met this season, the longest first."""
@@ -221,19 +192,12 @@ class Season:
 
 
 def legend(tracked: dict) -> str:
-    return (f"Tracked matchups are the players' own, this regular season through {tracked['through']}. A possession counts by the "
-            "share of it the defender spent on the scorer. Expected points: for a defender, what the same scorers make on everyone "
-            "else; for a scorer, his own season rate; both adjusted for height. * = more than chance (2 SD); no * = normal variation.\n")
+    return (f"Tracked matchups are the players' own, this regular season through {tracked['through']}. A possession is shared among the "
+            "defenders by the time each had the scorer, while a basket counts on one of them only. So many points in few possessions "
+            "may mean a late pickup, not poor defending.\n")
 
 
-def render(side: dict) -> list[str]:
-    """The lines of one team's block of the brief."""
-    line = lambda x: "-" if x is None else f"{x[0]}/{x[1]}/{x[2]}{'*' if x[3] else ''}"
-    lines = []
-    if side["defending"]:
-        lines.append("Tracked defending, possessions/points allowed/expected (his share of the opposing top scorer's possessions): "
-                     + "; ".join(f"{name} {line(x)} ({x[4]}%)" for name, x in side["defending"]))
-    if side["scoring"]:
-        lines.append(f"Tracked scoring on defenders {' | '.join(BANDS)} cm, possessions/points/expected: "
-                     + "; ".join(f"{name} {' | '.join(map(line, bands))}" for name, bands in side["scoring"]))
-    return lines
+def render(side: list[list]) -> list[str]:
+    """The line of one team's block of the brief."""
+    return [f"Tracked guarding, % of his possessions on scorers {' | '.join(BANDS)} cm (% of the opposing top scorer's possessions "
+            "he took): " + "; ".join(f"{name} {'|'.join(map(str, bands))} ({top})" for name, bands, top in side)] if side else []
