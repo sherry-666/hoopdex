@@ -44,30 +44,21 @@ def test_a_game_that_does_not_add_up_is_left_out(body, points):
         guarding.read(body, points)
 
 
-def season(games=10, extra=()):
-    """1 (a guard) scores .5 a possession on everyone but big men, on whom every guard makes twice as much. 2 is a guard at
-    .25. 11 is a small defender, 12 a big one, 13 a small one who gives up more than the others."""
-    side = [[1, 11, 20, 10, 4, 8, 1, 3], [1, 12, 10, 10, 4, 6, 0, 0], [2, 11, 20, 5, 2, 8, 0, 2], [2, 12, 10, 5, 2, 4, 0, 1]]
-    return guarding.Season("2026-27", [(DAY+dt.timedelta(days=i), {"home": side+list(extra), "away": []}) for i in range(games)],
-                           {1: SMALL, 2: SMALL, 11: SMALL, 12: BIG, 13: SMALL})
+def season(games=10):
+    """1 is the scorer both teams' defences are built for. 11 is a small defender who has him most, 12 a big one who takes over
+    late, 13 a big one who only sees the other big man, 3."""
+    side = [[1, 11, 20, 12, 4, 8, 1, 3], [1, 12, 5, 10, 4, 6, 0, 0], [2, 11, 20, 4, 2, 8, 0, 2], [2, 12, 10, 4, 2, 4, 0, 1],
+            [3, 13, 30, 9, 4, 6, 0, 0], [3, 12, 15, 3, 1, 4, 0, 0], [4, 13, 2, 50, 9, 9, 0, 0]]
+    return guarding.Season("2026-27", [(DAY+dt.timedelta(days=i), {"home": side, "away": []}) for i in range(games)],
+                           {1: SMALL, 2: WING, 3: BIG, 11: SMALL, 12: BIG, 13: BIG})
 
 
-def test_more_points_on_big_men_are_expected_when_all_guards_make_them():
+def test_whom_a_defender_guards():
     s = season()
-    small, wing, big = s.scoring(1)
-    assert small[:2] == [200, 100] and big[:2] == [100, 100] and wing is None
-    # He makes 1 a possession on the big man and .5 on the small one, but so does the other guard at his level.
-    assert (small[2], big[2]) == (100, 100) and not small[3] and not big[3]
-    assert s.defending(12) == [200, 150, 150, False, 33] and s.defending(11)[1:3] == [150, 150]
-
-
-def test_a_defender_is_compared_with_the_same_scorers_on_others():
-    s = season(extra=[[1, 13, 10, 12, 5, 6, 1, 2]])     # 1.2 a possession where he makes .5 on 11
-    poss, points, expected, chance, top = s.defending(13)
-    assert (poss, points) == (100, 120) and 45 < expected < 75
-    assert chance                                       # far more than the spread of the season's pairs
-    assert top == 25                                    # 10 of the 40 possessions of 1, the best scorer of these games
-    assert s.defending(99) is None and s.scoring(99) is None
+    assert s.guarding(11) == [[50, 50, 0], 80]          # 20 of the 25 possessions of 1 a game
+    assert s.guarding(12) == [[17, 33, 50], 20]
+    assert s.guarding(13) == [[0, 0, 100], 0]           # the height of 4 is unknown; too few possessions to be a game's top scorer
+    assert season(games=2).guarding(12) is None and s.guarding(99) is None      # 60 possessions, none
 
 
 def test_the_share_counts_only_the_games_he_played():
@@ -83,15 +74,12 @@ def rotation(*players):
 
 def test_lines_of_the_brief():
     s = season()
-    home, away = rotation((1, "Star", None, 30), (2, "Guard", "Questionable", 12)), rotation((12, "Center", None, 9), (11, "Stopper", "Out", 8))
-    pairs = s.between(home, away)
-    assert pairs == [["2026-27", "Star", "Center", 100, 100, "40-60", "0-0"], ["2026-27", "Guard", "Center", 100, 50, "20-40", "0-10"]]
-    own = s.side(away)
-    assert [name for name, _ in own["defending"]] == ["Center"] and own["scoring"] == []        # Stopper is out, Center never scored
-    lines = guarding.render(own)
-    assert len(lines) == 1 and "Center 200/150/" in lines[0] and "(33%)" in lines[0]
-    scoring, = guarding.render(s.side(home))
-    assert scoring.startswith("Tracked scoring on defenders up to 193 | 196-203 | 206+ cm") and "Star 200/100/100 | - | 100/100/100; Guard " in scoring
+    home, away = rotation((1, "Star", None, 30), (2, "Wing", "Questionable", 12)), rotation((12, "Center", None, 9), (11, "Stopper", "Out", 8))
+    assert s.between(home, away) == [["2026-27", "Wing", "Center", 100, 40, "20-40", "0-10"], ["2026-27", "Star", "Center", 50, 100, "40-60", "0-0"]]
+    assert s.side(home) == [] and guarding.render([]) == []             # they never guarded anybody
+    line, = guarding.render(s.side(away))                               # Stopper is out
+    assert line == ("Tracked guarding, % of his possessions on scorers up to 193 | 196-203 | 206+ cm (% of the opposing top scorer's "
+                    "possessions he took): Center 17|33|50 (20)")
     assert "this regular season through 2026-12-10." in guarding.legend(dict(through=s.through.isoformat(), games=s.games))
 
 
@@ -133,5 +121,6 @@ def test_only_new_games_of_the_season_are_read(caplog):
 
 def test_numbers_for_the_log():
     text = season().check()
-    assert text.startswith("10 games; 60 possessions a game; points per 100 by height of scorer/defender: 0/0 37.5, 0/2 75.0;")
-    assert "0 of 2 defenders" in text and "1 11 200 poss 100 pts" in text
+    assert text.startswith("10 games; 102 possessions a game; heights unknown: 1 of 7; points per 100 by a pair's possessions in the "
+                           "game, bounds (1, 4, 16): 2500 (2%), 57 (29%), 36 (69%); most possessions (scorer, defender): 3 13 300 poss 90 pts,")
+    assert "3 defenders, most of the opposing top scorers: 11 80% (50/50/0), 12 20% (17/33/50), 13 0%" in text
