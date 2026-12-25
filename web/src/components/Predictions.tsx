@@ -363,11 +363,16 @@ function RankRule({ r }: { r: ArenaRanking }) {
     : `Ranked by hit rate; ties go to the lower Brier score. ${r.shared ? `Everyone ranked is compared on the same ${r.games} games` : "There are too few shared games yet, so each is scored on its own games"}; at least ${r.min_games} games to be ranked.`}</span>;
 }
 
+type SortKey = "name" | "rate" | "brier" | "form";
+/** Which way a column sorts on the first click: the best first, names from A. */
+const FIRST: Record<SortKey, 1 | -1> = { name: 1, rate: -1, brier: 1, form: -1 };
+
 export function ModelRecord() {
   const { lang, t } = useLang(),
     zh = lang === "zh";
   const arena = useArenaRecord();
   const [period, set] = useState<Period>("season");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "rate", dir: -1 });
   const [model, select] = useState("hoopedia"),
     [match, choose] = useState("");
   if (arena.error) return <Failed error={arena.error} />;
@@ -377,7 +382,27 @@ export function ModelRecord() {
     games = data.games.slice(0, b.home.games);
   const rank = b.ranking;
   const named = [{ id: "hoopedia", name: "Hoopedia" }, { id: "consensus", name: t("AI 合议") }, ...data.models];
-  const ranked = rank.order.map((id) => ({ ...named.find((n) => n.id === id)!, line: rank.lines[id] }));
+  const last10 = (id: string) => games
+    .filter(g => id === "hoopedia" ? g.hoopedia != null : id === "consensus" ? gamePick(g, id) != null : id in g.picks)
+    .slice(0, 10).reverse().map(g => ({ g, ok: gamePick(g, id)?.team === g.winner }));
+  const ranked = rank.order.map((id, i) => ({ ...named.find((n) => n.id === id)!, line: rank.lines[id], place: i + 1, form: last10(id) }));
+  type Ranked = (typeof ranked)[number];
+  // In every column, equal rows stay in the order of the ranking.
+  const compare: Record<SortKey, (x: Ranked, y: Ranked) => number> = {
+    name: (x, y) => x.name.localeCompare(y.name),
+    rate: (x, y) => (x.line.hit_rate ?? 0) - (y.line.hit_rate ?? 0),
+    brier: (x, y) => (x.line.brier ?? 9) - (y.line.brier ?? 9),
+    form: (x, y) => x.form.filter(f => f.ok).length - y.form.filter(f => f.ok).length,
+  };
+  const shown = [...ranked].sort((x, y) => sort.dir * compare[sort.key](x, y) || x.place - y.place);
+  const column = (key: SortKey, label: string) => (
+    <button type="button" className="hp-sort" aria-pressed={sort.key === key}
+      aria-label={sort.key !== key ? label : `${label}, ${zh ? (sort.dir === 1 ? "升序" : "降序") : sort.dir === 1 ? "ascending" : "descending"}`}
+      title={zh ? "点击排序，再点一次反过来" : "Click to sort, again to reverse"}
+      onClick={() => setSort(s => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : FIRST[key] }))}>
+      {label}<span aria-hidden="true">{sort.key !== key ? "↕" : sort.dir === 1 ? "↑" : "↓"}</span>
+    </button>
+  );
   const few = named.filter((n) => !(n.id in rank.lines)).map((n) => ({
     ...n, line: n.id === "hoopedia" ? b.hoopedia : n.id === "consensus" ? b.consensus : b.models[n.id],
   }));
@@ -416,33 +441,22 @@ export function ModelRecord() {
         {!games.length && <p>{zh ? "所选范围暂无已结算比赛。" : "No final scores in this selection yet."}</p>}
         {games.length > 0 && <RankRule r={rank} />}
         {ranked.length > 0 && <div className="hp-row hp-rank">
-          <b>{zh ? "模型" : "Model"}</b>
-          <b>{t("命中率")} ↓</b>
-          <b>Brier</b>
-          <b>{zh ? "近 10 场" : "Last 10"}</b>
+          {column("name", zh ? "模型" : "Model")}
+          {column("rate", t("命中率"))}
+          {column("brier", "Brier")}
+          {column("form", zh ? "近 10 场" : "Last 10")}
         </div>}
-        {ranked.map((r, i) => (
+        {shown.map((r) => (
           <div className="hp-row hp-rank" key={r.id}>
             <strong>
-              <span className="hp-place">{i + 1}</span>
+              <span className="hp-place">{r.place}</span>
               <Icon id={r.id} />
               {r.name}
             </strong>
             <div><Rate line={r.line} />{r.line.abstained>0 && <small> · {t("弃权 {n}",{n:r.line.abstained})}</small>}</div>
             <span>{r.line.brier?.toFixed(3) ?? "—"}</span>
             <span className="hp-form">
-              {games
-                .filter(g => r.id==="hoopedia" ? g.hoopedia!=null : r.id==="consensus" ? gamePick(g,r.id)!=null : r.id in g.picks)
-                .slice(0, 10)
-                .reverse()
-                .map((g) => {
-                  const ok = gamePick(g, r.id)?.team === g.winner;
-                  return (
-                    <i key={g.game_id} title={score(g)} data-win={ok}>
-                      {ok ? "✓" : "×"}
-                    </i>
-                  );
-                })}
+              {r.form.map(({ g, ok }) => <i key={g.game_id} title={score(g)} data-win={ok}>{ok ? "✓" : "×"}</i>)}
             </span>
           </div>
         ))}

@@ -476,6 +476,11 @@
 .round-cards small {font-size:12px}
 
 .hp-rank { grid-template-columns: 1.6fr 1fr .7fr 1.1fr; }
+.hp-sort { display: inline-flex; align-items: center; justify-self: start; gap: 4px; min-height: 40px; padding: 0; border: 0;
+  background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.hp-sort > span { opacity: .45; }
+.hp-sort[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.hp-sort[aria-pressed="true"] > span { opacity: 1; }
 .hp-few { margin-top: 14px; }
 @media (max-width: 800px) {
   .hp-rank { grid-template-columns: minmax(0, 1.7fr) 1fr .7fr; }
