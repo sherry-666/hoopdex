@@ -492,3 +492,7 @@
 .hp-split { background: #111; color: #ffd23f; padding: 6px 10px; font: 700 14px/1.2 var(--font-body); }
 .hp-card.panel[data-split] { outline: 3px solid var(--pop-red); outline-offset: 2px; }
 .hp-filter { justify-self: start; }
+
+/* A model's name, linked to its page */
+.model-link { display: inline-flex; align-items: center; gap: inherit; min-width: 0; text-decoration: none; }
+.model-link:hover { text-decoration: underline; }

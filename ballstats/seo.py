@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from ballstats import ai_models
+
 EASTERN = ZoneInfo("America/New_York")
 
 SITE_NAME = "Hoopedia"
@@ -780,7 +782,8 @@ def record_page(lang: str, rec: dict, arena: dict | None, modified: str | None =
             if best and best != ranking["order"][0]:
                 score = pct(ranking["lines"][best]["hit_rate"])
                 leader += f"语言模型里最好的是 {names[best]}（{score}）。" if zh else f" Best language model: {names[best]} ({score})."
-        trs = "".join(f"<tr><td>{html.escape(n)}</td><td>{pct(l['hit_rate'])}</td><td>{l['correct']}/{l['games']}</td>"
+        pages = {m["name"]: ai_models.path(m["id"]) for m in arena.get("models") or []}
+        trs = "".join(f"<tr><td>{_link(pages[n], n, lang) if pages.get(n) else html.escape(n)}</td><td>{pct(l['hit_rate'])}</td><td>{l['correct']}/{l['games']}</td>"
                       f"<td>{'' if l.get('brier') is None else l['brier']}</td></tr>" for n, l in rows)
         board_html = (f"<h2>{'AI 预测擂台排行（本赛季）' if zh else 'AI prediction arena leaderboard (this season)'}</h2>"
                       f"<p>{html.escape('每天开赛前，多个 AI 语言模型拿到同样的数据各自预测每场比赛，赛后按真实比分打分。弃权算错。' + rule if zh else 'Before each game day, AI language models get the same data and pick every game; picks are graded against the final scores. An abstention counts as a miss. ' + rule)}"
@@ -815,6 +818,75 @@ def record_page(lang: str, rec: dict, arena: dict | None, modified: str | None =
                 jsonld={k: v for k, v in dataset.items() if v is not None}, extra_jsonld=[_faq(faq)],
                 crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions"),
                         ("/predict/record", "预测战绩" if zh else "Prediction record")])
+
+
+def money(x: float) -> str:
+    """Dollars; under ten cents, two significant digits: a prediction can cost a twentieth of a cent."""
+    if x >= 0.1:
+        return f"${x:.2f}"
+    return f"${float(f'{x:.2g}'):.6f}".rstrip("0") if x > 0 else "$0"
+
+
+def model_page(lang: str, d: dict) -> Page:
+    """/ai/<slug>: one AI model's record, cost and past picks (ai_models.build)."""
+    zh = lang == "zh"
+    m, line, cost, seen = d["model"], d["line"], d["cost"], d["review"]
+    name, maker = m["name"], m["maker"][lang]
+    title = (f"{name} 预测 NBA 准吗？战绩、花费和每场回顾 · {SITE_NAME}" if zh else
+             f"{name} NBA predictions: record, cost and every pick · {SITE_NAME}")
+    if line["games"]:
+        answer = (f"{name} 本赛季在 Hoopedia 的 AI 擂台预测了 {line['games']} 场 NBA 比赛，猜对 {line['correct']} 场，命中率 {pct(line['hit_rate'])}。" if zh else
+                  f"{name} has picked {line['correct']} of {line['games']} NBA games right ({pct(line['hit_rate'])}) in Hoopedia's AI prediction arena this season.")
+    else:
+        answer = f"{name} 还没有完赛的预测。" if zh else f"{name} has no graded NBA predictions yet."
+    rank = ""
+    if d["place"]:
+        l = d["ranked_line"]
+        base = ((f"大家都预测过的 {l['games']} 场" if zh else f"the {l['games']} games every ranked model has picked") if d["shared"] else
+                ("各自预测过的场次" if zh else "each model's own games"))
+        rank = (f"按{base}比，它在 {d['ranked']} 个 AI 模型里排第 {d['place']}（{l['correct']}/{l['games']}）。" if zh else
+                f"On {base}, it ranks {d['place']} of {d['ranked']} AI models ({l['correct']} of {l['games']} right).")
+    spend = ""
+    if cost and cost["each"]:
+        spend = (f"平均每次预测花费 {money(cost['each'])}，在 {cost['priced']} 个模型里第 {cost['place']} 便宜。" if zh else
+                 f"One prediction costs {money(cost['each'])} on average, number {cost['place']} of {cost['priced']} from the cheapest.")
+    facts = [f"{'开发者' if zh else 'Made by'}: {maker}", f"{'发布' if zh else 'Released'}: {m['released']}"]
+    if m["open_weights"] is not None:
+        facts.append(("开放权重" if m["open_weights"] else "不开放权重") if zh else ("Open weights" if m["open_weights"] else "Closed weights"))
+
+    def call(c: dict) -> str:
+        return (_link(f"/predict/{c['game_id']}", f"{nickname(c['away'], lang)} {c['away_score']} @ {nickname(c['home'], lang)} {c['home_score']}", lang)
+                + html.escape(f" ({fmt_day(c['game_date'], lang)}) · {'预测' if zh else 'pick'} {nickname(c['pick'], lang)} {pct(c['prob'])}"
+                              if c["pick"] else f" ({fmt_day(c['game_date'], lang)}) · {'弃权' if zh else 'no pick'}"))
+
+    looks = []
+    for key, label in (("best", "最漂亮的一次" if zh else "Best call"), ("worst", "最惨的一次" if zh else "Worst miss")):
+        if c := seen[key]:
+            looks.append(f"<h3>{label}</h3><p>{call(c)} · "
+                         + html.escape(f"{c['n']} 个模型里 {c['right_n']} 个猜对" if zh else f"{c['right_n']} of {c['n']} models got it right")
+                         + (f"</p><blockquote lang=\"en\">{html.escape(c['reason'])}</blockquote>" if c.get("reason") else "</p>"))
+    up = "".join(f"<li>{_link('/predict/' + g['game_id'], nickname(g['away'], lang) + ' @ ' + nickname(g['home'], lang), lang)} "
+                 + html.escape(f"({fmt_day(g['game_date'], lang)}) · {nickname(g['pick'], lang)} {pct(g['prob'])}") + "</li>" for g in d["upcoming"])
+    past = "".join(f"<li>{call(c)}{'' if not c['pick'] else ' ✓' if c['pick'] == c['winner'] else ' ✗'}</li>" for c in d["games"][:40])
+    others = " · ".join(_link(ai_models.path(x["id"]), x["name"], lang) for x in d["field"] if x["id"] != m["id"])
+    h2 = lambda a, b: f"<h2>{a if zh else b}</h2>"
+    body = (f"<header><h1>{html.escape(name)}</h1>{_nav(lang)}</header><main><p><strong>{html.escape(answer)}</strong> {html.escape(rank)}</p>"
+            f"<p>{html.escape(m['about'][lang])} {html.escape(' · '.join(facts))}</p>"
+            + (h2("花费", "Cost") + f"<p>{html.escape(spend)}</p>" if spend else "")
+            + (h2("回顾", "Looking back") + "".join(looks) if looks else "")
+            + (h2("接下来的预测", "Upcoming picks") + f"<ul>{up}</ul>" if up else "")
+            + (h2("每场预测", "Every pick") + f"<ul>{past}</ul>" if past else "")
+            + h2("其他 AI 模型", "Other AI models") + f"<p>{others}</p><p>{_link('/predict/record', '完整排行榜' if zh else 'Full leaderboard', lang)}</p></main>")
+    faq = [(f"{name} 预测 NBA 比赛准吗？" if zh else f"How accurate is {name} at predicting NBA games?", (answer + ("" if zh else " ") + rank).strip())]
+    if spend:
+        faq.append((f"让 {name} 预测一场 NBA 比赛要花多少钱？" if zh else f"How much does it cost to have {name} predict an NBA game?", spend))
+    return Page(200, title, " ".join(x for x in (answer, rank, spend) if x) if not zh else answer + rank + spend, f"/ai/{m['slug']}", body=body,
+                jsonld={"@type": "WebPage", "name": title.split(" · ")[0], "description": answer,
+                        "about": {"@type": "SoftwareApplication", "name": name, "applicationCategory": "Large language model",
+                                  "creator": {"@type": "Organization", "name": m["maker"]["en"]}}},
+                extra_jsonld=[_faq(faq)],
+                crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions"),
+                        ("/predict/record", "预测战绩" if zh else "Prediction record"), (f"/ai/{m['slug']}", name)])
 
 
 def coming_soon(lang: str, path: str, title_zh: str, title_en: str) -> Page:
@@ -865,6 +937,7 @@ graded on what was published before each game. Pages are in English; add ?lang=z
 
 - [Today's NBA predictions]({base}/predict): win probability and predicted margin for every game today, with the AI models' picks
 - [Which AI predicts NBA games best? Leaderboard and record]({base}/predict/record): how many games Hoopedia has picked right this season, calibration, and the AI model leaderboard, ranked by hit rate on the games every ranked model has picked
+- AI model pages ({base}/ai/<model name>, e.g. {base}/ai/glm-5-3): one AI model's NBA record this season, what each of its predictions costs, its best and worst calls and every pick
 - Game pages ({base}/predict/<game id>): one game's prediction, the factors behind it, injuries, both teams' last five results, the season series, key players' recent box scores and every AI model's pick and reason
 
 ## Players and teams

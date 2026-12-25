@@ -364,6 +364,27 @@ export const useArenaRecord = () => useFinals(useQuery({
   queryFn: () => get<AiArena>("/api/ai-arena?full=true"),
 }));
 
+export interface ModelCall {
+  game_id: string; game_date: string; home: string; away: string; home_score: number; away_score: number; winner: string;
+  /** null: the model abstained */
+  pick: string | null; prob: number | null; right_n: number; n: number;
+  /** the first pick, when the last one names the other team */
+  first?: string | null; reason?: string | null;
+}
+export interface ModelPageData {
+  model: { id: string; name: string; maker: Record<"en" | "zh", string>; about: Record<"en" | "zh", string>; released: string;
+    open_weights: boolean | null; context: number | null; thinking: boolean; price_in: number; price_out: number };
+  place: number | null; ranked: number; shared: boolean; ranked_line: ArenaLine | null; line: ArenaLine; hoopedia: ArenaLine;
+  cost: { usd: number; paid: number; each: number | null; since: string; tokens_in: number | null; tokens_out: number | null; place: number | null; priced: number } | null;
+  field: { id: string; name: string; cost: number | null; hit_rate: number | null; place: number | null }[];
+  review: { best: ModelCall | null; worst: ModelCall | null; named: number; right: number; sure: number | null; home: number; home_won: number;
+    upsets: number; flips: number; flips_right: number };
+  upcoming: { game_id: string; game_date: string; tipoff: string; home: string; away: string; pick: string; prob: number; reason: string | null }[];
+  games: ModelCall[];
+}
+export const useModelPage = (slug: string) =>
+  useQuery({ queryKey: ["ai-model", slug], retry: false, refetchInterval: 300_000, queryFn: () => get<ModelPageData>(`/api/ai-model/${slug}`) });
+
 export type FeaturedStars = Record<string, (GamePrediction["key_players"][string][number] & { jersey?: boolean }) | null>;
 export type FeaturedGame = ScheduledGame & { stars: FeaturedStars };
 export const useFeaturedGame = (day: string) => useQuery({

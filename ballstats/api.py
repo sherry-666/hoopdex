@@ -23,7 +23,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ballstats import ai_arena as ai_model, compare as compare_model, config, db, indexnow, live, names as player_names, powers, predict as game_model, roles, seo, share
-from ballstats import arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
+from ballstats import ai_models, arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
 
 app = FastAPI(title="ballstats")
 WEB_DIST: Path = config.WEB_DIST
@@ -784,6 +784,46 @@ def ai_arena_game(game_id: str) -> dict:
     return dict(game_id=game_id,current=current,rounds=rounds,**rounds[current])
 
 
+@lru_cache(maxsize=64)
+def _ai_model_page(model_slug: str, bucket: int) -> dict:
+    m = ai_models.BY_SLUG[model_slug]
+    arena = _arena_full(bucket)
+    season = arena["season"]
+    # A pick without a recorded price (cost 0) would pull the average down, so only the paid ones are averaged.
+    costs = q("SELECT p.model, sum(p.cost_usd)::float AS usd, count(*) FILTER (WHERE p.cost_usd > 0) AS paid,"
+              " sum(p.prompt_tokens) AS tokens_in, sum(p.completion_tokens) AS tokens_out,"
+              " (min(p.predicted_at) AT TIME ZONE 'America/New_York')::date AS since"
+              " FROM live.ai_all_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
+              " WHERE %s::text IS NULL OR g.season = %s GROUP BY p.model", (season, season))
+    picks = q("SELECT p.game_id, substring(p.prompt_version FROM '-(early|final)$') AS stage, p.winner, p.home_win_prob,"
+              " p.reason, p.abstained FROM live.ai_all_picks p JOIN live.game g ON g.game_id = p.game_id AND g.home"
+              " WHERE p.model = %s AND (%s::text IS NULL OR g.season = %s) ORDER BY p.predicted_at", (m.id, season, season))
+    out = ai_models.build(m, arena, costs, picks)
+    latest = {p["game_id"]: p for p in picks if not p["abstained"]}
+    out["upcoming"] = [{**{k: g[k] for k in ("game_id", "game_date", "tipoff", "home", "away")},
+                        "pick": latest[g["game_id"]]["winner"],
+                        "prob": latest[g["game_id"]]["home_win_prob"] if latest[g["game_id"]]["winner"] == g["home"]
+                        else 1 - latest[g["game_id"]]["home_win_prob"],
+                        "reason": latest[g["game_id"]]["reason"]}
+                       for g in q("SELECT game_id, game_date, tipoff, team AS home, opp AS away FROM live.game"
+                                  " WHERE home AND NOT completed AND tipoff > now() AND game_id = ANY(%s) ORDER BY tipoff",
+                                  (list(latest),))]
+    return out
+
+
+@lru_cache(maxsize=2)
+def _arena_full(bucket: int) -> dict:
+    return ai_arena_board(full=True)
+
+
+@app.get("/api/ai-model/{model_slug}")
+def ai_model_page(model_slug: str) -> dict:
+    """One AI model: profile, cost, results and a look back at its picks (ai_models.py)."""
+    if model_slug not in ai_models.BY_SLUG:
+        raise HTTPException(404, "unknown model")
+    return _ai_model_page(model_slug, int(time.time() // 60))
+
+
 def _tipoff(home: str, away: str, day) -> str | None:
     rows = q("SELECT tipoff FROM live.game WHERE home AND team = %s AND opp = %s AND game_date = %s", (home, away, day))
     return rows[0]["tipoff"].isoformat() if rows else None
@@ -1162,6 +1202,8 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
             line = None
         page = seo.player(lang, season, bool(explicit), player(season, pid), line)
         return with_image(page, f"/portraits/{pid}.webp")
+    if m := re.fullmatch(r"/ai/([a-z0-9-]+)", path):
+        return seo.model_page(lang, ai_model_page(m.group(1))) if m.group(1) in ai_models.BY_SLUG else seo.not_found(lang, path)
     if path == "/predict/record":
         rec = record()
         latest = q("SELECT max(taken_at) AS t FROM live.prediction_snapshot s JOIN live.game g"
@@ -1286,6 +1328,7 @@ def sitemap(request: Request) -> Response:
     pages += [(f"/players/{r['player_id']}", {}, last.get(r["player_id"])) for r in ids]
     today = dt.datetime.now(live.EASTERN).date()
     pages += [("/predict", {}, today.isoformat()), ("/predict/record", {}, today.isoformat())]
+    pages += [(f"/ai/{slug}", {}, today.isoformat()) for slug in ai_models.BY_SLUG]
     # Every game of the newest season with a stored prediction, last change first.
     pages += [(f"/predict/{r['game_id']}", {}, r["taken_at"].date().isoformat()) for r in q(
         "SELECT game_id, taken_at FROM live.prediction_snapshot"

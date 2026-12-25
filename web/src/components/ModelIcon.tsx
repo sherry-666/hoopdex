@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { modelPath } from "../models";
+
 const icons: Record<string, string> = {
   thinkingmachines: "inkling",
   liquid: "liquid",
@@ -38,4 +41,13 @@ export function Icon({ id }: { id: string }) {
   ) : (
     <b>{id === "consensus" ? "Σ" : id[0].toUpperCase()}</b>
   );
+}
+
+/** Models that no longer play keep their picks but have no page. */
+const RETIRED = /:free$/;
+
+/** A predictor's icon and name, linked to its page. Hoopedia and the consensus have none. */
+export function ModelLink({ id, name }: { id: string; name: string }) {
+  if (!id.includes("/") || RETIRED.test(id)) return <><Icon id={id} />{name}</>;
+  return <Link className="model-link" to={modelPath(name)}><Icon id={id} />{name}</Link>;
 }

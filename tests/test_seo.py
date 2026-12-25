@@ -4,7 +4,7 @@ import datetime as dt
 import json
 import re
 
-from ballstats import seo
+from ballstats import ai_models, seo
 
 TEMPLATE = ('<!doctype html><html lang="en"><head><title>x</title><meta name="description" content="x" /></head>'
             '<body><div id="root"></div></body></html>')
@@ -156,3 +156,21 @@ def test_player_page_names_his_zones():
     assert "inside 6 ft 40.0% (20 of 50, league average 62.0%)" in en
     assert "篮下 75.0%（60 投 45 中，联盟平均 66.0%）；弧顶三分" in zh and "篮下 6 英尺内 40.0%" in zh
     assert "Shooting by area" not in text(seo.render(TEMPLATE, seo.player("en", "2026-27", False, {**p, "shots": None}), "en", "https://hoopedia.xyz"))
+
+
+def test_model_page_answers_with_record_rank_and_cost():
+    line = {"games": 42, "correct": 29, "hit_rate": 0.6905, "abstained": 0, "brier": 0.2}
+    call = {"game_id": "7", "game_date": dt.date(2026, 12, 23), "home": "LAC", "away": "GSW", "home_score": 114, "away_score": 109,
+            "winner": "LAC", "pick": "GSW", "prob": 0.68, "right_n": 0, "n": 20}
+    m = ai_models.BY_SLUG["glm-5-3"]
+    d = {"model": ai_models.profile(m), "place": 1, "ranked": 20, "shared": True, "line": line,
+         "ranked_line": line | {"games": 19, "correct": 11}, "cost": {"each": 0.0042, "place": 12, "priced": 20},
+         "review": {"best": None, "worst": call | {"reason": "Curry <b>"}}, "upcoming": [], "games": [call],
+         "field": [{"id": x.id, "name": x.name} for x in ai_models.ai_arena.MODELS]}
+    out = seo.render(TEMPLATE, seo.model_page("en", d), "en", "https://h")
+    body = text(out)
+    assert "GLM 5.3 has picked 29 of 42 NBA games right" in body and "ranks 1 of 20 AI models (11 of 19 right)" in body
+    assert "$0.0042" in body and "0 of 20 models got it right" in body and "<b>" not in out.split("blockquote")[1]
+    assert 'href="/ai/claude-haiku-5-5"' in out and '<link rel="canonical" href="https://h/ai/glm-5-3" />' in out
+    assert {"WebPage", "FAQPage", "BreadcrumbList"} <= {b["@type"] for b in jsonld(out)}
+    assert "预测了 42 场" in seo.model_page("zh", d).description

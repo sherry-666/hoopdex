@@ -119,7 +119,7 @@ others, not Google) which pages changed. It needs no account; the key it shows a
 For answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude), the prediction pages are server-rendered too,
 answer first: `/predict` (today's games with win probabilities, ItemList of SportsEvent), `/predict/<game_id>`
 (the stored prediction, its factors, injuries, key players and the AI models' picks; SportsEvent + FAQPage) and
-`/predict/record` (season record, calibration and the AI arena leaderboard; Dataset + FAQPage), all in the sitemap
+`/ai/<model>` (one arena model: record, cost, best and worst call, every pick; `ballstats/ai_models.py`), `/predict/record` (season record, calibration and the AI arena leaderboard; Dataset + FAQPage), all in the sitemap
 with `lastmod`. `/robots.txt` names the AI crawlers and `/llms.txt` describes the site and its key pages. If building
 a page's summary fails, the app is still served (logged, no summary).
 

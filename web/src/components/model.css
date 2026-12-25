@@ -1,0 +1,80 @@
+/* The page of one AI model (pages/ModelPage.tsx) */
+.mp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.mp > .panel { margin: 0; }
+.mp ul { list-style: none; margin: 0; padding: 0; }
+.mp li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--rule); }
+.mp li b { white-space: nowrap; }
+.mp dl, .mp dd { margin: 0; }
+.mp-big { display: block; font: 800 clamp(34px, 6vw, 48px)/1.1 var(--font-num); }
+
+.mp > .mp-hero { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px 20px; background-color: #ffd23f; color: #111; border-color: #111; }
+.mp-hero h1 { font-size: clamp(26px, 5vw, var(--size-h1)); overflow-wrap: anywhere; }
+.mp-hero p { margin: 4px 0 0; }
+.mp-face { display: grid; place-items: center; width: 92px; height: 92px; padding: 16px; border: 4px solid #111; border-radius: 50%; background: #fff; box-shadow: 4px 4px 0 #111; }
+.mp-face img { width: 100%; height: 100%; }
+.mp-rank { display: grid; place-items: center; align-content: center; width: 116px; height: 116px; color: #fff; line-height: 1.1; text-align: center; transform: rotate(-6deg);
+  background: #111; clip-path: polygon(50% 0, 61% 13%, 77% 5%, 80% 21%, 97% 23%, 91% 39%, 100% 52%, 88% 62%, 93% 79%, 76% 80%, 69% 96%, 55% 87%, 41% 100%, 33% 85%, 16% 90%, 16% 73%, 0 66%, 9% 52%, 0 37%, 15% 30%, 14% 13%, 31% 16%); }
+.mp-rank b { font: 800 34px/1 var(--font-num); color: #ffd23f; }
+.mp-rank small { max-width: 70px; font-size: 12px; font-weight: 700; }
+.mp-hero dl { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 26px; padding-top: 12px; border-top: 2px solid #111; }
+.mp-hero dt { font-size: 13px; }
+.mp-hero dd { font-weight: 800; }
+
+.mp-results { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); gap: 12px 28px; align-items: center; }
+.mp-cost { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px 32px; margin-top: 8px; }
+.mp-cost ul { margin-top: 12px; }
+
+.mp-map { margin: 0; }
+.mp-map figcaption { font-size: 14px; }
+.mp-plot { position: relative; height: 250px; margin: 22px 8px 30px 40px; border-left: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+.mp-y { position: absolute; right: 100%; width: 38px; padding-right: 6px; transform: translateY(50%); font-size: 12px; text-align: right; }
+.mp-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--rule); }
+.mp-x { position: absolute; top: 100%; padding-top: 5px; transform: translateX(-50%); font-size: 12px; white-space: nowrap; }
+.mp-dot { position: absolute; width: 24px; height: 24px; transform: translate(-50%, 50%); }
+.mp-dot:before { content: ""; position: absolute; inset: 5px; border: 2px solid var(--panel); border-radius: 50%; background: var(--muted); }
+.mp-dot:is(:hover, :focus-visible) { z-index: 3; }
+.mp-dot:is(:hover, :focus-visible):before { inset: 2px; background: var(--pop-blue); }
+.mp-me { position: absolute; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; padding: 6px; transform: translate(-50%, 50%); border: 3px solid #111; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px var(--pop-yellow); pointer-events: none; }
+.mp-me img { width: 100%; height: 100%; }
+
+.mp-calls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; margin: 12px 0 18px; }
+.mp-call { padding: 12px 14px; border: 3px solid var(--ink); border-top-width: 10px; border-top-color: #bf3129; }
+.mp-call[data-good="true"] { border-top-color: #117251; }
+.mp-call h3 { font-size: 20px; }
+.mp-call p { margin: 6px 0; }
+.mp-call blockquote { margin: 10px 0 0; padding: 10px 12px; border-radius: 14px 14px 14px 0; background: var(--paper); font-size: 14px; line-height: 1.5; }
+.mp-score { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-weight: 800; text-decoration: none; }
+.mp-habits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 0 28px; }
+.mp-habits > div { padding: 9px 0; border-top: 1px solid var(--rule); }
+.mp-habits dt { font-weight: 800; }
+
+.mp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(110px, auto); align-items: baseline; gap: 4px 16px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.mp-row a { font-weight: 700; }
+.mp-row b { text-align: right; }
+.mp-row details { grid-column: 1 / -1; font-size: 14px; }
+.mp-row summary { cursor: pointer; color: var(--pop-blue); font-weight: 700; }
+.mp-row details p { margin: 6px 0; }
+
+.mp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 0 32px; }
+.mp-past { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--rule); text-decoration: none; }
+.mp-past:hover { background: var(--tone); }
+.mp-past i { display: grid; place-items: center; width: 26px; height: 26px; background: #bf3129; color: #fff; font: bold 14px Arial, sans-serif; }
+.mp-past i[data-win="true"] { background: #117251; }
+.mp-past small { display: block; }
+.mp-past span:last-child { text-align: right; }
+
+.mp-others { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 0 20px; }
+.mp-others a { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--rule); text-decoration: none; font-weight: 700; }
+.mp-others a:hover span { text-decoration: underline; }
+.mp-others small { margin-left: auto; }
+.mp-others img { width: 26px; height: 26px; padding: 3px; border: 1.5px solid #111; border-radius: 50%; background: #fff; }
+
+@media (max-width: 720px) {
+  .mp-results, .mp-cost { grid-template-columns: minmax(0, 1fr); }
+  .mp > .mp-hero { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+  .mp-face { width: 70px; height: 70px; padding: 12px; }
+  .mp-who { grid-column: 1 / -1; grid-row: 2; }
+  .mp-rank { justify-self: end; width: 100px; height: 100px; }
+  .mp-hero dl { gap: 8px 20px; }
+  .mp-others { grid-template-columns: 1fr 1fr; gap: 0 14px; font-size: 13px; }
+}

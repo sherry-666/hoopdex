@@ -5,9 +5,9 @@ import { Rounds, ArenaPick, ArenaGame, ArenaLine, ArenaRanking, FeaturedStars, S
 import { useLang } from "../i18n";
 import { teamName } from "../teams";
 import { TeamLogo, Loading, Failed } from "./comic";
-import { Icon } from "./ModelIcon";
 import { PickPoster } from "./PickPoster";
 import { disagrees, hoopediaWin, tally } from "../votes";
+import { ModelLink } from "./ModelIcon";
 import "./predictions.css";
 
 const pct = (n: number) => (n * 100).toFixed(1) + "%";
@@ -247,7 +247,7 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
     {ids.map(id=>{
       const a=early.picks.find(x=>x.model===id), b=final.picks.find(x=>x.model===id);
       return <div className="hp-row" key={id}>
-        <strong><Icon id={id}/>{(a??b)?.name}</strong><span>{cell(a)}</span><span>{cell(b)}</span>
+        <strong><ModelLink id={id} name={(a??b)?.name ?? id}/></strong><span>{cell(a)}</span><span>{cell(b)}</span>
         <b>{delta(a?.home_win_prob,b?.home_win_prob)}{a?.winner && b?.winner && a.winner!==b.winner && <small>{zh?"改判":"Flip"}</small>}</b>
         {(a?.reason||b?.reason)&&<details><summary>{zh?"预测依据":"Reasons"}</summary>{[a,b].map((v,i)=>v?.reason&&<p key={i}><b>{labels[i]} · {stamp(v.predicted_at)}</b><br/>{v.reason}</p>)}</details>}
       </div>
@@ -319,8 +319,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
         return (
           <div key={v.model} className="hp-row">
             <strong>
-              <Icon id={v.model} />
-              {v.name}
+              <ModelLink id={v.model} name={v.name} />
             </strong>
             <span>
               {prob == null || !v.winner ? (
@@ -450,8 +449,7 @@ export function ModelRecord() {
           <div className="hp-row hp-rank" key={r.id}>
             <strong>
               <span className="hp-place">{r.place}</span>
-              <Icon id={r.id} />
-              {r.name}
+              <ModelLink id={r.id} name={r.name} />
             </strong>
             <div><Rate line={r.line} />{r.line.abstained>0 && <small> · {t("弃权 {n}",{n:r.line.abstained})}</small>}</div>
             <span>{r.line.brier?.toFixed(3) ?? "—"}</span>
@@ -464,7 +462,7 @@ export function ModelRecord() {
         {games.length > 0 && few.length > 0 && <div className="hp-few">
           <h3>{zh ? "场数不足" : "Not enough games"} <small>{zh ? `不满 ${rank.min_games} 场，不参与排名` : `under ${rank.min_games} games, not ranked`}</small></h3>
           <div className="hp-grid">{few.map((r) => (
-            <div key={r.id}><strong><Icon id={r.id} />{r.name}</strong><span>{r.line.games ? <Rate line={r.line} /> : (zh ? "0 场" : "0 games")}</span></div>
+            <div key={r.id}><strong><ModelLink id={r.id} name={r.name} /></strong><span>{r.line.games ? <Rate line={r.line} /> : (zh ? "0 场" : "0 games")}</span></div>
           ))}</div>
         </div>}
         <p className="note">{zh ? "每个模型每场只计最后一次预测。没有临场记录时，沿用首轮。" : "Only the latest pick per model and game counts. Missing final picks fall back to early picks."}</p>
@@ -498,8 +496,7 @@ export function ModelRecord() {
               {rows.map((r) => (
                 <div key={r.id}>
                   <strong>
-                    <Icon id={r.id} />
-                    {r.name}
+                    <ModelLink id={r.id} name={r.name} />
                   </strong>
                   {verdict(current, r.id)}
                 </div>
@@ -577,7 +574,7 @@ export function PredictionSummary() {
           {ranked.map(({ id, name, line }, i) => (
             <li key={id}>
               <span className="hp-place">#{i + 1}</span>
-              <strong><Icon id={id} />{name}</strong>
+              <strong><ModelLink id={id} name={name} /></strong>
               <span><Rate line={line} /> <small className="hp-brier">Brier {line.brier?.toFixed(3)}</small></span>
             </li>
           ))}
