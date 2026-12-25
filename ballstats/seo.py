@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from ballstats import ai_models
+from ballstats import ai_models, privacy
 
 EASTERN = ZoneInfo("America/New_York")
 
@@ -887,6 +887,17 @@ def model_page(lang: str, d: dict) -> Page:
                 extra_jsonld=[_faq(faq)],
                 crumbs=[("/", "首页" if zh else "Home"), ("/predict", "比赛预测" if zh else "Predictions"),
                         ("/predict/record", "预测战绩" if zh else "Prediction record"), (f"/ai/{m['slug']}", name)])
+
+
+def privacy_page(lang: str) -> Page:
+    """The privacy policy (privacy.py), the same text the app shows."""
+    d = privacy.policy(lang)
+    title = f"{d['title']} · {SITE_NAME}"
+    body = f"<header>{_nav(lang)}</header><article>{privacy.body_html(lang)}</article>"
+    return Page(200, title, d["description"], "/privacy", body=body, modified=d["effective_date"],
+                jsonld={"@type": "WebPage", "name": d["title"], "description": d["description"],
+                        "url": "/privacy", "publisher": ORGANIZATION},
+                crumbs=[("/", "首页" if lang == "zh" else "Home"), ("/privacy", d["title"])])
 
 
 def coming_soon(lang: str, path: str, title_zh: str, title_en: str) -> Page:

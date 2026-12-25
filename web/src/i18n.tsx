@@ -5,6 +5,8 @@ export type Lang = "zh" | "en";
 
 /* UI text. Keys are the Chinese source strings; {name} marks a variable. */
 const UI_EN: Record<string, string> = {
+  // privacy policy (its text comes from the API in both languages)
+  "隐私政策": "Privacy Policy", "广告": "Advertisement",
   // notifications
   "通知": "Notifications", "开启通知": "Get notifications", "通知已开启": "Notifications on", "关闭通知": "Turn off",
   "每天一条：焦点比赛的 AI 预测和胜率": "One a day: the top game's AI pick and win probability",
