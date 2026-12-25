@@ -2,8 +2,8 @@
 
 A predictor needs MIN_GAMES graded games to be ranked. The ranked ones are compared on the same games, those every one
 of them has a pick for (an explicit abstention is a pick: a miss, and 50% for the Brier score). While fewer than
-MIN_GAMES such games exist, each is scored on its own games instead and `shared` is false. Order: Brier score, lowest
-first. "Upsets" counts the right picks a predictor made against the majority of the AI models."""
+MIN_GAMES such games exist, each is scored on its own games instead and `shared` is false. Order: hit rate,
+highest first; the lower Brier score breaks ties."""
 
 import os
 
@@ -19,13 +19,6 @@ def line(rows: list[tuple[bool | None, float | None, bool]], brier: bool = True)
     return {"games": n, "correct": correct, "hit_rate": round(correct / n, 4) if n else None,
             "abstained": sum(pick is None for pick, _, _ in rows),
             "error_sum": error, "brier": round(error / n, 4) if n and error is not None else None}
-
-
-def majority(picks: dict) -> bool | None:
-    """Whether most models picked the home team; None on a tie or without picks."""
-    votes = [v[0] for v in picks.values() if v is not None]
-    home = sum(votes)
-    return None if 2 * home == len(votes) else 2 * home > len(votes)
 
 
 def entries(game: dict, hoopedia: dict[str, float]) -> dict[str, tuple[bool, float] | None]:
@@ -53,11 +46,8 @@ def rank(games: list[dict], models: list[str], hoopedia: dict[str, float], min_g
     lines = {}
     for i in ids:
         rows = [(g, e[i]) for g, e in used if i in e]
-        won = lambda g: g["winner"] == g["home"]
-        lines[i] = line([(*(v or (None, None)), won(g)) for g, v in rows])
-        lines[i]["upsets"] = None if i == "consensus" else sum(
-            v is not None and v[0] == won(g) and majority(g["picks"]) == (not v[0]) for g, v in rows)
+        lines[i] = line([(*(v or (None, None)), g["winner"] == g["home"]) for g, v in rows])
     return {"min_games": min_games, "shared": shared, "games": len(used),
-            "order": sorted(ids, key=lambda i: (lines[i]["brier"], -lines[i]["hit_rate"])), "lines": lines,
+            "order": sorted(ids, key=lambda i: (-lines[i]["hit_rate"], lines[i]["brier"])), "lines": lines,
             "home": line([(True, None, g["winner"] == g["home"]) for g, _ in used], brier=False),
             "standings": line([(g["rank_home"], None, g["winner"] == g["home"]) for g, _ in used], brier=False)}

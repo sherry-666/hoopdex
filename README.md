@@ -272,7 +272,7 @@ freezes its own fresh anonymous prompt and internal alias map. No earlier pick
 is sent to a model. Restore real names before displaying reasons. Retry missing
 routes for up to 30 minutes from the freeze. The leaderboard grades each model's
 latest submission once per game, retaining its early pick if the final is missing.
-It ranks by Brier score on the games every ranked predictor has a pick for. A
+It ranks by hit rate (ties: the lower Brier score) on the games every ranked predictor has a pick for. A
 predictor needs AI_ARENA_MIN_GAMES graded games (default 10) to be ranked, the
 rest are listed as short of games (ballstats/arena_rank.py).
 A reply that names a winner but gives that team under 50% is inconsistent: it is

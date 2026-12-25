@@ -6,7 +6,7 @@ const line = () => ({games:0, correct:0, abstained:0, error_sum:0, brier:null, h
 const board = () => ({home:line(), standings:line(), consensus:line(), hoopedia:line(),
   models:{pass:line(), submitted:line(), missing:line()},
   ranking:{min_games:1, shared:true, games:0, order:["submitted","pass","hoopedia"], home:line(), standings:line(),
-    lines:{submitted:{...line(),upsets:0}, pass:{...line(),upsets:0}, hoopedia:{...line(),upsets:0}}}});
+    lines:{submitted:line(), pass:line(), hoopedia:line()}}});
 const game = {game_id:"1", game_date:"2026-12-20", home:"CLE", away:"UTA", rank_home:true,
   hoopedia:0.7, picks:{pass:null, submitted:{home:false, prob:0.6}}};
 const base = {pending:[game,game], boards:{season:board(), last7:board()}, games:[]};
@@ -34,8 +34,7 @@ test("one final in both windows, preserving abstentions and explicit winner", ()
     assert.equal(b.hoopedia.correct,1);
     assert.equal(b.standings.correct,1);
     assert.equal(b.ranking.games,1);
-    assert.deepEqual(b.ranking.order,["hoopedia","submitted","pass"]);   // 0.09, 0.16, 0.25
-    assert.equal(b.ranking.lines.hoopedia.upsets,1);                     // the only AI vote went to Utah
+    assert.deepEqual(b.ranking.order,["hoopedia","submitted","pass"]);   // one right; then two misses, 0.16 before 0.25
   }
   assert.equal(base.boards.season.home.games,0);
   assert.equal(withFinals({...base,games:undefined},{1:score}).boards.season.home.games,1);
@@ -44,7 +43,7 @@ test("one final in both windows, preserving abstentions and explicit winner", ()
 test("a final some ranked model has no pick for stays out of a shared ranking", () => {
   const b = board();
   b.ranking.order.push("missing");
-  b.ranking.lines.missing = {...line(), upsets:0};
+  b.ranking.lines.missing = line();
   const run = shared => withFinals({...base, boards:{season:{...b, ranking:{...b.ranking, shared}}, last7:board()}},{1:score}).boards.season.ranking;
   assert.equal(run(true).games,0);
   assert.equal(run(true).lines.submitted.games,0);

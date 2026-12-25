@@ -475,10 +475,10 @@
 .round-cards strong {font:clamp(18px,4.5vw,32px)/1.5 var(--font-display)}
 .round-cards small {font-size:12px}
 
-.hp-rank { grid-template-columns: 1.6fr .6fr 1fr .8fr 1.1fr; }
+.hp-rank { grid-template-columns: 1.6fr 1fr .7fr 1.1fr; }
 .hp-few { margin-top: 14px; }
 @media (max-width: 800px) {
-  .hp-rank { grid-template-columns: minmax(0, 1.7fr) .75fr 1fr .8fr; }
+  .hp-rank { grid-template-columns: minmax(0, 1.7fr) 1fr .7fr; }
   .hp-rank .hp-place { font-size: 15px; }
 }
 .hp-rank .hp-place { flex: none; min-width: 1.4em; text-align: right; }

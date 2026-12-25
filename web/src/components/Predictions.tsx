@@ -359,8 +359,8 @@ export function PickTable({ p }: { p: GamePrediction }) {
 function RankRule({ r }: { r: ArenaRanking }) {
   const zh = useLang().lang === "zh";
   return <span>{zh
-    ? `按 Brier 分数排名，越低越好。${r.shared ? `上榜的都用同一批 ${r.games} 场比赛来比` : "共同预测过的比赛还不够，暂时各按自己预测过的场次计算"}，至少预测过 ${r.min_games} 场才上榜。`
-    : `Ranked by Brier score, lower is better. ${r.shared ? `Everyone ranked is compared on the same ${r.games} games` : "There are too few shared games yet, so each is scored on its own games"}; at least ${r.min_games} games to be ranked.`}</span>;
+    ? `按命中率排名，相同时 Brier 分数低的在前。${r.shared ? `上榜的都用同一批 ${r.games} 场比赛来比` : "共同预测过的比赛还不够，暂时各按自己预测过的场次计算"}，至少预测过 ${r.min_games} 场才上榜。`
+    : `Ranked by hit rate; ties go to the lower Brier score. ${r.shared ? `Everyone ranked is compared on the same ${r.games} games` : "There are too few shared games yet, so each is scored on its own games"}; at least ${r.min_games} games to be ranked.`}</span>;
 }
 
 export function ModelRecord() {
@@ -417,9 +417,8 @@ export function ModelRecord() {
         {games.length > 0 && <RankRule r={rank} />}
         {ranked.length > 0 && <div className="hp-row hp-rank">
           <b>{zh ? "模型" : "Model"}</b>
-          <b>Brier ↓</b>
-          <b>{t("命中率")}</b>
-          <b title={zh ? "大多数 AI 模型押另一队，自己猜对的次数" : "Right picks when most AI models took the other team"}>{zh ? "逆多数猜对" : "Beat the majority"}</b>
+          <b>{t("命中率")} ↓</b>
+          <b>Brier</b>
           <b>{zh ? "近 10 场" : "Last 10"}</b>
         </div>}
         {ranked.map((r, i) => (
@@ -429,9 +428,8 @@ export function ModelRecord() {
               <Icon id={r.id} />
               {r.name}
             </strong>
-            <b>{r.line.brier?.toFixed(3) ?? "—"}</b>
             <div><Rate line={r.line} />{r.line.abstained>0 && <small> · {t("弃权 {n}",{n:r.line.abstained})}</small>}</div>
-            <span>{r.line.upsets ?? "—"}</span>
+            <span>{r.line.brier?.toFixed(3) ?? "—"}</span>
             <span className="hp-form">
               {games
                 .filter(g => r.id==="hoopedia" ? g.hoopedia!=null : r.id==="consensus" ? gamePick(g,r.id)!=null : r.id in g.picks)
