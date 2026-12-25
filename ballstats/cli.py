@@ -333,8 +333,6 @@ def cmd_ai_predict(args) -> int:
     if not all(conn.execute("SELECT to_regclass('live.ai_repick'), to_regclass('live.injury_report')").fetchone()):
         db.init_schema(conn)
     print("ai-predict:", ai_arena.run(conn, force=args.force))
-    from ballstats import what_if
-    what_if.run(conn)
     return 0
 
 
@@ -344,14 +342,22 @@ def cmd_daily_update(args) -> int:
     Cheap when nothing is new (requests already cached are skipped). Stops before touching `feat` if
     the collection did not fully succeed, e.g. when stats.nba.com refuses this host.
     """
-    from ballstats import athleticism, blend, shot_zones, shots
+    from ballstats import athleticism, blend, guarding, shot_zones, shots
+
+    def derive(conn):
+        """What is read straight from the raw answers, whenever newer ones are there."""
+        athleticism.refresh(conn)
+        shot_zones.refresh(conn)
+        try:
+            guarding.refresh(conn, args.season)
+        except Exception:       # used by the AI arena's brief only, which does without
+            log.exception("who guarded whom: not read")
 
     reference = args.reference or blend.previous(args.season)
     conn = db.connect()
     db.init_schema(conn)
     shots.collect(conn, dt.date.today())
-    athleticism.refresh(conn)
-    shot_zones.refresh(conn)
+    derive(conn)
     have = conn.execute(
         "SELECT count(*) FROM raw.raw_response WHERE endpoint = 'LeagueDashPtStats' AND status = 'ok'"
         " AND params->>'season' = %s", (reference,)).fetchone()[0]
@@ -377,8 +383,7 @@ def cmd_daily_update(args) -> int:
     cmd_ratings(args)
     cmd_teams(args)
     with db.connect() as conn:
-        athleticism.refresh(conn)
-        shot_zones.refresh(conn)
+        derive(conn)
     return 0
 
 
