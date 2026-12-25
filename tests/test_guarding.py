@@ -3,7 +3,7 @@ import datetime as dt
 
 import pytest
 
-from ballstats import guarding
+from ballstats import blind_test, guarding
 
 DAY = dt.date(2026, 12, 1)
 SMALL, WING, BIG = 74, 79, 84      # inches
@@ -81,6 +81,21 @@ def test_lines_of_the_brief():
     assert line == ("Tracked guarding, % of his possessions on scorers up to 193 | 196-203 | 206+ cm (% of the opposing top scorer's "
                     "possessions he took): Center 17|33|50 (20)")
     assert "this regular season through 2026-12-10." in guarding.legend(dict(through=s.through.isoformat(), games=s.games))
+
+
+def test_the_models_see_the_lines_without_names():
+    s = season()
+    sides = {"home": rotation((1, "Al Star", None, 30), (2, "Bo Wing", None, 12)), "away": rotation((12, "Cy Center", None, 9), (11, "Di Stopper", None, 8))}
+    team = lambda side, code: dict(
+        name=code+" Team", team=code, injuries=[], record="0-0", home_record="0-0", road_record="0-0", last10="0-0", streak="", back_to_back=False,
+        rest=1, games7=2, sos=None, efficiency={}, projected=[], tracked=s.side(sides[side]),
+        rotation=[{**dict.fromkeys("gp min reb ast stl blk fg_pct fg3_pct fg3a ts".split(), 1), **p, "last5": [5]} for p in sides[side]])
+    brief = dict(home=team("home", "BOS"), away=team("away", "DET"), season="2026-27", date="2026-12-20", playoffs=False, head_to_head=[],
+                 tracked=dict(through="2026-12-10", games=10), matchups=s.between(sides["home"], sides["away"]))
+    named, blind, names = blind_test.prompts(brief)
+    assert "Cy Center 17|33|50 (20); Di Stopper 50|50|0 (80)" in named and "2026-27/Al Star/Di Stopper/200/120/40-80/10-30; " in named
+    assert "A01 17|33|50 (20); A02 50|50|0 (80)" in blind and "2026-27/B01/A02/200/120/40-80/10-30; " in blind
+    assert blind.count("Tracked guarding") == 1 and "may mean a late pickup" in blind and names["A02"] == "Di Stopper"
 
 
 class Conn:

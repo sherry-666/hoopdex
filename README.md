@@ -427,15 +427,18 @@ In their place come the players' own numbers from the NBA's tracked matchups of 
 (`BoxScoreMatchupsV3`; `ballstats/guarding.py`). `daily-update` collects them anyway and now keeps each game as one row of
 `live.guarding`. Its log says how much of the box scores' points the rows add up to, with a few numbers to check by eye.
 
-* For five defenders of each team: the possessions they guarded, the points allowed and the points expected, and which
-  share of the opposing top scorer's possessions they take in the games they play. A possession is the NBA's partial
-  possession, the share of it a defender spent on a scorer.
-* For three scorers of each team: possessions, points and expected points on defenders up to 193, 196-203 and from 206 cm.
-* Up to eight pairs of the two rotations that have met this season, with field goals and threes; pairs of last season
-  where its totals (`LeagueSeasonMatchups`) are in `raw`.
+* For five defenders of each team: which share of their possessions they spend on scorers up to 193, 196-203 and from
+  206 cm, and which share of the opposing top scorer's possessions they take in the games they play. A possession is
+  the NBA's partial possession, the share of it a defender had the scorer.
+* Up to eight pairs of the two rotations that have met this season, with possessions, points, field goals and threes; pairs of
+  last season where its totals (`LeagueSeasonMatchups`) are in `raw`.
 
-Expected points come from what the same scorers make on everyone else, adjusted for how the league's scorers of that
-height do on defenders of that height, since many meetings of a guard and a big man follow a switch. A `*` marks a
-gap of more than two standard deviations, estimated from the spread of all pairs of the season. Only games before the game
-day count. The scorer of a row is the player whose tracked points add up to his box score; a game that misses the box
-scores by more than a quarter either way is left out.
+There is no line that sets the points a defender allowed against the points to be expected. Possessions are shared by time but
+a basket counts on one defender, so whoever picks up a driver late has few possessions and many points: small scorers made
+36.5 points per 100 on defenders from 206 cm and 20.9 on small ones (first 448 games of 2026-27). On simulated possessions
+of defenders with equal skill, where a rim protector picked the scorer up late in 3-6% of them, such a comparison put 15-25% of
+the defenders beyond chance, rim protectors as poor and tall wings as good. In the real data it was 21%. Allowing for how long
+the two had been matched up did not cure it. The brief warns of late pickups next to the pairs.
+
+Only games before the game day count. The scorer of a row is the player whose tracked points add up to his box score; a game that
+misses the box scores by more than a quarter either way is left out (3 of the first 451).
