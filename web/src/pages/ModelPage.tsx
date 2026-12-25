@@ -36,7 +36,7 @@ function Hero({ d }: { d: ModelPageData }) {
         <p>{m.about[lang]}</p>
       </div>
       <div className="mp-rank">
-        {d.place ? <><small>{w("排行榜", "Rank")}</small><b>{d.place}</b><small>{w(`共 ${d.ranked} 个`, `of ${d.ranked}`)}</small></>
+        {d.place ? <><small>{w("排行榜", "Rank")}</small><b>{d.place}</b><small>{w(`${d.ranked} 个 AI 中`, `of ${d.ranked} AIs`)}</small></>
           : <small>{w("场数不足，未排名", "Not ranked yet")}</small>}
       </div>
       <dl>{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
