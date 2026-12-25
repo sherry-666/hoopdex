@@ -209,6 +209,16 @@ table.data tr:hover td { background: var(--tone); }
 }
 @media (max-width: 640px) { .hide-narrow { display: none; } }
 .site-footer { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter) 32px; color: var(--muted); font-size: var(--size-caption); }
+.site-footer a { color: inherit; text-decoration: underline; }
+
+/* The privacy policy: plain reading text. */
+.privacy { max-width: 760px; margin: 0 auto; line-height: 1.7; }
+.privacy h1 { font-size: var(--size-h1); margin-bottom: 4px; }
+.privacy h2 { font-size: 1.15rem; margin: 22px 0 6px; }
+.privacy p, .privacy li { margin: 0 0 10px; }
+.privacy ul { padding-left: 1.2em; margin: 0 0 10px; }
+.privacy a { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+.privacy .privacy-date { color: var(--muted); font-size: var(--size-caption); }
 
 /* Rating numbers in 2K-style card tiers: bronze < 70, silver < 80, gold < 87, amethyst < 92,
    diamond < 96, galaxy opal 96+. Gold and up get a moving shine; opal also shifts hue. */

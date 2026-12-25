@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from ballstats import ai_arena as ai_model, compare as compare_model, config, db, indexnow, live, names as player_names, powers, predict as game_model, roles, seo, share
+from ballstats import ai_arena as ai_model, compare as compare_model, config, db, indexnow, live, names as player_names, powers, predict as game_model, privacy, roles, seo, share
 from ballstats import ai_models, arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
 
 app = FastAPI(title="ballstats")
@@ -1086,6 +1086,12 @@ def push_unsubscribe(sub: PushEndpoint, request: Request) -> dict:
     return {"removed": len(q("DELETE FROM live.push_subscriptions WHERE endpoint = %s RETURNING id", (sub.endpoint,)))}
 
 
+@app.get("/api/privacy")
+def privacy_policy(lang: str = "en") -> dict:
+    """The privacy policy's text for the app; the server-rendered /privacy shows the same (privacy.py)."""
+    return privacy.policy(lang)
+
+
 @app.get("/api/player/{player_id}/seasons")
 def player_seasons(player_id: int) -> list[str]:
     """Seasons this player has style and role data for, newest first."""
@@ -1166,6 +1172,8 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         except Exception:
             pass
         return seo.home(lang, season, player_list(season), games, rec)
+    if path == "/privacy":
+        return seo.privacy_page(lang)
     if path == "/roles":
         return seo.roles_lab(lang, explicit)
     if path == "/players":
@@ -1331,6 +1339,7 @@ def sitemap(request: Request) -> Response:
     today = dt.datetime.now(live.EASTERN).date()
     pages += [("/predict", {}, today.isoformat()), ("/predict/record", {}, today.isoformat())]
     pages += [(f"/ai/{slug}", {}, today.isoformat()) for slug in ai_models.BY_SLUG]
+    pages.append(("/privacy", {}, privacy.EFFECTIVE.isoformat()))
     # Every game of the newest season with a stored prediction, last change first.
     pages += [(f"/predict/{r['game_id']}", {}, r["taken_at"].date().isoformat()) for r in q(
         "SELECT game_id, taken_at FROM live.prediction_snapshot"

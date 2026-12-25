@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useLang } from "./i18n";
 import Navigation from "./components/Navigation";
 import { PushPrompt } from "./components/PushPrompt";
@@ -15,6 +15,7 @@ import Teams from "./pages/Teams";
 import TeamPage from "./pages/TeamPage";
 import PlayerPage from "./pages/PlayerPage";
 import ComingSoon from "./pages/ComingSoon";
+import Privacy from "./pages/Privacy";
 
 type Theme = "light" | "dark" | null;
 
@@ -61,12 +62,16 @@ export default function App() {
           <Route path="/predict/record" element={<PredictRecord />} />
           <Route path="/predict/ai" element={<Navigate replace to={{ pathname: "/predict/record", search: location.search, hash: location.hash }} />} />
           <Route path="/ai/:slug" element={<ModelPage />} />
+          <Route path="/privacy" element={<Privacy />} />
           <Route path="/predict/:gameId" element={<Matchup />} />
           <Route path="/predict/:away/:home" element={<Matchup />} />
           <Route path="*" element={<ComingSoon title={t("走错片场了")} line={t("这一页不存在。回首页看看其他球员吧。")} />} />
         </Routes>
       </main>
-      <footer className="site-footer">{t("Hoopedia 是独立的球迷数据项目，与 NBA 及各球队没有关联。数据来自 stats.nba.com。")}</footer>
+      <footer className="site-footer">
+        {t("Hoopedia 是独立的球迷数据项目，与 NBA 及各球队没有关联。数据来自 stats.nba.com。")}
+        {" · "}<Link to="/privacy">{t("隐私政策")}</Link>
+      </footer>
       <PushPrompt />
     </>
   );
