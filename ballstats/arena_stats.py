@@ -138,6 +138,17 @@ def rotation(rows, injuries, left=(), elsewhere=None):
                 rotation=sorted(lines, key=lambda p: (-p["min"], p["player_id"]))[:8])
 
 
+def lineup_changes(box, rotation, left, date):
+    """Who differs between a team's earlier game on `date` and now. box: its players who played then; rotation: the
+    brief's players; left: ids of players no longer on the team."""
+    then = {r["player_id"] for r in box}
+    absent = [p for p in rotation if p["player_id"] not in then]
+    new = [p["name"] for p in absent if p.get("joined") and (p["joined"][0] or "9") > date]
+    return dict(gone=[r["name"] for r in sorted(box, key=lambda r: -r["min"])
+                      if r["player_id"] in left and r["min"] >= REGULAR_MIN and r["name"]],
+                new=new, missed=[p["name"] for p in absent if p["name"] not in new])
+
+
 def team_stats(conn, season, team, day, injuries, cutoff=None):
     cur = conn.execute("""
         SELECT g.game_id, g.game_date, g.team=%(team)s AS mine, g.player_id, coalesce(p.name,

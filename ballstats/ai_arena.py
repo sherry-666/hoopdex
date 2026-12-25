@@ -18,13 +18,14 @@ import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import arena_context, arena_profiles, arena_stats, guarding, live, nba_injury
+from ballstats import arena_context, arena_profiles, arena_stats, guarding, live, names, nba_injury, opportunity
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 PROMPT_VERSION = "v10"        # v10: the players' own tracked matchups, in place of the averages of their player types,
-                              # which the models quoted as what one player had done to the other
+                              # which the models quoted as what one player had done to the other; who has changed
+                              # since the teams' earlier meetings
 MONTHLY_CAP_USD = min(75.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "75")))
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -141,11 +142,25 @@ def _team_facts(conn, season: str, team: str, day: dt.date) -> dict:
 
 
 def _head_to_head(conn, season: str, home: str, away: str, day: dt.date) -> list[dict]:
-    return [{"date": d.isoformat(), "at": h, "score": f"{t} {ts}-{os_} {o}"}
-            for d, h, t, o, ts, os_ in conn.execute(
-                "SELECT game_date, CASE WHEN home THEN team ELSE opp END, team, opp, team_score, opp_score FROM live.game"
+    return [{"game_id": g, "date": d.isoformat(), "at": h, "score": f"{t} {ts}-{os_} {o}"}
+            for g, d, h, t, o, ts, os_ in conn.execute(
+                "SELECT game_id, game_date, CASE WHEN home THEN team ELSE opp END, team, opp, team_score, opp_score FROM live.game"
                 " WHERE season = %s AND team = %s AND opp = %s AND completed AND team_score IS NOT NULL AND game_date < %s"
                 " ORDER BY game_date", (season, home, away, day))]
+
+
+def _lineup_changes(conn, season: str, meetings: list[dict], sides: tuple[dict, dict], day: dt.date) -> None:
+    """Adds to each earlier meeting who has changed since, per team: what a result says about the next game depends on it."""
+    ids = [m["game_id"] for m in meetings]
+    for t in sides if ids else ():
+        rows = names.fill(conn, [dict(zip(("game_id", "player_id", "name", "min"), r)) for r in conn.execute(
+            "SELECT g.game_id, g.player_id, p.name, g.min FROM live.player_game g LEFT JOIN core.player p USING (player_id)"
+            " WHERE g.season = %s AND g.team = %s AND g.game_id = ANY(%s) AND g.min > 0", (season, t["team"], ids))])
+        left, _ = opportunity.moves(conn, t["team"], season, day)
+        for m in meetings:
+            box = [r for r in rows if r["game_id"] == m["game_id"]]
+            if box:   # no box score says nothing about who was missing
+                m.setdefault("changes", {})[t["team"]] = arena_stats.lineup_changes(box, t["rotation"], left, m["date"])
 
 
 def _injuries_now(conn, team: str, day: dt.date) -> tuple[list[dict], dict]:
@@ -217,6 +232,14 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context:
         matchups = tracked.between(home["rotation"], away["rotation"]) + matchups
         for team in (home, away):
             team["tracked"] = tracked.side(team["rotation"])
+    meetings = _head_to_head(conn, season, game["home"], game["away"], day)
+    try:
+        with conn.transaction():
+            _lineup_changes(conn, season, meetings, (home, away), day)
+    except Exception:
+        log.exception("Who played the earlier meetings unavailable; giving their scores only")
+        for m in meetings:
+            m.pop("changes", None)
     availability = None
     if any(arena_stats.chance(i, day) for t in (home, away) if not t["injury_source"]["official"] for i in t["injuries"]):
         try:
@@ -231,7 +254,7 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context:
             "matchups": matchups,
             "date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
             "playoffs": game["season_type"] == 3, "home": home, "away": away,
-            "head_to_head": _head_to_head(conn, season, game["home"], game["away"], day)}
+            "head_to_head": meetings}
 
 
 MIN_LISTED = 10   # a play rate from fewer listings than this is left out
@@ -250,6 +273,17 @@ def availability_line(record: dict | None) -> str:
     if later:
         parts.append(f"day-to-day but expected back only after game day {later}")
     return f"Availability by ESPN's list this season: {'; '.join(parts)}. Weigh the scenarios by these rates.\n" if parts else ""
+
+
+def meeting_line(g: dict) -> str:
+    """An earlier meeting of the two teams, with who was there then and is not now, and the other way round."""
+    parts = []
+    for team, c in (g.get("changes") or {}).items():
+        said = [label + ", ".join(c[k]) for k, label in (("gone", "had since-departed "), ("new", "did not yet have "),
+                                                         ("missed", "played without ")) if c[k]]
+        if said:
+            parts.append(f"{team} {'; '.join(said)}")
+    return f"{g['date']} at {g['at']}: {g['score']}" + (f" ({'. '.join(parts)})" if parts else "")
 
 
 def injury_line(t: dict) -> str:
@@ -329,7 +363,10 @@ def render_prompt(b: dict) -> str:
     legend = (arena_profiles.LEGEND + "\n" if any(p.get("profile") for side_name in ("home", "away")
                                                   for p in b[side_name]["rotation"]) else "")
     legend += guarding.legend(b["tracked"]) if b.get("tracked") else ""
-    h2h = "; ".join(f"{g['date']} at {g['at']}: {g['score']}" for g in b["head_to_head"]) or "none yet"
+    h2h = "; ".join(map(meeting_line, b["head_to_head"])) or "none yet"
+    if any(g.get("changes") for g in b["head_to_head"]):
+        h2h += (". In brackets: differences from the players listed above. "
+                "A result with another lineup says less about this game.")
     pairs = "; ".join(values(pair) for pair in b["matchups"]) or "unavailable"
     return (f"NBA {'playoff' if b['playoffs'] else 'regular-season'} game, {b['date']} (US Eastern), season {b['season']}.\n"
             # Keep the rules in the frozen message so retries of older versions remain identical.

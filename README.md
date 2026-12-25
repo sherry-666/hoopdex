@@ -430,6 +430,9 @@ In their place come the players' own numbers from the NBA's tracked matchups of 
 * For five defenders of each team: which share of their possessions they spend on scorers up to 193, 196-203 and from
   206 cm, and which share of the opposing top scorer's possessions they take in the games they play. A possession is
   the NBA's partial possession, the share of it a defender had the scorer.
+* Next to each earlier meeting of the two teams this season, who has changed since: regulars of that game who have left,
+  players of the brief who had not joined yet, and those who did not play. For DEN at GSW on Dec 25, 2026 the V9 brief gave only
+  the two scores; 11 of the 13 models that picked GSW cited them, though Denver had made a trade since.
 * Up to eight pairs of the two rotations that have met this season, with possessions, points, field goals and threes; pairs of
   last season where its totals (`LeagueSeasonMatchups`) are in `raw`.
 

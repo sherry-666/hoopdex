@@ -34,6 +34,8 @@ def prompts(brief):
             names.append(r['name'])
             if r['evidence']:
                 names.append(r['evidence']['name'])
+        for g in b.get('head_to_head', []):
+            names += sum(((g.get('changes') or {}).get(t['team']) or {}).values(), [])
         ids = {}
         for name in names:
             if not name or name == '?':

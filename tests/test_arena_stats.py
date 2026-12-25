@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+import unittest.mock
 from unittest.mock import Mock
 
 from ballstats import arena_stats as stats
@@ -80,3 +81,23 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(guy["on_off"][2], 25)   # on/off only from his games here
         # Without the trade information he has one game here and stays out.
         self.assertNotIn("New Guy", [p["name"] for p in stats.rotation(rows, [])["rotation"]])
+
+
+def test_lineup_changes_since_an_earlier_meeting():
+    from ballstats import ai_arena, blind_test
+    box = [dict(player_id=i, name=n, min=m) for i, n, m in ((1, "Star Man", 35), (2, "Gone Guy", 28), (3, "Gone Reserve", 4))]
+    rotation = [dict(player_id=1, name="Star Man"), dict(player_id=4, name="Back Again"),
+                dict(player_id=5, name="New Wing", joined=["2026-12-19", 3]), dict(player_id=6, name="Just Here", joined=[None, 0]),
+                dict(player_id=7, name="Early Trade", joined=["2026-10-30", 20])]
+    changes = stats.lineup_changes(box, rotation, {2, 3}, "2026-12-10")
+    assert changes == dict(gone=["Gone Guy"], new=["New Wing", "Just Here"], missed=["Back Again", "Early Trade"])
+    game = dict(date="2026-12-10", at="GSW", score="GSW 142-117 DEN", changes=dict(DEN=changes, GSW=dict(gone=[], new=[], missed=[])))
+    line = ai_arena.meeting_line(game)
+    assert line == ("2026-12-10 at GSW: GSW 142-117 DEN (DEN had since-departed Gone Guy; did not yet have New Wing, Just Here; "
+                    "played without Back Again, Early Trade)")
+    assert ai_arena.meeting_line(dict(date="2026-12-10", at="GSW", score="GSW 142-117 DEN")) == "2026-12-10 at GSW: GSW 142-117 DEN"
+    # The models see labels: also for the player who has left and is in no other part of the brief.
+    side = lambda t, n: dict(team=t, name=n, injuries=[], rotation=[], projected=[], context=[])
+    with unittest.mock.patch("ballstats.ai_arena.render_prompt", side_effect=lambda b: ai_arena.meeting_line(b["head_to_head"][0])):
+        _, blind, names = blind_test.prompts(dict(home=side("GSW", "Golden State Warriors"), away=side("DEN", "Denver Nuggets"), head_to_head=[game]))
+    assert "Gone Guy" not in blind and "TMA had since-departed A01; did not yet have A02, A03" in blind and names["A01"] == "Gone Guy"
