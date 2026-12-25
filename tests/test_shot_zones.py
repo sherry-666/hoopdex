@@ -1,5 +1,8 @@
 """Hot zones of the player page (shot_zones.py)."""
+import contextlib
+
 import pandas as pd
+import pytest
 
 from ballstats import shot_zones as sz
 
@@ -62,3 +65,25 @@ def test_a_broken_season_does_not_stop_the_update(monkeypatch):
     monkeypatch.setattr(sz, "_load", load)
     sz.refresh(Conn())
     assert asked == ["2026-27", "2025-26"]
+
+
+@pytest.mark.parametrize("taken, players", [(101_000, {0, 1, 2}), (219_000, {0})])
+def test_a_cut_off_shot_chart_gives_no_zones(monkeypatch, taken, players):
+    class Conn:                                             # one season is due, and the rows written are kept
+        rows = []
+        execute = lambda self, *_: self
+        fetchall = lambda self: [("2024-25", None)]
+        transaction = cursor = lambda self: contextlib.nullcontext(self)
+        executemany = lambda self, sql, rows: self.rows.extend(rows)
+    chart = pd.concat([SHOTS] * 8400)                       # 100,800 shots: where the NBA's answer ends
+    frames = categories(p1=((1, 4), (1, 4), (2, 6), (0, 1)))
+
+    def load(conn, endpoint, season, *_, defense_category=None, **__):
+        return {"ShotChartDetail": chart, "LeagueDashPlayerStats": pd.DataFrame({"FGA": [taken]})}.get(endpoint, frames.get(defense_category))
+    monkeypatch.setattr(sz, "_load", load)
+    conn = Conn()
+    conn.rows = []
+    sz.refresh(conn)
+    assert {row[1] for row in conn.rows} == players
+    if players == {0}:
+        assert sz.view({0: {"offense": conn.rows[0][3].obj, "defense": conn.rows[0][4].obj}}) is None

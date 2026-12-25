@@ -305,8 +305,8 @@ def player(season: str, player_id: int) -> dict:
         "career_rating": career_rating_for(player_id),
         "injury": injury_for(player_id),
         "shots": shot_zones.view({r["player_id"]: r for r in q(
-            "SELECT player_id, offense, defense FROM live.shot_zones WHERE season = %s AND player_id IN (%s, %s)",
-            (season, player_id, shot_zones.LEAGUE))}),
+            "SELECT player_id, offense, defense FROM live.shot_zones WHERE season = %s AND player_id IN (%s, %s)"
+            " AND version = %s", (season, player_id, shot_zones.LEAGUE, shot_zones.VERSION))}),
     }
 
 

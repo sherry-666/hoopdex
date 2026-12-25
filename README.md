@@ -355,7 +355,8 @@ which side they came from.
 
 An area's color is his percentage against the league's from the same area, with 25 attempts at the league's percentage added
 to his so that a few shots do not paint an area: 2, 5 and 9 points are the steps. `daily-update` fills `live.shot_zones` for
-every season with both raw sources, whenever they are newer than the table. Seasons without them show no courts.
+every season with both raw sources, whenever they are newer than the table. One answer of the NBA's shot chart ends at about
+100,000 shots, the middle of a season: a season with fewer shots than field goal attempts (past seasons, for now) shows no courts.
 
 ### V7 opportunity and rotation scenarios
 

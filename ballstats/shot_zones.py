@@ -11,6 +11,8 @@ from ballstats.features import _load
 
 log = logging.getLogger(__name__)
 LEAGUE = 0      # player_id of the row with the league's totals
+VERSION = 2     # raise it when the numbers are counted differently: 1 took cut-off shot charts for whole seasons
+LIMIT = 90_000  # one answer of the NBA's shot chart ends at 100,000 shots or a little more, in the middle of a season
 
 # The NBA's own shot zones. Mid-range and above-the-break shots are split further by their angle at the hoop, where
 # 0 is along the baseline: below the first line baseline, above the second center, between them wing. The drawing in
@@ -63,22 +65,35 @@ def defense(categories: dict[str, pd.DataFrame]) -> dict[int, dict]:
     return out
 
 
+def cut_off(shots: pd.DataFrame, taken: int) -> bool:
+    """Whether the NBA's answer ended before the season did, given the season's field goal attempts. These can be a night
+    ahead of the shots, no more than 3% of the games by the time the limit is near."""
+    return len(shots) >= LIMIT and len(shots) < 0.95 * taken
+
+
 def refresh(conn) -> None:
     """Fill the seasons whose raw numbers are newer than what is stored."""
     stale = conn.execute("""SELECT season, max(fetched_at) FROM (
             SELECT coalesce(params->>'season', params->>'season_nullable') AS season, fetched_at FROM raw.raw_response
             WHERE status = 'ok' AND endpoint IN ('ShotChartDetail', 'LeagueDashPtDefend')) r
-        LEFT JOIN (SELECT season, max(source_at) AS stored FROM live.shot_zones GROUP BY season) s USING (season)
-        GROUP BY season, stored HAVING stored IS NULL OR max(fetched_at) > stored ORDER BY season DESC""").fetchall()
+        LEFT JOIN (SELECT season, max(source_at) AS stored FROM live.shot_zones WHERE version = %s GROUP BY season) s USING (season)
+        GROUP BY season, stored HAVING stored IS NULL OR max(fetched_at) > stored ORDER BY season DESC""", (VERSION,)).fetchall()
     for season, source_at in stale:
         try:
             guarded = defense({c: _load(conn, "LeagueDashPtDefend", season, defense_category=c) for c in CATEGORIES})
-            shots = offense(_load(conn, "ShotChartDetail", season, "Shot_Chart_Detail"))
+            taken = _load(conn, "LeagueDashPlayerStats", season, measure_type_detailed_defense="Base",
+                          per_mode_detailed="Totals")["FGA"].sum()
+            chart = _load(conn, "ShotChartDetail", season, "Shot_Chart_Detail")
+            log.info("shot zones %s: %d of %d shots", season, len(chart), taken)
+            shots = offense(chart)
+            if cut_off(chart, taken):       # half a season must not pass for all of it: no zones, and no second try
+                shots, guarded = {LEAGUE: {}}, {}
             with conn.transaction(), conn.cursor() as cur:
-                cur.executemany("""INSERT INTO live.shot_zones (season, player_id, source_at, offense, defense)
-                    VALUES (%s, %s, %s, %s, %s) ON CONFLICT (season, player_id) DO UPDATE
-                    SET source_at = excluded.source_at, offense = excluded.offense, defense = excluded.defense""",
-                    [(season, int(p), source_at, Jsonb(shots.get(p, {})), Jsonb(guarded.get(p, {}))) for p in {*shots, *guarded}])
+                cur.execute("DELETE FROM live.shot_zones WHERE season = %s", (season,))
+                cur.executemany("""INSERT INTO live.shot_zones (season, player_id, source_at, offense, defense, version)
+                    VALUES (%s, %s, %s, %s, %s, %s)""",
+                    [(season, int(p), source_at, Jsonb(shots.get(p, {})), Jsonb(guarded.get(p, {})), VERSION)
+                     for p in {*shots, *guarded}])
         except LookupError as gap:      # not collected yet
             log.info("shot zones %s: %s", season, gap)
         except Exception:               # one panel of a page must not stop the update of the whole site
