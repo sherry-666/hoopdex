@@ -53,3 +53,9 @@ def test_server_rendered_page():
 def test_in_sitemap_format():
     xml = seo.sitemap("https://hoopedia.xyz", [("/privacy", {}, privacy.EFFECTIVE.isoformat())])
     assert "<loc>https://hoopedia.xyz/privacy</loc>" in xml and "<loc>https://hoopedia.xyz/privacy?lang=zh</loc>" in xml
+
+
+def test_contact():
+    html = privacy.body_html("zh")
+    assert html.count('<a href="mailto:admin@hoopedia.xyz" rel="noopener">admin@hoopedia.xyz</a>') == 2
+    assert "{contact}" not in html and "{contact}" not in privacy.body_html("en")
