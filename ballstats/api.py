@@ -4,6 +4,7 @@ Run: .venv/bin/uvicorn ballstats.api:app --port 8000
 """
 
 import datetime as dt
+import json
 import logging
 import mimetypes
 import re
@@ -21,7 +22,7 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo
+from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo, share
 from ballstats import arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
 
 app = FastAPI(title="ballstats")
@@ -1187,7 +1188,46 @@ def game_page_seo(lang: str, game_id: str) -> seo.Page | None:
     except Exception:
         log.exception("No recent form for game %s", game_id)
         form = None
-    return seo.game(lang, g, pred, ai, snap[0]["taken_at"].isoformat(), after, form)
+    page = seo.game(lang, g, pred, ai, snap[0]["taken_at"].isoformat(), after, form)
+    try:
+        page.image = share.game_path(game_id, lang, share.facts(g, pred, ai))
+    except Exception:   # the page matters more than its picture
+        log.exception("No share picture for game %s", game_id)
+    return page
+
+
+@lru_cache(maxsize=64)
+def _share_game(facts: str, lang: str) -> bytes:
+    return share.game(lang, json.loads(facts), WEB_DIST / "team-logos")
+
+
+@lru_cache(maxsize=2)
+def _share_home(lang: str) -> bytes:
+    return share.home(lang, tuple(m.id for m in ai_model.MODELS))
+
+
+def _picture(data: bytes) -> Response:
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/share/home.jpg", include_in_schema=False)
+def share_home(lang: str = "en") -> Response:
+    """The picture of a shared link to a page that has none of its own."""
+    return _picture(_share_home("zh" if lang == "zh" else "en"))
+
+
+@app.get("/share/game-{game_id}.jpg", include_in_schema=False)
+def share_game(game_id: str, lang: str = "en") -> Response:
+    """The picture of a shared game link: the prediction locked before tipoff, the AI models' picks and, later, the score."""
+    if not (game_id.isascii() and game_id.isdigit()):
+        raise HTTPException(404, "unknown game")
+    games = q("SELECT game_date, team AS home_team, opp AS away_team, completed, team_score AS home_score,"
+              " opp_score AS away_score FROM live.game WHERE game_id = %s AND home", (game_id,))
+    snap = q("SELECT prediction FROM live.prediction_snapshot WHERE game_id = %s", (game_id,))
+    if not games or not snap:
+        raise HTTPException(404, "no prediction for this game")
+    facts = share.facts(games[0], snap[0]["prediction"], ai_arena_game(game_id))
+    return _picture(_share_game(json.dumps(facts, sort_keys=True), "zh" if lang == "zh" else "en"))
 
 
 @app.get("/llms.txt", include_in_schema=False)
@@ -1258,4 +1298,4 @@ if WEB_DIST.is_dir():
             # The server-rendered summary is for crawlers; if building it fails, still serve the app to the visitor.
             log.exception("SEO page for /%s failed", path)
             page = seo.coming_soon(lang, "/" + path.rstrip("/"), "Hoopedia", "Hoopedia")
-        return HTMLResponse(seo.render(index_html(), page, lang, site_base(request)), status_code=page.status)
+        return HTMLResponse(seo.render(index_html(), page, lang, site_base(request), share.home_path(lang)), status_code=page.status)

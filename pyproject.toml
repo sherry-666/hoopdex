@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "pdfplumber>=0.11",
     "pywebpush>=2.0",
+    "pillow>=10.1",
 ]
 
 [build-system]
@@ -22,4 +23,4 @@ build-backend = "setuptools.build_meta"
 include = ["ballstats*"]
 
 [tool.setuptools.package-data]
-ballstats = ["sql/*.sql", "role_names.json", "team_styles.json", "combine.json"]
+ballstats = ["sql/*.sql", "role_names.json", "team_styles.json", "combine.json", "share_assets/*"]

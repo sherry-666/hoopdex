@@ -23,12 +23,13 @@ LANGS = ("zh", "en")
 HTML_LANG = {"zh": "zh-CN", "en": "en"}
 OG_LOCALE = {"zh": "zh_CN", "en": "en_US"}
 
-SITE_TITLE = {"zh": "Hoopedia · NBA 球员图鉴：打法原型、超能力与数据",
-              "en": "Hoopedia · NBA Player Encyclopedia: archetypes, superpowers and stats"}
+SITE_TITLE = {"zh": "Hoopedia · NBA AI 预测、球员评分与打法图鉴",
+              "en": "Hoopedia · AI NBA predictions, player ratings and archetypes"}
 SITE_DESC = {
-    "zh": "Hoopedia 用逐回合和追踪数据，把每名 NBA 球员的打法拆成原型混合，附 2K 式能力值、超能力和生涯数据。",
-    "en": "Hoopedia breaks every NBA player's game into archetypes using play-by-play and tracking data, "
-          "with 2K-style ratings, superpowers and career stats.",
+    "zh": "Hoopedia 预测每场 NBA 比赛的胜率，并让 GPT、Claude、Gemini 等 AI 模型同场竞猜，猜对猜错都公开。"
+          "另有每名球员的评分、打法原型和超能力。",
+    "en": "Hoopedia predicts every NBA game, lets AI models such as GPT, Claude and Gemini pick the same games, "
+          "and grades every pick in public. Plus ratings, archetypes and superpowers for every player.",
 }
 
 # Mirrors web/src/teams.ts and NAMES_EN in web/src/i18n.tsx.
@@ -106,10 +107,12 @@ def page_url(base: str, path: str, query: dict, lang: str) -> str:
     return base + path + (f"?{urlencode(params)}" if params else "")
 
 
-def render(template: str, page: Page, lang: str, base: str) -> str:
-    """index.html with this page's head tags and fallback content filled in."""
+def render(template: str, page: Page, lang: str, base: str, default_image: str | None = None) -> str:
+    """index.html with this page's head tags and fallback content filled in.
+    default_image: what a shared link shows when the page has no picture of its own (share.py)."""
     e = html.escape
     url = page_url(base, page.path, page.query, lang)
+    image = page.image or default_image
     head = [
         f'<link rel="canonical" href="{e(url)}" />',
         *(f'<link rel="alternate" hreflang="{HTML_LANG[l]}" href="{e(page_url(base, page.path, page.query, l))}" />'
@@ -122,13 +125,16 @@ def render(template: str, page: Page, lang: str, base: str) -> str:
         f'<meta property="og:url" content="{e(url)}" />',
         f'<meta property="og:locale" content="{OG_LOCALE[lang]}" />',
         f'<meta property="og:locale:alternate" content="{OG_LOCALE["en" if lang == "zh" else "zh"]}" />',
-        f'<meta name="twitter:card" content="{"summary_large_image" if page.image else "summary"}" />',
+        f'<meta name="twitter:card" content="{"summary_large_image" if image else "summary"}" />',
         f'<meta name="twitter:title" content="{e(page.title)}" />',
         f'<meta name="twitter:description" content="{e(page.description)}" />',
     ]
-    if page.image:
-        head += [f'<meta property="og:image" content="{e(base + page.image)}" />',
-                 f'<meta name="twitter:image" content="{e(base + page.image)}" />']
+    if image:
+        head += [f'<meta property="og:image" content="{e(base + image)}" />',
+                 f'<meta name="twitter:image" content="{e(base + image)}" />']
+        if image.startswith("/share/"):
+            head += ['<meta property="og:image:width" content="1200" />', '<meta property="og:image:height" content="630" />',
+                     f'<meta property="og:image:alt" content="{e(page.title)}" />']
     if page.modified:
         head.append(f'<meta property="article:modified_time" content="{e(page.modified)}" />')
     if not page.index:

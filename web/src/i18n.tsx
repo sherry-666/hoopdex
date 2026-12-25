@@ -444,7 +444,7 @@ export function LangProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-const SITE_TITLE = { zh: "Hoopedia · NBA 球员图鉴：打法原型、超能力与数据", en: "Hoopedia · NBA Player Encyclopedia: archetypes, superpowers and stats" };
+const SITE_TITLE = { zh: "Hoopedia · NBA AI 预测、球员评分与打法图鉴", en: "Hoopedia · AI NBA predictions, player ratings and archetypes" };
 
 /** Sets the browser tab / search title: "<page> · Hoopedia", or the site title on its own. */
 export function usePageTitle(title?: string) {

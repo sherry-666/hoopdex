@@ -1,0 +1,3 @@
+Bangers, Orbitron, ZCOOL KuaiLe and Noto Sans SC are licensed under the SIL Open Font License 1.1
+(https://openfontlicense.org) and come from Google Fonts. These files hold only the characters share.py uses.
+The model icons are web/public/models/*.svg: see web/public/models/LICENSE.txt.
