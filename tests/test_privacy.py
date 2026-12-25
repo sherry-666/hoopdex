@@ -28,13 +28,6 @@ def test_required_adsense_disclosures_are_there():
     assert f'href="{privacy.PARTNER_SITES}"' in text
 
 
-def test_contact(monkeypatch):
-    monkeypatch.setattr(privacy, "CONTACT", "")
-    assert privacy.policy("zh")["sections"][-1]["paragraphs"][0].endswith("联系方式待补充")
-    monkeypatch.setattr(privacy, "CONTACT", "hello@example.com")
-    assert '<a href="mailto:hello@example.com" rel="noopener">hello@example.com</a>' in privacy.body_html("en")
-
-
 def test_links_and_escaping():
     assert privacy.to_html("a < b [x](https://e.com/?a=1&b=2) c") == \
         'a &lt; b <a href="https://e.com/?a=1&amp;b=2" rel="noopener">x</a> c'

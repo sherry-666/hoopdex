@@ -11,9 +11,6 @@ import html
 import re
 
 EFFECTIVE = dt.date(2026, 12, 25)
-# Where visitors can reach the site about privacy. Empty until the owner chooses one; the page then says so.
-CONTACT = ""
-
 LINK = re.compile(r"\[([^\]]+)\]\(((?:https?://|mailto:)[^)\s]+)\)")
 
 ADS_SETTINGS = "https://www.google.com/settings/ads"
@@ -96,15 +93,14 @@ _EN = {
         {"h": "Your rights", "p": [
             "Depending on where you live, you may have the right to ask what personal information we hold about you and "
             "to have it corrected or deleted. Because we don't collect names or contact details, we usually can't link "
-            "information to a person, but contact us and we will help where we can.",
+            "information to a person. You can clear what is stored on your device and turn notifications off yourself "
+            "at any time, as described above.",
         ]},
         {"h": "Changes to this policy", "p": [
             "If we change this policy, we will update this page and the effective date at the top.",
         ]},
-        {"h": "Contact", "p": ["Questions about this policy: {contact}"]},
     ],
     "effective": "Effective {date}",
-    "no_contact": "contact details to be added",
 }
 
 _ZH = {
@@ -166,15 +162,13 @@ _ZH = {
         ]},
         {"h": "你的权利", "p": [
             "根据你所在地区的法律，你可能有权询问我们持有你的哪些个人信息，并要求更正或删除。由于我们不收集姓名或联系方式，"
-            "通常无法把信息对应到具体的人，但你可以联系我们，我们会尽力协助。",
+            "通常无法把信息对应到具体的人。你随时可以按上文所说，自己清除设备上存的内容、关闭通知。",
         ]},
         {"h": "政策变更", "p": [
             "如果本政策有变化，我们会更新本页和顶部的生效日期。",
         ]},
-        {"h": "联系我们", "p": ["有关本政策的问题：{contact}"]},
     ],
     "effective": "生效日期：{date}",
-    "no_contact": "联系方式待补充",
 }
 
 POLICY = {"en": _EN, "zh": _ZH}
@@ -184,22 +178,14 @@ def _date(day: dt.date, lang: str) -> str:
     return f"{day.year} 年 {day.month} 月 {day.day} 日" if lang == "zh" else f"{day:%B} {day.day}, {day.year}"
 
 
-def _contact(lang: str) -> str:
-    c = CONTACT.strip()
-    if not c:
-        return POLICY[lang]["no_contact"]
-    return f"[{c}](mailto:{c})" if "@" in c and not c.startswith(("http://", "https://")) else c
-
-
 def policy(lang: str) -> dict:
-    """The policy in one language, ready to show: links still as [words](url), the contact and the date filled in."""
+    """The policy in one language, ready to show: links still as [words](url), the date filled in."""
     src = POLICY["zh" if lang == "zh" else "en"]
-    contact = _contact(lang)
     sections = []
     for s in src["sections"]:
         out = {"heading": s["h"]}
         if "p" in s:
-            out["paragraphs"] = [p.replace("{contact}", contact) for p in s["p"]]
+            out["paragraphs"] = list(s["p"])
         if "items" in s:
             out["items"] = [{"label": label, "text": text} for label, text in s["items"]]
         sections.append(out)
