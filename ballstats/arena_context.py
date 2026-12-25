@@ -216,32 +216,3 @@ def cached_context(conn, season, day, sides):
         for minutes, names, net, date in sorted(rows, reverse=True)[:2]:
             notes[team].append(f"Five as of {date}: {names} {minutes:.0f} min net/100 {net:+.1f}")
     return notes
-
-
-def role_pairs(conn, season, day, home, away):
-    """Prior season only. Keep the effect tied to its observed role pair, never prescribe an assignment."""
-    year = int(season[:4])
-    prior = f"{year-1}-{year%100:02d}"
-    if not home or not away:
-        return []
-    sides = [{p["player_id"]: p["name"] for p in group
-              if (p["status"] or "").lower() not in ("out", "suspended", "suspension", "doubtful")} for group in (home, away)]
-    ids = list(sides[0]) + list(sides[1])
-    rows = conn.execute("""
-        SELECT o.player_id, d.player_id, o.top_archetype_name, d.top_archetype_name, m.effect
-        FROM feat.player_role o JOIN feat.player_role d ON o.season=d.season
-        JOIN feat.role_matchup m ON m.season=o.season AND m.off_type=o.top_archetype_id
-            AND m.def_type=d.top_archetype_id
-        JOIN feat.role_matchup_meta meta ON meta.season=m.season
-        WHERE o.season=%s AND o.side='offense' AND d.side='defense'
-          AND o.player_id=ANY(%s) AND d.player_id=ANY(%s)
-          AND least(o.top_weight,d.top_weight)>=0.5
-          AND (greatest(o.created_at,d.created_at,meta.fitted_at) AT TIME ZONE 'America/New_York')::date <= %s
-        """, (prior, ids, ids, day))
-    effects = {(o,d):(a,b,e) for o,d,a,b,e in rows if a and b}
-    result = []
-    for offense, defense in (sides, sides[::-1]):
-        for o,d in [(o,d) for o in offense for d in defense if (o,d) in effects][:2]:
-            a,b,e = effects[o,d]
-            result.append(f"{prior} {offense[o]} ({a}) vs {defense[d]} ({b}) {e:+.1f}")
-    return result

@@ -47,9 +47,9 @@ class ArenaStatsTests(unittest.TestCase):
         data = {"resultSets": [{"headers": ["OFF_PLAYER_ID", "DEF_PLAYER_ID", "PARTIAL_POSS", "PLAYER_PTS"],
                                 "rowSet": [[1, 2, 8, 10], [2, 1, 3, 4], [1, 3, 20, 30]]}]}
         conn.execute.side_effect = [table, [("2025-26", data)]]
-        pairs = stats.matchups(conn, "2026-27", dt.date(2026, 12, 20),
-                               [dict(player_id=1, name="A")], [dict(player_id=2, name="B")])
+        pairs = stats.matchups(conn, "2026-27", [dict(player_id=1, name="A")], [dict(player_id=2, name="B")])
         self.assertEqual(pairs, [["2025-26", "A", "B", 8, 10]])
+        self.assertEqual(conn.execute.call_args.args[1][0], "2025-26")
 
     def test_uncertain_record_groups(self):
         conn = Mock()

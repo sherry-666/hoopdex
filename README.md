@@ -257,16 +257,14 @@ python -m ballstats push-test --endpoint <URL>     # send that one a test notifi
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.
-Every model gets the same anonymous V9 brief for a given round without web search. It includes season and recent records, home/away splits,
+Every model gets the same anonymous V10 brief for a given round without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
 estimated on/off margins per 48 from plus/minus and minutes in games played. Projected starters use recency-weighted
-starts in the last five team games, excluding out, suspended and doubtful players. Tracked scorer/defender pairs
-require at least five partial possessions in a season, using the prior season and pregame current-season snapshots
-when available. V6 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
+starts in the last five team games, excluding out, suspended and doubtful players. V6 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
 Cached NBA data can supply shot zones for and against, Q4 and clutch margins, comebacks, offensive play mix,
-individual defender samples, shot creation, five-man units and historical role pairs. Dated events must precede
+individual defender samples, shot creation and five-man units. Dated events must precede
 game day. Tracking and lineup snapshots must precede the first tipoff and be at most 14 days old.
 The ai-cron service checks every ten minutes. Each tipoff independently opens an
 early window at T−24h (catch-up until T−2h) and a final window at T−60m
@@ -414,8 +412,30 @@ players count as out, and so do day-to-day players due back only after the game
   shooter's second-half 3P% better than the first half did (off by 5.4 against 6.7 points,
   91 shooters). Reproduce with `python scripts/backtest_threes.py`.
 
-Suspended players now count as out in the scenarios, projected starters and role pairs.
+Suspended players now count as out in the scenarios and projected starters.
 Counting ESPN's uncertain players at these rates did not improve the numerical predictor's
 Brier score over 381 games (+0.0005 ± 0.0010), so they still count as they did.
 Rounds are recognised by the end of prompt_version (-early, -final), so picks from
 older versions stay on the pages and a game may have rounds from two versions.
+
+### V10 the players' own tracked matchups
+
+Earlier briefs listed "historical role effects": last season's average of a pair of player types, printed next to
+two names. Every ball handler against every rim protector was +18.7, and in the briefs of Dec 24 and 25, 2026 the models
+quoted such a number in 42 of 160 reasons, often as what the one player had done to the other. These lines are gone.
+In their place come the players' own numbers from the NBA's tracked matchups of this season's finished games
+(`BoxScoreMatchupsV3`; `ballstats/guarding.py`). `daily-update` collects them anyway and now keeps each game as one row of
+`live.guarding`. Its log says how much of the box scores' points the rows add up to, with a few numbers to check by eye.
+
+* For five defenders of each team: the possessions they guarded, the points allowed and the points expected, and which
+  share of the opposing top scorer's possessions they take in the games they play. A possession is the NBA's partial
+  possession, the share of it a defender spent on a scorer.
+* For three scorers of each team: possessions, points and expected points on defenders up to 193, 196-203 and from 206 cm.
+* Up to eight pairs of the two rotations that have met this season, with field goals and threes; pairs of last season
+  where its totals (`LeagueSeasonMatchups`) are in `raw`.
+
+Expected points come from what the same scorers make on everyone else, adjusted for how the league's scorers of that
+height do on defenders of that height, since many meetings of a guard and a big man follow a switch. A `*` marks a
+gap of more than two standard deviations, estimated from the spread of all pairs of the season. Only games before the game
+day count. The scorer of a row is the player whose tracked points add up to his box score; a game that misses the box
+scores by more than a quarter either way is left out.

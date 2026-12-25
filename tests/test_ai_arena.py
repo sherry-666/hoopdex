@@ -215,7 +215,7 @@ class RunRetries(unittest.TestCase):
         conn = FakeConn([game], [("g1", m.id) for m in arena.MODELS[2:]], log)
         bad = (arena.MODELS[0], "no json here")
         with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k"}), \
-             patch.object(arena, "slate_context", return_value={}), \
+             patch.object(arena, "slate", return_value={}), \
              patch.object(arena, "_call", side_effect=lambda m, *a, **k: ("nothing", {"cost": 0.001}, m.id)), \
              patch.object(arena, "monthly_budget", return_value=arena.Budget(0,75)), \
              redirect_stdout(io.StringIO()) as out:

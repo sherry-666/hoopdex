@@ -18,13 +18,13 @@ import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import arena_context, arena_profiles, arena_stats, live, nba_injury
+from ballstats import arena_context, arena_profiles, arena_stats, guarding, live, nba_injury
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v9"         # v9: the NBA's official injury report, how often players with each status play, the
-                              # rotation if the uncertain ones sit, three-point shooting next to its longer record
+PROMPT_VERSION = "v10"        # v10: the players' own tracked matchups, in place of the averages of their player types,
+                              # which the models quoted as what one player had done to the other
 MONTHLY_CAP_USD = min(75.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "75")))
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
@@ -169,19 +169,27 @@ def _injuries_snapshot(conn, game_id: str, team: str) -> tuple[list[dict], dict]
             for i in row[0] if i.get("team") == team], {"official": bool(row[1]), "at": None}
 
 
-def slate_context(conn, games):
-    if not games:
-        return {}
-    try:
-        with conn.transaction():
-            return arena_context.cached_context(conn, games[0]["season"], games[0]["game_date"],
-                                                {g[k] for g in games for k in ("home", "away")})
-    except Exception:
-        log.exception("Optional NBA context unavailable; continuing with pregame boxes")
-        return {}
+def slate(conn, games: list[dict]) -> dict:
+    """What the games of one day share, for build_brief: the teams' context lines and the season's tracked matchups."""
+    context, tracked = {}, None
+    if games:
+        season, day = games[0]["season"], games[0]["game_date"]
+        try:
+            with conn.transaction():
+                context = arena_context.cached_context(conn, season, day, {g[k] for g in games for k in ("home", "away")})
+        except Exception:
+            log.exception("Optional NBA context unavailable; continuing with pregame boxes")
+        try:
+            with conn.transaction():
+                tracked = guarding.load(conn, season, day)
+        except Exception:
+            log.exception("Tracked matchups unavailable; leaving them out")
+    return dict(context=context, tracked=tracked)
 
 
-def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=None, phase: str = "final") -> dict:
+def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context: dict | None = None,
+                tracked: guarding.Season | None = None, phase: str = "final") -> dict:
+    """context, tracked: from slate()."""
     day, season = game["game_date"], game["season"]
     inj = ((lambda t: _injuries_snapshot(conn, game["game_id"], t)) if injuries_from_snapshot
            else (lambda t: _injuries_now(conn, t, day)))
@@ -202,10 +210,13 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=
             player["profile"] = profiles[player["player_id"]]
     except Exception:
         log.exception("Player profiles unavailable; using pregame boxes")
-    if context is None:
-        context = slate_context(conn, [game])
+    matchups = arena_stats.matchups(conn, season, home["rotation"], away["rotation"])
     for team in (home, away):
-        team["context"].extend(context.get(team["team"], []))
+        team["context"].extend((context or {}).get(team["team"], []))
+    if tracked:
+        matchups = tracked.between(home["rotation"], away["rotation"]) + matchups
+        for team in (home, away):
+            team["tracked"] = tracked.side(team["rotation"])
     availability = None
     if any(arena_stats.chance(i, day) for t in (home, away) if not t["injury_source"]["official"] for i in t["injuries"]):
         try:
@@ -216,8 +227,8 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context=
     return {"prompt_version": PROMPT_VERSION,
             "availability": availability,
             "official_rates": arena_stats.OFFICIAL_RATES[phase] if any(t["injury_source"]["official"] for t in (home, away)) else None,
-            "role_pairs": arena_context.role_pairs(conn, season, day, home["rotation"], away["rotation"]),
-            "matchups": arena_stats.matchups(conn, season, day, home["rotation"], away["rotation"]),
+            "tracked": dict(through=tracked.through.isoformat(), games=tracked.games) if tracked else None,
+            "matchups": matchups,
             "date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
             "playoffs": game["season_type"] == 3, "home": home, "away": away,
             "head_to_head": _head_to_head(conn, season, game["home"], game["away"], day)}
@@ -299,6 +310,8 @@ def render_prompt(b: dict) -> str:
                          + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
             if p.get("profile"):
                 lines.append(arena_profiles.render(p["profile"]))
+        if t.get("tracked"):
+            lines.extend(guarding.render(t["tracked"]))
         if t.get("opportunities"):
             lines.append("240-min scenario (uncertain players active). Recent team MPG to estimated MIN, "
                          "role score /100 (50 neutral), projected PTS/AST/REB/STL/BLK. "
@@ -315,6 +328,7 @@ def render_prompt(b: dict) -> str:
     h, a = b["home"]["team"], b["away"]["team"]
     legend = (arena_profiles.LEGEND + "\n" if any(p.get("profile") for side_name in ("home", "away")
                                                   for p in b[side_name]["rotation"]) else "")
+    legend += guarding.legend(b["tracked"]) if b.get("tracked") else ""
     h2h = "; ".join(f"{g['date']} at {g['at']}: {g['score']}" for g in b["head_to_head"]) or "none yet"
     pairs = "; ".join(values(pair) for pair in b["matchups"]) or "unavailable"
     return (f"NBA {'playoff' if b['playoffs'] else 'regular-season'} game, {b['date']} (US Eastern), season {b['season']}.\n"
@@ -330,12 +344,11 @@ def render_prompt(b: dict) -> str:
             "Season GP/MIN/PTS/REB/AST/STL/BLK/FG%/3P%/3PA/TS% | previous three seasons 3P%/total 3PA | last 5 appearances GP/MIN/PTS/REB/AST | "
             "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP | appearances/minutes over previous 7 days.\n"
             f"{legend}{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"
-            f"Head-to-head this season: {h2h}\nTracked season/scorer/defender/partial possessions/points: {pairs}\n"
-            + ("Historical role effects (pts/100 partial possessions above baseline, hypothetical pairs): "
-               + "; ".join(b["role_pairs"]) + "\n" if b.get("role_pairs") else "")
+            f"Head-to-head this season: {h2h}\n"
+            f"Tracked pairs of these players, season/scorer/defender/partial possessions/points/FG/3P: {pairs}\n"
             + arena_stats.THREES_NOTE
             + "Compare each offense with opposite defense, including shot zones. Consider a win path for each team. "
-            "Treat DNP, workload, role effects, on/off and small samples as descriptive. Avoid double counting correlated stats. "
+            "Treat DNP, workload, tracked matchups, on/off and small samples as descriptive. Avoid double counting correlated stats. "
             "Who wins? Weigh key matchups, style, injuries, efficiency, form and schedule. Reply only with JSON:\n"
             f'{{"winner": "{h} or {a}", "home_win_prob": <probability from 0 to 1 that {h} wins>, '
             f'"reason": "<2-3 sentences naming the key matchups behind the pick>"}}')
@@ -645,9 +658,9 @@ def _rounds(conn, now):
             try:
                 context_key = (g["season"],g["game_date"])
                 if context_key not in contexts:
-                    contexts[context_key] = slate_context(conn, [x[0] for x in pending
+                    contexts[context_key] = slate(conn, [x[0] for x in pending
                         if (x[0]["season"],x[0]["game_date"]) == context_key])
-                brief = build_brief(conn, g, context=contexts[context_key], phase=phase)
+                brief = build_brief(conn, g, phase=phase, **contexts[context_key])
                 _, prompt, aliases = blind_test.prompts(brief)
                 brief.update(aliases=aliases, phase=phase, prompt_version=PROMPT_VERSION+"-"+phase)
                 conn.execute(f"INSERT INTO {briefs} (game_id,game_date,brief,prompt) VALUES (%s,%s,%s,%s)",
@@ -717,8 +730,8 @@ def backtest(conn, day: dt.date, limit: int | None = None, models: list[str] | N
     hoop = {gid: float(p) for gid, p in conn.execute(
         "SELECT game_id, home_win FROM live.prediction_snapshot WHERE game_date = %s", (day,))}
     chosen = [m for m in MODELS if not models or m.id in models]
-    context = slate_context(conn, games)
-    briefs = {g["game_id"]: build_brief(conn, g, injuries_from_snapshot=True, context=context) for g in games}
+    shared = slate(conn, games)
+    briefs = {g["game_id"]: build_brief(conn, g, injuries_from_snapshot=True, **shared) for g in games}
     jobs = [(m, g, render_prompt(briefs[g["game_id"]])) for g in games for m in chosen]
     budget = Budget(0.0, DAILY_CAP_USD)
     answers = ask_all(jobs, key, budget)

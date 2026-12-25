@@ -290,8 +290,8 @@ def uncertain_record(conn, season, day):
     return record
 
 
-def matchups(conn, season, day, home, away):
-    """Tracked pairs from available NBA snapshots, never use a later current-season aggregate."""
+def matchups(conn, season, home, away):
+    """Pairs of the two rotations tracked last season, from the NBA's totals where collected. This season's: guarding.py."""
     if not home or not away or not conn.execute("SELECT to_regclass('raw.raw_response')").fetchone()[0]:
         return []
     sides = [{p["player_id"]: p["name"] for p in side} for side in (home, away)]
@@ -299,10 +299,8 @@ def matchups(conn, season, day, home, away):
     previous = f"{year-1}-{year%100:02d}"
     data = conn.execute("""
         SELECT params->>'season', body FROM raw.raw_response WHERE endpoint='LeagueSeasonMatchups'
-        AND status='ok' AND (params->>'season'=%s OR (params->>'season'=%s
-             AND (fetched_at AT TIME ZONE 'America/New_York')::date < %s))
-        AND params->>'off_player_id_nullable'=ANY(%s)
-        """, (previous, season, day, [str(i) for side in sides for i in side]))
+        AND status='ok' AND params->>'season'=%s AND params->>'off_player_id_nullable'=ANY(%s)
+        """, (previous, [str(i) for side in sides for i in side]))
     pairs = defaultdict(Counter)
     for label, body in data:
         for rs in (body or {}).get("resultSets") or []:
