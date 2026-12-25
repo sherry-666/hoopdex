@@ -195,7 +195,7 @@ const UI_EN: Record<string, string> = {
   // site
   "Hoopedia 是独立的球迷数据项目，与 NBA 及各球队没有关联。数据来自 stats.nba.com。":
     "Hoopedia is an independent fan project, not affiliated with the NBA or its teams. Data from stats.nba.com.",
-  "{name} 的打法原型与超能力 · NBA {season}": "{name}: archetypes and superpowers · NBA {season}",
+  "{name} {season} 赛季数据、能力值与打法": "{name} {season} stats, rating and play style",
   "生涯视图：每名球员各赛季的打法按上场分钟加权平均，至少有一季满 500 分钟才算核心样本。":
     "Career view: each player's seasons averaged by minutes played; a player counts as a core sample with at least one 500-minute season.",
   "本赛季刚开始，还没有球员满 500 分钟：下面显示全部球员，位置和定位都是低置信度的参考。":
@@ -446,11 +446,21 @@ export function LangProvider({ children }: { children: ReactNode }) {
 
 const SITE_TITLE = { zh: "Hoopedia · NBA AI 预测、球员评分与打法图鉴", en: "Hoopedia · AI NBA predictions, player ratings and archetypes" };
 
+/** The title the server wrote for the page the visitor landed on (seo.py). It says more than the app's short ones, and a
+ * search engine that runs the scripts takes the title it finds afterwards. */
+const landing = (() => {
+  const key = () => location.pathname + new URLSearchParams([...new URLSearchParams(location.search)].filter(([k]) => k === "season" || k === "date"));
+  const title = document.title;
+  const real = title.endsWith(" · Hoopedia") && !document.querySelector('meta[name="robots"][content="noindex"]');
+  return { title: real ? title : null, zh: document.documentElement.lang.startsWith("zh"), url: key(), key };
+})();
+
 /** Sets the browser tab / search title: "<page> · Hoopedia", or the site title on its own. */
 export function usePageTitle(title?: string) {
   const { lang } = useLang();
   useEffect(() => {
-    document.title = title ? `${title} · Hoopedia` : SITE_TITLE[lang];
+    const landed = landing.title && landing.url === landing.key() && landing.zh === (lang === "zh");
+    document.title = landed ? landing.title! : title ? `${title} · Hoopedia` : SITE_TITLE[lang];
   }, [title, lang]);
 }
 

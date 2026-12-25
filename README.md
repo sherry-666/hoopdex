@@ -112,6 +112,10 @@ default; `?lang=zh` is the Chinese version of any page (old `?lang=en` links 301
 languages) are generated. Set `BALLSTATS_SITE_URL` (e.g. `https://hoopedia.app`) so canonical URLs use the
 public domain. Only the built app on :8000 does this; the Vite dev server doesn't.
 
+Search engines that run scripts (Googlebot, Bingbot, ...) may load `/api/` in robots.txt, because the pages get their content
+from it; API answers carry `X-Robots-Tag: noindex`. After each hourly snapshot `ballstats/indexnow.py` tells IndexNow (Bing and
+others, not Google) which pages changed. It needs no account; the key it shows at `/<key>.txt` is public. Off outside production.
+
 For answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude), the prediction pages are server-rendered too,
 answer first: `/predict` (today's games with win probabilities, ItemList of SportsEvent), `/predict/<game_id>`
 (the stored prediction, its factors, injuries, key players and the AI models' picks; SportsEvent + FAQPage) and

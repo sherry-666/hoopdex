@@ -47,7 +47,7 @@ export default function Predict() {
         className="panel halftone"
         style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}
       >
-        <h1 style={{ fontSize: "var(--size-h1)" }}>{t("比赛预测")}</h1>
+        <h1 style={{ fontSize: "var(--size-h1)" }}>{lang === "zh" ? "NBA 比赛预测" : "NBA predictions"}</h1>
         <p style={{ margin: "6px 0 0" }}>
           {lang === "zh"
             ? "每场比赛的 Hoopedia 预测和 AI 模型票数。两边押的队不同时标“分歧”。"

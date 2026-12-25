@@ -110,6 +110,34 @@ def test_robots_names_ai_crawlers_and_keeps_api_closed():
     assert txt.count("Disallow: /api/") == 2 and "Sitemap: https://h/sitemap.xml" in txt
 
 
+def test_search_engines_that_run_scripts_may_load_the_page_data():
+    from urllib.robotparser import RobotFileParser
+    rules = RobotFileParser()
+    rules.parse(seo.robots("https://h").splitlines())
+    for bot in ("Googlebot", "Bingbot", "Applebot"):
+        assert rules.can_fetch(bot, "/predict") and rules.can_fetch(bot, "/api/schedule"), bot
+    for bot in ("GPTBot", "ClaudeBot", "SomeCrawler"):
+        assert rules.can_fetch(bot, "/predict") and not rules.can_fetch(bot, "/api/schedule"), bot
+
+
+def test_structured_data_names_the_publisher_with_absolute_addresses():
+    out = seo.render(TEMPLATE, seo.home("en", "2026-27", [], [GAME], REC["all"]), "en", "https://h")
+    assert '"@type": "Organization"' in out and '"logo": "https://h/icons/icon-512.png"' in out and '": "/' not in out
+
+
+def test_an_before_eight():
+    assert [seo._a_pct(x) for x in (0.08, 0.11, 0.18, 0.54, 0.81, 0.9)] == ["an 8%", "an 11%", "an 18%", "a 54%", "an 81%", "a 90%"]
+
+
+def test_player_page_gives_per_game_averages():
+    p = {"player_id": 1, "name": "Some Guard", "team": "DAL", "stats": {}, "roles": {}, "rating": {"ovr": 90}, "career_rating": None, "powers": []}
+    line = {"gp": 20, "pts": 500, "reb": 90, "ast": 130}
+    en, zh = (seo.player(lang, "2026-27", False, p, line) for lang in ("en", "zh"))
+    assert "25.0 points, 4.5 rebounds and 6.5 assists per game in 20 games" in en.description and "OVR 90" in en.description
+    assert "场均 25.0 分 4.5 篮板 6.5 助攻" in zh.description
+    assert "per game" not in seo.player("en", "2026-27", False, p).description
+
+
 def test_llms_txt_and_sitemap_lastmod():
     txt = seo.llms_txt("https://h", REC["all"])
     assert txt.startswith("# Hoopedia\n") and "https://h/predict/record" in txt and "195 of 300" in txt

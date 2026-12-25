@@ -48,7 +48,7 @@ export default function PredictRecord() {
   return (
     <>
       <section className="panel halftone" style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}>
-        <h1 style={{ fontSize: "var(--size-h1)" }}>{t("预测战绩")}</h1>
+        <h1 style={{ fontSize: "var(--size-h1)" }}>{lang === "zh" ? "哪个 AI 预测 NBA 最准？" : "Which AI predicts NBA games best?"}</h1>
         <p style={{ margin: "6px 0 0" }}>
           {lang === "zh" ? "查看 Hoopedia 和各 AI 模型的赛前预测与完赛结果。" : "Compare Hoopedia and AI picks with final scores."} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link>
         </p>

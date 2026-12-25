@@ -270,7 +270,7 @@ def cmd_nba_injury_report(args) -> int:
 
 
 def cmd_snapshot(args) -> int:
-    from ballstats import live, predict, push
+    from ballstats import indexnow, live, predict, push
 
     conn = db.connect()
     db.init_schema(conn)
@@ -283,6 +283,10 @@ def cmd_snapshot(args) -> int:
         print("push:", push.run(conn))
     except Exception as e:
         log.exception("push notifications failed: %s", e)
+    try:       # nor may telling the search engines which pages changed
+        print("indexnow:", indexnow.run(conn))
+    except Exception as e:
+        log.warning("search engines were not told about changed pages, next run tries again: %s", e)
     return 0
 
 

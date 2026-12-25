@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from ballstats import ai_arena as ai_model, compare as compare_model, config, db, live, names as player_names, powers, predict as game_model, roles, seo, share
+from ballstats import ai_arena as ai_model, compare as compare_model, config, db, indexnow, live, names as player_names, powers, predict as game_model, roles, seo, share
 from ballstats import arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
 
 app = FastAPI(title="ballstats")
@@ -41,7 +41,26 @@ async def canonical_host(request: Request, call_next):
         if request.headers.get("host", canonical).lower() != canonical:
             query = f"?{request.url.query}" if request.url.query else ""
             return RedirectResponse(f"{config.SITE_URL}{request.url.path}{query}", status_code=301)
-    return await call_next(request)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):   # search engines may load it to draw a page, not list it as one
+        response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
+class HeadAsGet:
+    """Answer HEAD like GET. Link checkers and preview bots ask with HEAD first and take a 405 for a dead link; the
+    server leaves the body out by itself."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "HEAD":
+            scope = {**scope, "method": "GET"}
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(HeadAsGet)
 
 
 HEADLINE = ["pts_36", "reb_36", "ast_36", "ts_pct", "usg_pct", "fg3a_36", "stl_36", "blk_36"]
@@ -1136,7 +1155,12 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         if not played or (explicit and explicit not in played):
             return seo.not_found(lang, path)
         season = explicit or (season if season in played else played[0])
-        page = seo.player(lang, season, bool(explicit), player(season, pid))
+        try:
+            line = next((r for r in player_career(pid)["regular"] if r["season"] == season), None)
+        except Exception:
+            log.exception("No season line for player %s", pid)
+            line = None
+        page = seo.player(lang, season, bool(explicit), player(season, pid), line)
         return with_image(page, f"/portraits/{pid}.webp")
     if path == "/predict/record":
         rec = record()
@@ -1244,12 +1268,22 @@ def robots(request: Request) -> PlainTextResponse:
     return PlainTextResponse(seo.robots(site_base(request)))
 
 
+@app.get(f"/{indexnow.KEY}.txt", include_in_schema=False)
+def indexnow_key() -> PlainTextResponse:
+    """Shows the search engines that the page addresses sent to them (indexnow.py) come from this site."""
+    return PlainTextResponse(indexnow.KEY)
+
+
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request) -> Response:
-    pages = [("/", {}), ("/roles", {}), ("/players", {}), ("/teams", {}), ("/rankings", {})]
-    pages += [(f"/teams/{r['team']}", {}) for r in q("SELECT DISTINCT team FROM feat.team_profile ORDER BY team")]
+    # A page about a player or a team last changed with their newest game.
+    played = {r["team"]: r["day"].isoformat() for r in q("SELECT team, max(game_date) AS day FROM live.game WHERE completed GROUP BY team")}
+    last = {r["player_id"]: r["day"].isoformat() for r in q("SELECT player_id, max(game_date) AS day FROM live.player_game GROUP BY player_id")}
+    newest = max(played.values(), default=None)
+    pages = [("/", {}, newest), ("/roles", {}), ("/players", {}, newest), ("/teams", {}, newest), ("/rankings", {}, newest)]
+    pages += [(f"/teams/{r['team']}", {}, played.get(r["team"])) for r in q("SELECT DISTINCT team FROM feat.team_profile ORDER BY team")]
     ids = q("SELECT DISTINCT player_id FROM feat.player_stats WHERE season <> 'career' ORDER BY player_id")
-    pages += [(f"/players/{r['player_id']}", {}) for r in ids]
+    pages += [(f"/players/{r['player_id']}", {}, last.get(r["player_id"])) for r in ids]
     today = dt.datetime.now(live.EASTERN).date()
     pages += [("/predict", {}, today.isoformat()), ("/predict/record", {}, today.isoformat())]
     # Every game of the newest season with a stored prediction, last change first.

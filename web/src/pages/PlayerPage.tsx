@@ -40,7 +40,7 @@ export default function PlayerPage() {
   const q = usePlayer(season, id);
   const career = useCareer(id);
   const recent = useRecentGames(id);
-  usePageTitle(q.data ? t("{name} 的打法原型与超能力 · NBA {season}", { name: q.data.name, season: season ?? "" }) : undefined);
+  usePageTitle(q.data ? t("{name} {season} 赛季数据、能力值与打法", { name: q.data.name, season: season ?? "" }) : undefined);
   const seasonInfos = allSeasons.data?.filter((s) => playerSeasons.data?.includes(s.season));
   if (q.isLoading || !season) return <Loading what="球员档案" />;
   if (q.error || !q.data) return <Failed error={q.error ?? "没有这名球员"} />;
