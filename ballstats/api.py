@@ -432,14 +432,16 @@ def season_totals(season: str) -> list[dict]:
     (fresher); finished seasons from feat.player_season_box."""
     live = q("SELECT 1 FROM live.player_game WHERE season = %s AND season_type = 2 LIMIT 1", (season,))
     if live:
-        return q(
+        rows = q(
             """
             SELECT g.player_id, p.name, string_agg(DISTINCT g.team, '/') AS team, count(*) AS gp,
                    sum(pts) AS pts, sum(reb) AS reb, sum(ast) AS ast, sum(stl) AS stl, sum(blk) AS blk,
                    sum(fg3m) AS fg3m, sum(fg3a) AS fg3a, sum(fgm) AS fgm, sum(fga) AS fga, sum(ftm) AS ftm, sum(fta) AS fta
-            FROM live.player_game g JOIN core.player p USING (player_id)
+            FROM live.player_game g LEFT JOIN core.player p USING (player_id)
             WHERE g.season = %s AND g.season_type = 2 AND g.dnp_reason IS NULL GROUP BY g.player_id, p.name
             """, (season,))
+        with pool.connection() as conn:
+            return player_names.fill(conn, rows)   # core.player on the server has no rookies: never drop them for it
     if not q("SELECT to_regclass('feat.player_season_box') AS t")[0]["t"]:
         return []   # feat not pushed since the box totals were added
     return q("SELECT player_id, name, team, gp, pts, reb, ast, stl, blk, fg3m, fg3a, fgm, fga, ftm, fta"

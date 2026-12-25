@@ -76,3 +76,23 @@ def test_roster_never_shows_an_id(monkeypatch):
         body = seo.team(lang, "2026-27", False, view).body
         assert "Rookie Name" in body and unknown in body and f">{NOBODY}<" not in body
     assert seo.player_name("1643721", "en") == "Unknown player"
+
+
+def test_stat_leaders_keep_players_the_player_table_lacks(monkeypatch):
+    """core.player on the server has no rookies; an inner join to it left them all out of the leaders (found Dec 25, 2026)."""
+    line = dict(team="SAC", gp=29, reb=100, ast=212, stl=24, blk=9, fg3m=85, fg3a=260, fgm=264, fga=659, ftm=100, fta=118)
+
+    def q(sql, params=()):
+        if "sum(pts)" in sql:
+            assert "LEFT JOIN core.player" in sql
+            return [{"player_id": 1, "name": "Veteran", "pts": 600, **line}, {"player_id": ROOKIE, "name": None, "pts": 713, **line}]
+        if "feat.player_stats" in sql:
+            return [{"player_id": ROOKIE}]
+        return [{"?column?": 1}]
+
+    class Pool:
+        connection = lambda self: FakeConn({"feat.player_season_box": {ROOKIE: "Rookie Name"}})
+    monkeypatch.setattr(api, "q", q)
+    monkeypatch.setattr(api, "pool", Pool())
+    points = api.stat_leaders("2026-27", 32)["pts"]
+    assert [(r["name"], r["value"], r["page"]) for r in points] == [("Rookie Name", 24.5862, True), ("Veteran", 20.6897, False)]
