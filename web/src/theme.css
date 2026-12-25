@@ -211,6 +211,16 @@ table.data tr:hover td { background: var(--tone); }
 .site-footer { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter) 32px; color: var(--muted); font-size: var(--size-caption); }
 .site-footer a { color: inherit; text-decoration: underline; }
 
+/* An AdSense ad in a comic panel (components/AdSlot.tsx). Hidden while Google has no ad to fill it. */
+.ad-slot { position: relative; margin: 22px 0; padding: 22px 12px 12px; background: var(--panel);
+  border: var(--line) solid var(--ink); box-shadow: var(--hard-shadow); min-width: 0; overflow: hidden; }
+.ad-slot .ad-label { position: absolute; top: 4px; left: 10px; font-size: 11px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--muted); }
+.ad-slot:has(ins.adsbygoogle[data-ad-status="unfilled"]) { display: none; }
+/* Still loading: keep the width (Google sizes the ad by it) but show no empty frame. */
+.ad-slot:not(:has(ins.adsbygoogle[data-ad-status])) { border-color: transparent; box-shadow: none; background: none; padding: 0; margin: 0; }
+.ad-slot:not(:has(ins.adsbygoogle[data-ad-status])) .ad-label { display: none; }
+
 /* The privacy policy: plain reading text. */
 .privacy { max-width: 760px; margin: 0 auto; line-height: 1.7; }
 .privacy h1 { font-size: var(--size-h1); margin-bottom: 4px; }

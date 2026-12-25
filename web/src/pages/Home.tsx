@@ -5,6 +5,7 @@ import { Failed, Loading, PlayerCard, TeamLogo, Portrait } from "../components/c
 import { useLang, usePageTitle } from "../i18n";
 
 import { Game, PredictionSummary } from "../components/Predictions";
+import { AdSlot } from "../components/AdSlot";
 
 function Slate({ games, scores }: { games: ScheduledGame[]; scores?: Record<string, LiveScore> }) {
   const { lang, t } = useLang();
@@ -139,6 +140,7 @@ export default function Home() {
             <Portrait id={p.player_id} name={p.name} size={145} />{p.name}</Link>)}
         </section>}
       {schedule.error && <Failed error={schedule.error} />}
+      <AdSlot />
       <section>
         <div className="front-heading">
           <h2>{zh ? "探索球员" : "Explore players"}</h2>
