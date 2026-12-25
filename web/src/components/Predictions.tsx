@@ -566,7 +566,7 @@ export function PredictionSummary() {
             <li key={id}>
               <span className="hp-place">#{i + 1}</span>
               <strong><Icon id={id} />{name}</strong>
-              <span><b>{line.brier?.toFixed(3)}</b> <small>{line.correct}/{line.games}</small></span>
+              <span><Rate line={line} /> <small className="hp-brier">Brier {line.brier?.toFixed(3)}</small></span>
             </li>
           ))}
         </ol>

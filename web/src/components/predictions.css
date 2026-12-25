@@ -439,6 +439,7 @@
 }
 .hp-place { font: 20px var(--font-latin); }
 .hp-leaders li > :last-child { grid-column: 2; padding-left: 31px; }
+.hp-brier { white-space: nowrap; margin-left: 6px; }
 .hp-leaders.hp-table strong img { height: 23px; width: 23px; padding: 2px; }
 .hp-consensus {
   padding-top: 8px;
@@ -457,7 +458,8 @@
 @media(max-width: 690px) {
   .hp-leaders ol { display: block; }
   .hp-leaders li { grid-template-columns: 26px 1fr auto; font-size: 13px; }
-  .hp-leaders li > :last-child { grid-column: 3; padding-left: 0; }
+  .hp-leaders li > :last-child { grid-column: 3; padding-left: 0; text-align: right; }
+  .hp-leaders .hp-brier { display: block; }
   .hp-leaders .seg button { padding: 4px 8px; }
   .hp-leaders h2 { font-size: 20px; }
 }
