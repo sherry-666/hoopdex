@@ -10,7 +10,7 @@ from ballstats.collector import Collector, params_hash, result_rows
 
 log = logging.getLogger(__name__)
 SHOTS = "Shot_Chart_Detail"
-PER_RUN = 12    # requests an hour: the finished seasons, some 60 once, must not hold up what the site needs every day
+PER_RUN = 12    # requests an hour: the finished seasons, 77 once, must not hold up what the site needs every day
 
 
 def collect(conn, today: dt.date) -> None:
