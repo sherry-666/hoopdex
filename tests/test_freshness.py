@@ -15,7 +15,7 @@ class Freshness(unittest.TestCase):
                     efficiency={}, projected=[], rotation=[], last_box="2026-12-17", missing_boxes=2)
         prompt = ai_arena.render_prompt(dict(home=team, away={**team, "team": "ATL"}, season="2026-27",
                     date="2026-12-20", playoffs=False, head_to_head=[], matchups=[]))
-        self.assertEqual(ai_arena.PROMPT_VERSION, "v10")
+        self.assertEqual(ai_arena.PROMPT_VERSION, "v11")
         for phrase in ("Use only this pregame brief", "from memory", "2026-12-17", "without player boxes 2",
                        "availability unconfirmed", "has not filed the official report for this game yet"):
             self.assertIn(phrase, prompt)

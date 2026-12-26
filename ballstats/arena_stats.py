@@ -22,17 +22,23 @@ def possessions(t):
     return t["fga"] + .44 * t["fta"] - t["oreb"] + t["tov"]
 
 
+def shared_possessions(a, b):
+    """Possessions of each side over the same games. The two sides take turns, so theirs are the same up to a possession
+    a game or so; the estimates differ by more, because the player boxes leave out team rebounds and team turnovers."""
+    return (possessions(a) + possessions(b)) / 2
+
+
 def efficiency(boxes):
     if not boxes:
         return {}
     a, b = (sum(group, Counter()) for group in zip(*boxes))
     n = len(boxes)
-    off, defense = possessions(a), possessions(b)
-    if not off or not defense:
+    poss = shared_possessions(a, b)
+    if not poss:
         return {}
     return dict(games=n, pts_for=round(a["pts"]/n, 1), pts_against=round(b["pts"]/n, 1),
-                off_rating=pct(a["pts"], off), def_rating=pct(b["pts"], defense),
-                net=round(100*(a["pts"]/off - b["pts"]/defense), 1), pace=round((off+defense)/(2*n), 1),
+                off_rating=pct(a["pts"], poss), def_rating=pct(b["pts"], poss),
+                net=round(100*(a["pts"]-b["pts"])/poss, 1), pace=round(poss/n, 1),
                 ts=pct(a["pts"], 2*(a["fga"]+.44*a["fta"])), oreb=pct(a["oreb"], a["oreb"]+b["dreb"]),
                 tov=pct(a["tov"], a["fga"]+.44*a["fta"]+a["tov"]),
                 three=pct(a["fg3a"], a["fga"]), ft=pct(a["fta"], a["fga"]), assisted=pct(a["ast"], a["fgm"]),
@@ -48,7 +54,7 @@ def three_luck(season, recent):
     if not (a["fg3a"] and b["fg3a"] and own["fg3a"] and opp["fg3a"]):
         return None
     extra = lambda part, whole: 3*(part["fg3m"] - part["fg3a"]*whole["fg3m"]/whole["fg3a"])
-    return round(100*(extra(own, a)/possessions(own) - extra(opp, b)/possessions(opp)), 1)
+    return round(100*(extra(own, a) - extra(opp, b))/shared_possessions(own, opp), 1)
 
 
 def schedule(conn, season, team, day):

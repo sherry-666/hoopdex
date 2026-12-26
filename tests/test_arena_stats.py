@@ -29,6 +29,13 @@ class ArenaStatsTests(unittest.TestCase):
         self.assertEqual(p["last5"], [5, 30, 9, 5, 3])
         self.assertEqual(p["on_off"], [8, -8, 360, 216])
 
+    def test_net_rating_follows_the_score(self):
+        from collections import Counter
+        box = lambda pts, tov: Counter(pts=pts, fgm=40, fga=90, fg3m=10, fg3a=30, fta=0, oreb=0, dreb=40, ast=20, tov=tov)
+        level = stats.efficiency([(box(100, 20), box(100, 10))])        # estimates of 110 and 100 possessions
+        self.assertEqual((level["net"], level["off_rating"], level["def_rating"], level["pace"]), (0, 95.2, 95.2, 105))
+        self.assertEqual(stats.efficiency([(box(121, 10), box(100, 20))])["net"], 20)
+
     def test_dnp_requires_explicit_listing(self):
         rows = list(self.boxes())
         rows[16].update(min=None, dnp_reason="injured")

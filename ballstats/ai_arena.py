@@ -23,7 +23,9 @@ from ballstats import arena_context, arena_profiles, arena_stats, guarding, live
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v10"        # v10: the players' own tracked matchups, in place of the averages of their player types,
+PROMPT_VERSION = "v11"        # v11: ratings per 100 possessions count the same possessions for both teams, so the
+                              # net rating follows the real scores
+                              # v10: the players' own tracked matchups, in place of the averages of their player types,
                               # which the models quoted as what one player had done to the other; who has changed
                               # since the teams' earlier meetings
 MONTHLY_CAP_USD = min(75.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "75")))
