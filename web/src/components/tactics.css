@@ -1,0 +1,41 @@
+.panel.tactics { padding-top: 28px; container-type: inline-size; }
+.tactics > .caption { margin: 0; font-size: 19px; }
+.tactics > .note { margin: 10px 0; }
+.tactics h3 { margin: 22px 0 8px; font-size: var(--size-h3); }
+.tx-row, .tx-pass {
+  display: grid; align-items: center; gap: 12px; width: 100%; min-height: 43px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 2fr) 4.5em 4em 7em;
+  padding: 7px 10px; text-align: right; border: none; border-bottom: 1px solid var(--rule);
+  background: transparent; color: var(--ink); font: inherit;
+}
+.tx-pass { grid-template-columns: 1fr 5em 4em; }
+.tx-row > :first-child, .tx-pass > :first-child { text-align: left; overflow-wrap: anywhere; }
+.tx-head { background: var(--ink); color: var(--paper); font-size: var(--size-caption); font-weight: 700; min-height: 34px; }
+button.tx-row { cursor: pointer; }
+button.tx-row:hover, button.tx-row[aria-expanded=true] { background: color-mix(in srgb, var(--pop-yellow) 20%, var(--panel)); }
+.tx-row strong > span { display: inline-block; width: 1.4em; }
+.tx-share { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.tx-share > span { flex: 1; background: var(--rule); height: 9px; }
+.tx-share i { display: block; height: 100%; background: var(--pop-blue); }
+.tx-share b { min-width: 4.2em; }
+.tx-row small { color: var(--muted); }
+.tx-detail { padding: 10px 14px; border-left: 4px solid var(--pop-yellow); background: var(--seq-mid); font-size: var(--size-caption); }
+.tx-detail p { margin: 0 0 6px; }
+.tx-summary { margin: 12px 0; font-size: var(--size-h3); }
+.tx-summary b { color: var(--pop-blue); }
+.tx-detail .row { margin-top: 4px; gap: 6px 22px; }
+.tactics a { text-decoration: underline; text-underline-offset: 3px; }
+.tx-stats { gap: 10px 24px; }
+.tx-stats b { font-size: var(--size-h3); }
+@container (max-width: 570px) {
+  .tx-row { grid-template-columns: 1fr 4.3rem 2rem 2.1rem 3.7rem; font-size: 12px; padding: 6px 1px; gap: 4px; }
+  .tx-player { grid-template-columns: 1fr 4rem 2rem 2rem 4rem; }
+  .tx-row strong > span { width: 1.1em; }
+  .tx-share { flex-direction: column-reverse; gap: 3px; }
+  .tx-share > span { flex: none; width: 90%; height: 5px; }
+  .tx-head { padding: 5px 2px; }
+  .tx-head > :nth-child(2) { text-align: center; }
+}
+@container (max-width: 305px) {
+  .tx-row { grid-template-columns: 1fr 3.2rem 2.1rem 1.8rem 3.2rem; gap: 2px; }
+}

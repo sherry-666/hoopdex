@@ -32,4 +32,4 @@ export function nextGame(games: ScheduledGame[], team: string): ScheduledGame | 
     .sort((a, b) => a.tipoff.localeCompare(b.tipoff))[0] ?? null;
 }
 
-export type PlayerTab = "overview" | "ability" | "games" | "career";
+export type PlayerTab = "overview" | "tactics" | "ability" | "games" | "career";

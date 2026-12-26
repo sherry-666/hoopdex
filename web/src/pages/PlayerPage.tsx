@@ -1,3 +1,4 @@
+import { TacticalRoles } from "../components/Tactics";
 import { Opportunity } from "../components/Opportunity";
 import { Athleticism } from "../components/Athleticism";
 import { useRef, useState } from "react";
@@ -151,6 +152,8 @@ export default function PlayerPage() {
             </section>
             <Athleticism key={id + "-" + season} season={season} id={id} />
           </> },
+        { id: "tactics", title: t("战术"), body: params.get("tab") === "tactics" &&
+            <TacticalRoles player={p} season={season} /> },
         { id: "games", title: t("比赛"), body: <>
             <RecentGames id={p.player_id} />
             <Opportunity key={"opp" + id + season} id={id} season={season} />

@@ -103,6 +103,30 @@ npm --prefix web install && npm --prefix web run dev  # http://localhost:5173, p
 
 For a single server, `npm --prefix web run build` and the API also serves `web/dist` at http://localhost:8000.
 
+### Team play DNA and offensive roles
+
+On a team page, expand a play type to see the three most frequent finishers and the league's
+possession-weighted PPP for that play. Follow a name to the player's Tactics tab. For example,
+`/players/203999?season=2025-26&tab=tactics&team=DEN` selects one stint. The player page separates
+stints after a trade. Creation and screening per 36 minutes are full-season figures across teams.
+
+Both views use regular-season offensive Synergy totals. Shares divide possessions by the ten
+non-Misc play types, as in the team style model, without smoothing or prior-season blending.
+Team rank compares each team's share with teams recording the play that season. A player's team
+share divides his count by the sum of player counts for the same team and play. These can differ
+from the team dashboard totals. The type identifies the finish, not every action in the set.
+The two passing lists are independent totals from PlayerDashPtPass, available only for collected
+player/team pairs. A missing list means no records are available for that stint.
+
+The existing `daily-update` job populates `live.tactics` from cached responses, including past seasons,
+then replaces only seasons with newer inputs. No new source, requests, or scheduled service are needed.
+The web service creates the empty table at startup. To populate locally without fetching NBA data,
+run after `init-db` with the raw data loaded:
+
+```bash
+.venv/bin/python -c 'from ballstats import db, tactics; tactics.refresh(db.connect())'
+```
+
 ### SEO
 
 The app renders in the browser, so the API fills `index.html` per route (`ballstats/seo.py`): title,
