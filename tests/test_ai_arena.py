@@ -1,3 +1,4 @@
+import datetime as dt
 import unittest
 from unittest.mock import patch
 
@@ -195,7 +196,7 @@ class FakeConn:
         if "jsonb_array_elements_text" in sql:
             return R([(e,) for e in self.log])
         if "SELECT prompt" in sql:
-            return R([("brief", {"TMA":"POR","TMB":"CHA"}, self.games[0][5])])
+            return R([("brief", {"TMA":"POR","TMB":"CHA"}, self.games[0][5] - dt.timedelta(hours=1), "v11-final")])
         if "greatest(" in sql:
             return R([(0,)])
         self.inserts.append((sql, params))
@@ -204,7 +205,6 @@ class FakeConn:
 
 class RunRetries(unittest.TestCase):
     def test_gives_up_after_repeated_failures_and_logs_reasons(self):
-        import datetime as dt
         import io
         from contextlib import redirect_stdout
         now = dt.datetime.now(dt.timezone.utc)
@@ -222,6 +222,7 @@ class RunRetries(unittest.TestCase):
             res = arena.run(conn, now=now)
         self.assertEqual(res["calls"], 2)            # only the first model is asked; the stuck one is given up
         self.assertEqual(res["abstained"], 1)
+        self.assertEqual([args[-1] for sql, args in conn.inserts if "INSERT INTO live.ai_repick" in sql], ["v11-final"])
         text = out.getvalue()
         self.assertIn(f"ai-arena gave up: g1 {stuck}", text)
         self.assertIn(f"ai-arena abstained: g1 {bad[0].id}: attempt 1: no JSON", text)

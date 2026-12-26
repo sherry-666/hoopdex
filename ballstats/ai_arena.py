@@ -18,12 +18,13 @@ import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import arena_context, arena_profiles, arena_stats, guarding, live, names, nba_injury, opportunity
+from ballstats import arena_context, arena_profiles, arena_stats, arena_tactics, guarding, live, names, nba_injury, opportunity
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v11"        # v11: ratings per 100 possessions count the same possessions for both teams, so the
+PROMPT_VERSION = "v12"        # v12: play-type offense vs defense, rotation finishers and shot actions
+                              # v11: ratings per 100 possessions count the same possessions for both teams, so the
                               # net rating follows the real scores
                               # v10: the players' own tracked matchups, in place of the averages of their player types,
                               # which the models quoted as what one player had done to the other; who has changed
@@ -188,7 +189,7 @@ def _injuries_snapshot(conn, game_id: str, team: str) -> tuple[list[dict], dict]
 
 def slate(conn, games: list[dict]) -> dict:
     """What the games of one day share, for build_brief: the teams' context lines and the season's tracked matchups."""
-    context, tracked = {}, None
+    context, tracked, tactics = {}, None, {}
     if games:
         season, day = games[0]["season"], games[0]["game_date"]
         try:
@@ -201,12 +202,17 @@ def slate(conn, games: list[dict]) -> dict:
                 tracked = guarding.load(conn, season, day)
         except Exception:
             log.exception("Tracked matchups unavailable; leaving them out")
-    return dict(context=context, tracked=tracked)
+        try:
+            with conn.transaction():
+                tactics = arena_tactics.load(conn, season, day)
+        except Exception:
+            log.exception("Optional play types unavailable")
+    return dict(context=context, tracked=tracked, tactics=tactics)
 
 
 def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context: dict | None = None,
-                tracked: guarding.Season | None = None, phase: str = "final") -> dict:
-    """context, tracked: from slate()."""
+                tracked: guarding.Season | None = None, phase: str = "final", tactics: dict | None = None) -> dict:
+    """context, tracked, tactics: from slate()."""
     day, season = game["game_date"], game["season"]
     inj = ((lambda t: _injuries_snapshot(conn, game["game_id"], t)) if injuries_from_snapshot
            else (lambda t: _injuries_now(conn, t, day)))
@@ -254,6 +260,7 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context:
             "official_rates": arena_stats.OFFICIAL_RATES[phase] if any(t["injury_source"]["official"] for t in (home, away)) else None,
             "tracked": dict(through=tracked.through.isoformat(), games=tracked.games) if tracked else None,
             "matchups": matchups,
+            "tactics": arena_tactics.render(tactics or {}, away, home),
             "date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
             "playoffs": game["season_type"] == 3, "home": home, "away": away,
             "head_to_head": meetings}
@@ -383,6 +390,7 @@ def render_prompt(b: dict) -> str:
             "Season GP/MIN/PTS/REB/AST/STL/BLK/FG%/3P%/3PA/TS% | previous three seasons 3P%/total 3PA | last 5 appearances GP/MIN/PTS/REB/AST | "
             "estimated team margin per 48 on/off court and on/off minutes in games played | team W-L when listed DNP | appearances/minutes over previous 7 days.\n"
             f"{legend}{side('Away', b['away'])}\n\n{side('Home', b['home'])}\n\n"
+            f"{b.get('tactics', '')}"
             f"Head-to-head this season: {h2h}\n"
             f"Tracked pairs of these players, season/scorer/defender/partial possessions/points/FG/3P: {pairs}\n"
             + arena_stats.THREES_NOTE
@@ -669,7 +677,7 @@ def _rounds(conn, now):
         missing = [m for m in MODELS if m.id not in done]
         if not missing:
             continue
-        frozen = conn.execute(f"SELECT prompt,brief->'aliases',built_at FROM {briefs} WHERE game_id=%s", (gid,)).fetchone()
+        frozen = conn.execute(f"SELECT prompt,brief->'aliases',built_at,brief->>'prompt_version' FROM {briefs} WHERE game_id=%s", (gid,)).fetchone()
         # Limit retries of unavailable routes. Never reuse a named legacy prompt.
         if frozen and (not frozen[1] or now-frozen[2] > dt.timedelta(minutes=30)):
             continue
@@ -692,7 +700,7 @@ def _rounds(conn, now):
     jobs = []
     for g,phase,picks,briefs,frozen,missing in pending:
         if frozen:
-            prompt, aliases, _ = frozen
+            prompt, aliases, _, version = frozen
         else:
             try:
                 context_key = (g["season"],g["game_date"])
@@ -701,13 +709,14 @@ def _rounds(conn, now):
                         if (x[0]["season"],x[0]["game_date"]) == context_key])
                 brief = build_brief(conn, g, phase=phase, **contexts[context_key])
                 _, prompt, aliases = blind_test.prompts(brief)
-                brief.update(aliases=aliases, phase=phase, prompt_version=PROMPT_VERSION+"-"+phase)
+                version = PROMPT_VERSION+"-"+phase
+                brief.update(aliases=aliases, phase=phase, prompt_version=version)
                 conn.execute(f"INSERT INTO {briefs} (game_id,game_date,brief,prompt) VALUES (%s,%s,%s,%s)",
                              (g["game_id"],g["game_date"],Jsonb(brief),prompt))
             except Exception:
                 log.exception("No safe frozen %s prompt for %s", phase, g["game_id"])
                 continue
-        target = dict(g, aliases=aliases, phase=phase, picks=picks)
+        target = dict(g, aliases=aliases, phase=phase, picks=picks, prompt_version=version)
         jobs.extend((m,target,prompt) for m in missing)
     jobs.sort(key=lambda x: (x[1]["tipoff"], x[0].price_in+x[0].price_out))
     recorded = []
@@ -727,7 +736,7 @@ def _rounds(conn, now):
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (g["game_id"], a["model"], g["game_date"], g["tipoff"], g["home"], g["away"], a["winner"], a["home_win_prob"],
                  a["reason"], a["abstained"], a["error"], a["attempts"], a["prompt_tokens"], a["completion_tokens"],
-                 a["cost_usd"], a["served_model"], PROMPT_VERSION+"-"+g["phase"]))
+                 a["cost_usd"], a["served_model"], g["prompt_version"]))
             stored += 1
         except Exception as e:
             rejected.append(f"{g['game_id']} {a['model']}: {str(e).splitlines()[0]}")
