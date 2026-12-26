@@ -95,7 +95,7 @@ const UI_EN: Record<string, string> = {
   "赛季最佳防守球员": "Best defensive players", "（{season} · 防守评分）": "({season} · defense rating)",
   // injuries and recent games
   "助威": "Hype",
-  "球员内容": "Player sections", "概览": "Overview", "能力": "Ability", "比赛": "Games", "明天": "Tomorrow", "看预测": "Prediction",
+  "战术": "Tactics", "球员内容": "Player sections", "概览": "Overview", "能力": "Ability", "比赛": "Games", "明天": "Tomorrow", "看预测": "Prediction",
   "本季 {n} 场，场均": "{n} games this season, averaging", "{season} 赛季 {n} 场，场均": "{n} games in {season}, averaging",
   "{n} 分": "{n} points", "。": ". ", "{what}全联盟最高。": "{what}: first in the league. ",
   "{what}超过全联盟 {p}% 的球员。": "{what}: better than {p}% of the league. ",

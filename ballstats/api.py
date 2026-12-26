@@ -82,6 +82,7 @@ def _open_pool() -> None:
         db.init_schema(conn, only="016_athleticism.sql")
         db.init_schema(conn, only="017_push.sql")
         db.init_schema(conn, only="018_shot_zones.sql")
+        db.init_schema(conn, only="021_tactics.sql")
 
 
 @app.on_event("shutdown")
@@ -488,6 +489,20 @@ def rankings(season: str, limit: int = 50) -> dict:
             "leaders": stat_leaders(season, team_games),
             "east": [r for r in stand if r["conf"] == "East"], "west": [r for r in stand if r["conf"] == "West"],
             "players": players, "players_early": not qualified}
+
+
+@app.get("/api/team/{team}/{season}/tactics")
+def team_tactics(team: str, season: str) -> dict | None:
+    rows = q("SELECT profile FROM live.tactics WHERE season = %s AND team = %s AND player_id = 0",
+             (season, team.upper()))
+    return rows[0]["profile"] if rows else None
+
+
+@app.get("/api/player/{player_id}/tactics")
+def player_tactics(player_id: int, season: str) -> list[dict]:
+    return [r["profile"] for r in q(
+        "SELECT profile FROM live.tactics WHERE season = %s AND player_id = %s AND player_id > 0 ORDER BY team",
+        (season, player_id))]
 
 
 @app.get("/api/teams/{season}")

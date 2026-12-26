@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TeamGame, TeamRosterRow, useDefaultSeason, useTeamPage, useTeamSeasons } from "../api";
 import { Failed, Loading, SeasonSelect, TeamLogo } from "../components/comic";
 import { TeamHonors } from "../components/honors";
+import { TeamDNA } from "../components/Tactics";
 import TeamAnalysis from "../components/TeamAnalysis";
 import { OffDef, OvrBadge, OvrBadgeForm } from "../components/rating";
 import { useLang, usePageTitle } from "../i18n";
@@ -174,6 +175,7 @@ export default function TeamPage() {
       <TeamHonors team={team} />
 
       <TeamAnalysis team={team} season={season} />
+      <TeamDNA key={team + season} team={team} season={season} />
 
       <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <span className="caption" style={{ fontSize: 20, alignSelf: "flex-start" }}>{t("球员阵容与数据")}</span>

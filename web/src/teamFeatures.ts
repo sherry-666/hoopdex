@@ -1,8 +1,8 @@
 // Team offensive-system features (ballstats/team_features.py): [Chinese, English].
 export const TEAM_FEATURES: Record<string, [string, string]> = {
   pt_Transition: ["转换进攻", "Transition"], pt_Isolation: ["单打", "Isolation"],
-  pt_PRBallHandler: ["挡拆持球", "P&R ball handler"], pt_PRRollman: ["挡拆顺下", "P&R roll man"],
-  pt_Postup: ["背身", "Post-ups"], pt_Spotup: ["定点投篮", "Spot-ups"], pt_Handoff: ["手递手", "Handoffs"],
+  pt_PRBallHandler: ["挡拆持球", "P&R ball handler"], pt_PRRollman: ["顺下或外弹", "P&R roll or pop"],
+  pt_Postup: ["背身", "Post-ups"], pt_Spotup: ["定点进攻", "Spot-ups"], pt_Handoff: ["手递手", "Handoffs"],
   pt_Cut: ["空切", "Cuts"], pt_OffScreen: ["绕掩护", "Off screens"], pt_OffRebound: ["二次进攻", "Putbacks"],
   passes_100: ["传球", "Passes"], drives_100: ["突破", "Drives"], sec_per_touch: ["持球时间", "Seconds per touch"],
   drib_per_touch: ["运球", "Dribbles per touch"], elbow_100: ["肘区触球", "Elbow touches"],

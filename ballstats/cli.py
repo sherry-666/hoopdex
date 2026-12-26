@@ -342,12 +342,13 @@ def cmd_daily_update(args) -> int:
     Cheap when nothing is new (requests already cached are skipped). Stops before touching `feat` if
     the collection did not fully succeed, e.g. when stats.nba.com refuses this host.
     """
-    from ballstats import athleticism, blend, guarding, shot_zones, shots
+    from ballstats import athleticism, blend, guarding, shot_zones, shots, tactics
 
     def derive(conn):
         """What is read straight from the raw answers, whenever newer ones are there."""
         athleticism.refresh(conn)
         shot_zones.refresh(conn)
+        tactics.refresh(conn)
         try:
             guarding.refresh(conn, args.season)
         except Exception:       # used by the AI arena's brief only, which does without
