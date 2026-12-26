@@ -152,8 +152,10 @@ REMOTE_DATABASE_URL="$(railway variables --service Postgres --json | jq -r '"pos
 from ESPN's public feeds (and the NBA's own injury report, see below) into the `live` schema
 (`live.player_game`, `live.injury`, `live.standing`; `ballstats/live.py`). Players are matched to NBA ids by name; names it
 cannot match (mostly rookies not in the data yet) are logged and skipped. The player page shows the injury
-as a banner (current season only) and the last 10 games. It also keeps the conference standings per season (1996-97 on; past seasons are fetched once, the current one every run),
-which feed the Rankings tab together with the player ratings in `feat`. It does not touch `feat`: ratings, roles and
+as a banner (current season only) and the last 10 games. It also keeps the conference standings per season, 1996-97 on. Past seasons are ESPN's final ones, fetched once. The
+current one is worked out on every run from the scores in `live.game` (`ballstats/standings.py`), so it stays as fresh as the
+scores when ESPN refuses the server; ESPN only adds who has clinched what. The NBA Cup final counts for no record. Games on
+neutral courts count as home and road for the listed teams, where ESPN leaves them out of both. The standings feed the Rankings tab together with the player ratings in `feat`. It does not touch `feat`: ratings, roles and
 team styles still come from the local pipeline. `push_db.sh` only replaces `raw` / `feat`, so `live` survives it.
 
 On Railway it is a second service from the same repo and image, run on a schedule (`railway.cron.json`, 11:00 and 21:00 UTC

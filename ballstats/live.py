@@ -393,52 +393,89 @@ def fnum(v) -> float | None:
         return None
 
 
+STANDING_COLS = ("season", "team", "conf", "rank", "wins", "losses", "win_pct", "games_behind", "home", "road", "conf_record",
+                 "last10", "streak", "pts_for", "pts_against", "clincher")
+
+
+def espn_standings(data: dict, season: str, *, final: bool) -> list[dict]:
+    """live.standing rows from ESPN's feed."""
+    rows = []
+    for child in data["children"]:
+        conf = "East" if child["name"].startswith("East") else "West"
+        entries = child["standings"]["entries"]
+        if not final:   # early on, ESPN's seeds and order say little: win %, then wins (4-0 above 2-0), then point difference
+            def key(e):
+                st = {s["name"]: s.get("value") for s in e["stats"]}
+                return -(fnum(st.get("winPercent")) or 0), -(fnum(st.get("wins")) or 0), -((fnum(st.get("avgPointsFor")) or 0) - (fnum(st.get("avgPointsAgainst")) or 0))
+        else:   # final standings: ESPN's list is not in seed order, its playoffSeed is
+            def key(e):
+                return fnum(next((s.get("value") for s in e["stats"] if s["name"] == "playoffSeed"), None)) or 99
+        entries = sorted(entries, key=key)
+        for i, e in enumerate(entries, 1):
+            st = {s["name"]: s for s in e["stats"]}
+            disp = lambda k: st.get(k, {}).get("displayValue")
+            val = lambda k: fnum(st.get(k, {}).get("value"))
+            gb = disp("gamesBehind")
+            rows.append(dict(zip(STANDING_COLS, (
+                season, abbr(e["team"]["abbreviation"]), conf, i, int(val("wins")), int(val("losses")),
+                val("winPercent"), 0.0 if gb in (None, "-") else fnum(gb), disp("Home"), disp("Road"),
+                disp("vs. Conf."), disp("Last Ten Games"), disp("streak"), val("avgPointsFor"),
+                val("avgPointsAgainst"), disp("clincher") or None))))
+    return rows
+
+
+def store_standings(conn, season: str, rows: list[dict], v: int) -> None:
+    with conn.transaction():
+        conn.execute("DELETE FROM live.standing WHERE season = %s", (season,))
+        with conn.cursor() as cur:
+            cur.executemany(f"INSERT INTO live.standing ({', '.join(STANDING_COLS)}, v)"
+                            f" VALUES ({', '.join(['%s'] * (len(STANDING_COLS) + 1))})",
+                            [(*(r[c] for c in STANDING_COLS), v) for r in rows])
+    log.info("standings %s: %d teams", season, len(rows))
+
+
 def update_standings(conn, *, standings=None) -> int:
-    """The current season's standings, plus any past season not stored yet."""
+    """The current season's standings, from the scores in live.game (standings.py), so run it after they are updated.
+    ESPN adds who has clinched what, or the whole table while the schedule is not stored; when it refuses, the stored
+    clinch marks stay. Then any past season not stored yet, whose final order only ESPN has."""
+    from ballstats import standings as own
+
     current = int(current_season()[:4]) + 1
-    # Keep the last complete standings until their replacement is fetched successfully.
+    season = season_label(current)
+    espn, refused = [], None
+    try:
+        espn = espn_standings(standings or get_standings(current), season, final=False)
+    except Exception as e:
+        refused = e
+        log.info("ESPN standings unavailable (%s); clinch marks stay as stored", e)
+    cur = conn.execute("SELECT game_id, team, opp, home, tipoff, game_date, completed, team_score, opp_score FROM live.game"
+                       " WHERE season = %s AND season_type = 2", (season,))
+    cols = [c.name for c in cur.description]
+    rows = own.table([dict(zip(cols, r)) for r in cur.fetchall()])
+    if rows:
+        marks = {r["team"]: r["clincher"] for r in espn} if len(espn) == own.TEAMS else dict(
+            conn.execute("SELECT team, clincher FROM live.standing WHERE season = %s", (season,)).fetchall())
+        rows = [dict(r, season=season, clincher=marks.get(r["team"])) for r in rows]
+        theirs = {r["team"]: (r["wins"], r["losses"]) for r in espn}
+        off = [f"{r['team']} {r['wins']}-{r['losses']}, ESPN {theirs[r['team']][0]}-{theirs[r['team']][1]}" for r in rows
+               if theirs.get(r["team"], (r["wins"], r["losses"])) != (r["wins"], r["losses"])]
+        if off:   # normal for minutes after a game; not for hours
+            log.warning("standings differ from ESPN's: %s", "; ".join(off))
+    elif len({r["team"] for r in espn}) == own.TEAMS:
+        rows = espn
+    else:   # keep the last complete standings
+        raise RuntimeError(f"No complete schedule stored and no standings from ESPN ({refused or 'incomplete'})")
+    # Version 0: not final, so once the season is over its final standings are fetched as for any past season.
+    store_standings(conn, season, rows, 0)
+    n = len(rows)
+    if standings is not None:
+        return n
     have = {r[0] for r in conn.execute("SELECT DISTINCT season FROM live.standing WHERE v >= %s", (STANDINGS_V,))}
-    n = 0
-    for end in range(STANDINGS_FROM, current + 1):
-        season = season_label(end)
-        if end < current and (standings is not None or season in have):
-            continue
-        data = get_standings(end) if standings is None else standings
-        rows = []
-        for child in data["children"]:
-            conf = "East" if child["name"].startswith("East") else "West"
-            entries = child["standings"]["entries"]
-            if end == current:   # early on, ESPN's seeds and order say little: win %, then wins (4-0 above 2-0), then point difference
-                def key(e):
-                    st = {s["name"]: s.get("value") for s in e["stats"]}
-                    return -(fnum(st.get("winPercent")) or 0), -(fnum(st.get("wins")) or 0), -((fnum(st.get("avgPointsFor")) or 0) - (fnum(st.get("avgPointsAgainst")) or 0))
-            else:   # final standings: ESPN's list is not in seed order, its playoffSeed is
-                def key(e):
-                    return fnum(next((s.get("value") for s in e["stats"] if s["name"] == "playoffSeed"), None)) or 99
-            entries = sorted(entries, key=key)
-            for i, e in enumerate(entries, 1):
-                st = {s["name"]: s for s in e["stats"]}
-                disp = lambda k: st.get(k, {}).get("displayValue")
-                val = lambda k: fnum(st.get(k, {}).get("value"))
-                gb = disp("gamesBehind")
-                rows.append((season, abbr(e["team"]["abbreviation"]), conf, i, int(val("wins")), int(val("losses")),
-                             val("winPercent"), 0.0 if gb in (None, "-") else fnum(gb), disp("Home"), disp("Road"),
-                             disp("vs. Conf."), disp("Last Ten Games"), disp("streak"), val("avgPointsFor"),
-                             val("avgPointsAgainst"), disp("clincher") or None))
-        if end == current and len({r[1] for r in rows}) != 30:
-            raise RuntimeError("Incomplete current standings; keeping the previous snapshot")
-        if not rows:
-            continue
-        with conn.transaction():
-            conn.execute("DELETE FROM live.standing WHERE season = %s", (season,))
-            with conn.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO live.standing (season, team, conf, rank, wins, losses, win_pct, games_behind, home, road,"
-                    " conf_record, last10, streak, pts_for, pts_against, clincher, v)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                    [r + (STANDINGS_V,) for r in rows])
-        n += len(rows)
-        log.info("standings %s: %d teams", season, len(rows))
+    for end in range(STANDINGS_FROM, current):
+        past = season_label(end)
+        if past not in have and (rows := espn_standings(get_standings(end), past, final=True)):
+            store_standings(conn, past, rows, STANDINGS_V)
+            n += len(rows)
     return n
 
 
@@ -683,8 +720,8 @@ def import_snapshot(conn, encoded, now):
             return None
         index = player_index(conn)
         count, missing = update_injuries(conn, index, report=raw["injuries"])
-        standings = update_standings(conn, standings=raw["standings"])
         scores = update_scores(conn, boards=raw["boards"])
+        standings = update_standings(conn, standings=raw["standings"])
         # The offline fetch time is the freshness boundary, not the import time.
         for table in ("injury", "standing", "game"):
             conn.execute(f"UPDATE live.{table} SET updated_at=%s WHERE updated_at=now()", (at,))
@@ -701,8 +738,8 @@ def import_snapshot(conn, encoded, now):
 
 
 def update_light(conn) -> dict:
-    """The part of update() that changes within a day and is cheap: injury report, standings, scores of the games
-    around today. Catch up missing boxes after a successful score refresh. Each part runs on
+    """The part of update() that changes within a day and is cheap: injury report, scores of the games around today,
+    standings. Catch up missing boxes after a successful score refresh. Each part runs on
     its own, so one refused request does not stop the others; the run still fails at the end if any part did, so the
     failure shows in Railway."""
     encoded = os.getenv("ESPN_RECOVERY_SNAPSHOT") or "".join(
@@ -730,8 +767,9 @@ def update_light(conn) -> dict:
         out["score_source"] = source
         return n
 
-    for name, step in (("injuries", injuries), ("standings", lambda: update_standings(conn)),
-                       ("scores", scores)):
+    for name, step in (("injuries", injuries), ("scores", scores), ("standings", lambda: update_standings(conn))):
+        if name == "standings" and "scores" in failed:
+            continue   # nothing new to count, and their update time should say so
         try:
             out[name] = step()
         except Exception as e:
@@ -750,7 +788,7 @@ def update_light(conn) -> dict:
 
 
 def update(conn, days: int = 3) -> dict:
-    """The twice-daily run: box scores, injury report, standings, the full schedule, then team ratings. As in
+    """The twice-daily run: box scores, injury report, the full schedule, standings, then team ratings. As in
     update_light, each part runs on its own and the run fails at the end if any part did."""
     index = player_index(conn)
     # Rows from before season_type was stored may include preseason games; refetch them.
@@ -770,8 +808,10 @@ def update(conn, days: int = 3) -> dict:
 
     for name, step in (("games", with_names(lambda c, i: update_games(c, i, days))),
                        ("injuries", with_names(lambda c, i: update_injuries_any(c, i)[:2])),
-                       ("standings", lambda: update_standings(conn)),
-                       ("schedule", lambda: schedule_or_nba_scores(conn))):
+                       ("schedule", lambda: schedule_or_nba_scores(conn)),
+                       ("standings", lambda: update_standings(conn))):
+        if name == "standings" and "schedule" in failed:
+            continue   # nothing new to count, and their update time should say so
         try:
             out[name] = step()
         except Exception as e:

@@ -60,8 +60,8 @@ CREATE TABLE IF NOT EXISTS live.update_log (
     unmatched   text[]
 );
 
--- Regular-season standings per season, from ESPN's standings feed. Past seasons are final;
--- the current one is refreshed on every run. rank is the position within the conference.
+-- Regular-season standings per season. The current one is worked out from live.game on every run (standings.py), with
+-- ESPN's clinch marks; past seasons are ESPN's final ones. rank is the position within the conference.
 CREATE TABLE IF NOT EXISTS live.standing (
     season       text NOT NULL,
     team         text NOT NULL,
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS live.standing (
     updated_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (season, team)
 );
-ALTER TABLE live.standing ADD COLUMN IF NOT EXISTS v smallint;   -- ranking logic version, see live.STANDINGS_V
+ALTER TABLE live.standing ADD COLUMN IF NOT EXISTS v smallint;   -- ranking logic version, see live.STANDINGS_V; 0 for the season in progress
 
 -- Every game of a team's season, finished or not, from ESPN's team schedule feed: two rows per game, one per team.
 -- Past seasons are final once stored; the current one is refreshed on every run (live.update_schedule).
