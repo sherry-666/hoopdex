@@ -1,0 +1,62 @@
+<!doctype html><meta charset=utf8><style>
+@font-face{font-family:Mark;src:url(Marker.woff2)}@font-face{font-family:Body;src:url(F_body.woff2)}@font-face{font-family:Text;src:url(F_text.woff2)}
+*{box-sizing:border-box;margin:0}body{width:1080px;height:1920px;overflow:hidden;background:#f1f4f5;color:#16181b;position:relative;font-family:Text}
+.a{position:absolute}.f{inset:0}.c{text-align:center}.m{font-family:Mark;line-height:1;white-space:nowrap}.s{font-family:Text;white-space:nowrap;line-height:1.2;color:#434a52}
+.cu{font-style:normal;position:relative}.cu:after{content:"´";position:absolute;left:.16em;top:-.04em}
+.ic{border-radius:50%;background:#fff;border:5px solid #16181b;display:grid;place-items:center;box-shadow:0 5px 8px #0004}.ic img{width:66%;height:66%}
+.mag{position:absolute;left:0;top:0;border-radius:50%;z-index:10}
+.mag .ph{position:absolute;border-radius:50%;overflow:hidden;background-repeat:no-repeat}
+.mag .nm{position:absolute;left:50%;transform:translateX(-50%);font-family:Body;white-space:nowrap;line-height:1;border-radius:99px}
+#cap{position:absolute;bottom:426px;left:50px;right:50px;text-align:center;z-index:50;font:64px/1.22 Body;color:#16181b}#cap span{background:#ffe94a;box-shadow:0 0 0 7px #ffe94a}
+</style><body><svg width=0 height=0 style="position:absolute"><filter id=wob x=-5% y=-5% width=110% height=110%><feTurbulence type=fractalNoise baseFrequency=.011 numOctaves=2 seed=5 /><feDisplacementMap in=SourceGraphic scale=9 xChannelSelector=R yChannelSelector=G /></filter></svg><div class="a f" id=st></div><div id=cap></div><script src=data.js></script><script>
+const X=DATA.o.M,M=X.m,st=document.getElementById("st"),cap=document.getElementById("cap"),NS="http://www.w3.org/2000/svg";
+const cl=x=>Math.max(0,Math.min(1,x)),out=x=>1-(1-cl(x))**3,io=x=>{x=cl(x);return x<.5?4*x**3:1-(2-2*x)**3/2},back=x=>{x=cl(x);const c=1.9;return x?1+(c+1)*(x-1)**3+c*(x-1)**2:0},mix=(a,b,p)=>a+(b-a)*p,seg=(t,a,b)=>cl((t-a)/(b-a)),mx=(p,q,u)=>[mix(p[0],q[0],u),mix(p[1],q[1],u)];
+const el=(p,css,html="",cls="")=>{const e=document.createElement("div");e.className="a "+cls;e.style.cssText=css;e.innerHTML=html;p.append(e);return e};
+const on=(e,v)=>{e.style.display=v?"":"none"};
+const stamp=(e,u,r=0)=>{e.style.opacity=u>0?cl(u/.06):0;e.style.transform=`rotate(${r}deg) scale(${1+.9*(1-out(u/.16))})`};
+// handwriting: text is uncovered from left to right
+const write=(e,u)=>{e.style.visibility=u>0?"visible":"hidden";e.style.clipPath=`inset(-20% ${100-104*cl(u)}% -20% -4%)`};
+const LOAD=[];const im=s=>{const i=new Image();i.src=s;LOAD.push(i.decode())};
+const K1="#16181b",RED="#d3242b",BLU="#1b4fc6",GRN="#0b7a43",GOLD="#ffc72c",NAVY="#0e2240",JK="Joki<i class=cu>c</i>";
+// ---- magnets
+const PH=/*PHOTOS*/;
+const TC={N:["#0c2340","#c6cfd4"],W:["#1d428a","#ffc72c"],O:["#e8590c","#fff"],L:["#fdb927","#3d1a78"],P:["#0b57b7","#fff"]};const mag=(p,o)=>{const z=o.z,W=o.t==="L",[bg,ink]=TC[o.t],e=document.createElement("div");e.className="mag";e.style.cssText=`width:${z}px;height:${z}px;margin:${-z/2}px 0 0 ${-z/2}px;background:${bg};box-shadow:0 ${z*.045}px ${z*.08}px #0007,inset 0 ${z*.015}px ${z*.02}px #fff7,inset 0 ${-z*.015}px ${z*.02}px #0005`;
+ if(o.k){const[f,w,h,x,y,s]=PH[o.k],r=z*.075,d=z-2*r,q=d/s;im(f);e.innerHTML=`<div class=ph style="inset:${r}px;background-image:url(${f});background-size:${w*q}px ${h*q}px;background-position:${-x*q}px ${-y*q}px"></div>`}
+ else e.innerHTML=`<div class="m a" style="inset:0;display:grid;place-items:center;font-size:${z*.62}px;color:${ink};padding-top:${z*.05}px">${o.x||(W?"O":"X")}</div>`;
+ if(o.n){const fs=o.fs||z*.2;e.innerHTML+=`<div class=nm style="top:${z*(o.k?.83:.86)}px;font-size:${fs}px;background:${bg};color:${ink};padding:${fs*.22}px ${fs*.55}px;box-shadow:0 3px 5px #0005">${o.n}</div>`}
+ p.append(e);return e};
+const put=(e,[x,y],s=1,r=0)=>{e.style.transform=`translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`};
+const slap=(e,p,u,s=1,r=0)=>{e.style.opacity=u>0?cl(u/.05):0;put(e,p,s*(1+.7*(1-out(u/.14))),r)};
+// ---- marker lines
+let uid=0;const layer=(p,z=2)=>{const e=el(p,`inset:0;z-index:${z}`,`<svg width=1080 height=1548 viewBox="0 0 1080 1548" fill=none stroke-linecap=round stroke-linejoin=round><defs></defs><g filter=url(#wob)></g></svg>`);const s=e.firstChild;return{e,s,defs:s.querySelector("defs"),g:s.querySelector("g")}};
+const mk=(p,n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p.append(e);return e};
+const line=(L,d,col=K1,w=8,dash="",hd=0)=>{const p=mk(L.g,"path",{d,stroke:col,"stroke-width":w}),len=p.getTotalLength();let tgt=p;if(dash){const id="k"+ ++uid,m=mk(L.defs,"mask",{id,maskUnits:"userSpaceOnUse",x:0,y:0,width:1080,height:1548});tgt=mk(m,"path",{d,stroke:"#fff","stroke-width":w*2.4});p.setAttribute("stroke-dasharray",dash);p.setAttribute("mask",`url(#${id})`)}
+ tgt.setAttribute("stroke-dasharray",`${len+1} ${len+80}`);let h=null;if(hd){const a=p.getPointAtLength(len),b=p.getPointAtLength(len-14),g=Math.atan2(a.y-b.y,a.x-b.x),q=s=>`${a.x-hd*Math.cos(g+s)} ${a.y-hd*Math.sin(g+s)}`;h=mk(L.g,"path",{d:`M${q(.52)}L${a.x} ${a.y}L${q(-.52)}`,stroke:col,"stroke-width":w})}
+ return{len,at:u=>{const q=p.getPointAtLength(len*cl(u));return[q.x,q.y]},set:(u,o=1)=>{u=cl(u);tgt.setAttribute("stroke-dashoffset",(len+1)*(1-u));p.style.opacity=u>0?o:0;if(h)h.style.opacity=u>.96?o:0}}};
+const ring=(L,x,y,rx,ry,col=RED,w=9)=>{const n=40,P=[];for(let i=0;i<=n;i++){const a=-2.2+i/n*6.75,k=1+.05*(i/n);P.push([x+rx*k*Math.cos(a),y+ry*k*Math.sin(a)])}return line(L,"M"+P.map(p=>p.map(v=>v.toFixed(1)).join(" ")).join("L"),col,w)};
+const zig=(L,d)=>{const p=mk(L.g,"path",{d}),n=p.getTotalLength(),P=[];const N=Math.round(n/17);for(let i=0;i<=N;i++){const s=i/N*n,a=p.getPointAtLength(s),b=p.getPointAtLength(Math.min(n,s+2)),c=p.getPointAtLength(Math.max(0,s-2)),g=Math.atan2(b.y-c.y,b.x-c.x),k=i<2||i>N-2?0:(i%2?11:-11);P.push(`${(a.x-Math.sin(g)*k).toFixed(1)} ${(a.y+Math.cos(g)*k).toFixed(1)}`)}p.remove();return"M"+P.join("L")};
+const V=([x,y])=>`${x.toFixed(1)} ${y.toFixed(1)}`;
+// ---- board
+el(st,"background:radial-gradient(55% 34% at 28% 20%,#fff,#fff0),radial-gradient(50% 30% at 78% 58%,#fff,#fff0),linear-gradient(165deg,#f6f8f9,#e7ecee)","","f");
+[[190,600,520,150,-24],[760,300,430,120,14],[640,1240,600,130,-9],[180,1180,300,90,20]].forEach(([x,y,w,h,r])=>el(st,`left:${x-w/2}px;top:${y-h/2}px;width:${w}px;height:${h}px;transform:rotate(${r}deg);border-radius:50%;background:radial-gradient(#5b6b7c14,#5b6b7c00 70%)`));
+const hd=el(st,"left:0;right:0;top:0;height:150px;z-index:30");el(hd,"left:52px;top:50px;font-size:55px","/*TITLE*/","m");el(hd,`right:52px;top:52px;font-size:25px;color:${BLU}`,"/*SUB1*/","m");el(hd,`right:52px;top:86px;font-size:25px;color:${BLU}`,"/*SUB2*/","m");
+{const L=layer(hd);line(L,"M48 134C300 128 700 141 1034 132",K1,7).set(1)}
+const court=(p,S=20.4,T=172)=>{const L=layer(p,1);L.g.innerHTML=`<g transform="translate(540 ${T+5.25*S}) scale(${S})" stroke=${K1} stroke-width=.33><path d="M-25 30V-5.25H25V30"/>${DATA.court.map(d=>`<path d="${d}"/>`).join("")}<path d="M-6 13.75a6 6 0 0 0 12 0M-4 0A4 4 0 0 0 4 0"/><path d="M-25 30H25" stroke-dasharray="1 1.3" opacity=.35 /></g>`;el(p,`left:112px;top:${T+18}px;font-size:24px;z-index:3`,"Diagram,<br>not tracking data","s");return{X:x=>540+x*S,Y:y=>T+(y+5.25)*S}};
+const ball=(p,z=44)=>{const e=el(p,`left:0;top:0;width:${z}px;height:${z}px;margin:${-z/2}px;z-index:14`,`<svg viewBox="-50 -50 100 100" width=${z} height=${z}><circle r=46 fill=#e8762c stroke=#16181b stroke-width=8 /><path d="M-46 0H46M0-46V46M-32-32C-8-14-8 14-32 32M32-32C8-14 8 14 32 32" fill=none stroke=#16181b stroke-width=6 /></svg>`);return e};
+const scene=()=>el(st,"overflow:hidden","","f");const slap2=(e,u)=>{e.style.opacity=u>0?1:0;e.style.transform=`scale(${1+.7*(1-out(u/.14))})`};
+/*SCENES*/
+// ---- frame, tray, eraser
+for(const c of["left:0;width:20px","right:0;width:20px"])el(st,`${c};top:0;height:1560px;background:linear-gradient(90deg,#8d969e,#e6eaed 45%,#a7b0b8);z-index:35`);el(st,"left:0;right:0;top:0;height:20px;background:linear-gradient(#8d969e,#e6eaed 45%,#a7b0b8);z-index:36");
+el(st,"left:0;right:0;top:1548px;bottom:0;background:linear-gradient(#8d969e 0,#e9edf0 14px,#aab3ba 30px,#7f8890 34px,#bfc6cc 60px,#d9dee2 190px,#c3cad0 290px,#8d969e 372px);z-index:36");
+[[RED,90,1690,-1],[BLU,130,1752,1.5],[K1,70,1814,-.6]].forEach(([c,x,y,r])=>el(st,`left:${x}px;top:${y}px;width:470px;height:44px;border-radius:12px;transform:rotate(${r}deg);z-index:37;box-shadow:0 8px 8px #0004;background:linear-gradient(#fff6,#0000 40%,#0003),linear-gradient(90deg,${c} 0 34%,#f7f8f9 34% 96%,${c} 96%)`));
+const crd=el(st,"left:52px;top:1519px;z-index:34;font-size:20px","","s");
+const er=el(st,"left:0;top:0;width:330px;height:170px;margin:-85px 0 0 -165px;z-index:45",`<div class="a f" style="background:linear-gradient(#27405f,#16283f);border-radius:18px;box-shadow:0 12px 16px #0006"></div><div class=a style="left:0;right:0;bottom:-26px;height:44px;background:repeating-linear-gradient(90deg,#d9d4c8 0 9px,#c9c3b5 9px 12px);border-radius:0 0 12px 12px"></div><div class=a style="left:105px;top:22px;width:120px;height:120px;border-radius:26px;background:#fff;display:grid;place-items:center"><img src=logo.svg width=100></div>`);
+const WD=.62,CRED=/*CRED*/;
+window.board=t=>{let k=0;AT.forEach((a,i)=>{if(t>=a-.12)k=i});const a=AT[k],w=k?seg(t,a-.12,a-.12+WD):1,wiping=w<1,x=mix(-170,1250,io(w));
+ SC.forEach((s,i)=>{const now=i===k,old=wiping&&i===k-1;on(s,now||old);if(now){s.style.clipPath=wiping?`inset(0 ${1080-x}px 0 0)`:"none"}if(old)s.style.clipPath=`inset(0 0 0 ${Math.max(0,x)}px)`});
+ crd.textContent=CRED[k]+'/*STATS*/';if(wiping&&k)R[k-1](t);R[k](t);hd.style.clipPath=k>1?'none':k?(wiping?`inset(0 ${1080-x}px 0 0)`:'none'):'inset(0 1080px 0 0)';
+ const y=780+Math.sin(w*Math.PI*5)*470;er.style.transform=wiping?`translate(${x}px,${y}px) rotate(${84+Math.cos(w*Math.PI*5)*10}deg)`:`translate(810px,1752px) rotate(-3deg)`};
+const CAP=[];{let cur=[];X.words.forEach((w,i)=>{cur.push(w);const nx=X.words[i+1];if(/[.?!,:]$/.test(w.t)||cur.length>=4||!nx||nx.c!==w.c){CAP.push(cur);cur=[]}})}
+window.draw=rt=>{const t=rt*X.K;board(t);const c=CAP.filter(c=>c[0].s<=t+.05).pop();const nx=X.off[c?c[0].c+1:0];cap.innerHTML=c&&t<c[c.length-1].e+.45&&!(nx&&t>nx-.14)?c.map(w=>w.s<=t+.03&&t<w.e+.1?`<span>${w.t}</span>`:w.t).join(" "):""};
+window.ready=Promise.all([document.fonts.load("20px Mark"),document.fonts.load("20px Body"),document.fonts.load("20px Text","ć"),document.fonts.ready,...LOAD,...[...document.images].map(i=>i.decode())]).then(()=>{draw(0);return document.fonts.ready});
+</script>
