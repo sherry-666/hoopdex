@@ -2,6 +2,7 @@
 import datetime as dt
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 from statistics import mean, pstdev
 
 from nba_api.stats.static import teams
@@ -80,6 +81,17 @@ def flow(actions, home):
     return last, fourth, close, clutch, high >= 10, low <= -10
 
 
+# A shot can have several tags ("Running Pull-Up ..."). Count it once, in this order.
+ACTIONS = {"putback": "Putback|Tip ", "cut": "Cutting", "run": "Running", "drive": "Driving",
+           "turn/hook/fade": "Turnaround|Hook|Fadeaway", "pull-up/stepback": "Pull.?up|Step Back",
+           "other rim": "Dunk|Layup|Alley"}
+
+
+@lru_cache(maxsize=256)
+def shot_action(action):
+    return next((label for label, pattern in ACTIONS.items() if re.search(pattern, action, re.I)), "other")
+
+
 def zones(body, day):
     counts = defaultdict(Counter)
     cutoff = day.strftime("%Y%m%d")
@@ -102,10 +114,15 @@ def zones(body, day):
         zone = r.get("SHOT_ZONE_BASIC", "")
         if zone in ("Left Corner 3", "Right Corner 3"):
             zone = "Corner3"
+        action = shot_action(r["ACTION_TYPE"]) if r.get("ACTION_TYPE") else None
+        value = {"2PT Field Goal": 2, "3PT Field Goal": 3}.get(r.get("SHOT_TYPE"))
         for key in ((team, "attack"), (opp, "allowed")):
             counts[key]["all"] += 1
             counts[key][zone] += 1
             counts[key][zone, "made"] += r["SHOT_MADE_FLAG"]
+            if action and value:
+                counts[key][action, "shots"] += 1
+                counts[key][action, "pts"] += value * r["SHOT_MADE_FLAG"]
     return counts
 
 
@@ -123,6 +140,10 @@ def cached_context(conn, season, day, sides):
                      if c[z] >= 15]
             if parts:
                 notes[team].append(f"Zones {side} share%/FG% (FGA): " + ", ".join(parts))
+            actions = [f"{a} {100*n/c['all']:.0f}/{c[a,'pts']/n:.2f} ({n})"
+                       for a in (*ACTIONS, "other") if (n := c[a, "shots"]) >= 15]
+            if actions:
+                notes[team].append(f"Shot actions {side} share%/points per FGA (FGA): " + ", ".join(actions))
     finder = conn.execute("""SELECT body FROM raw.raw_response WHERE status='ok' AND endpoint='LeagueGameFinder'
         AND params->>'season_nullable'=%s AND params->>'season_type_nullable'='Regular Season'
         AND params->>'player_or_team_abbreviation'='T' ORDER BY fetched_at DESC LIMIT 1""", (season,)).fetchone()
@@ -157,7 +178,7 @@ def cached_context(conn, season, day, sides):
         if blown:
             line += f", losses after up 10 {sum(blown)}/{len(blown)}"
         notes[team].append(line)
-    plays, units = defaultdict(list), defaultdict(list)
+    units = defaultdict(list)
     defense, rim, space = defaultdict(list), defaultdict(list), defaultdict(Counter)
     for params, body, date in conn.execute("""SELECT params, body, (fetched_at AT TIME ZONE 'America/New_York')::date
         FROM raw.raw_response WHERE status='ok' AND params->>'season'=%s
@@ -165,9 +186,7 @@ def cached_context(conn, season, day, sides):
         AND (fetched_at AT TIME ZONE 'America/New_York')::date BETWEEN %s AND %s
         AND fetched_at < coalesce((SELECT min(tipoff) FROM live.game WHERE game_date=%s),
                                    %s::date::timestamp AT TIME ZONE 'America/New_York')
-        AND ((endpoint='SynergyPlayTypes' AND params->>'player_or_team_abbreviation'='T'
-             AND params->>'type_grouping_nullable'='offensive') OR
-             (endpoint='LeagueDashLineups' AND params->>'group_quantity'='5'
+        AND ((endpoint='LeagueDashLineups' AND params->>'group_quantity'='5'
              AND params->>'measure_type_detailed_defense'='Advanced')
              OR (endpoint='LeagueDashPtStats' AND params->>'player_or_team'='Team'
                  AND params->>'pt_measure_type' IN ('CatchShoot','PullUpShot'))
@@ -196,8 +215,6 @@ def cached_context(conn, season, day, sides):
                 if (r.get("POSS") or 0) >= 30 and r.get("PPP") is not None:
                     defense[team].append((r["POSS"], r["PLAYER_NAME"], params["play_type_nullable"], r["PPP"], date))
                 continue
-            if params.get("play_type_nullable") and r.get("PPP") is not None and r.get("POSS_PCT"):
-                plays[team].append((r["POSS_PCT"], params["play_type_nullable"], r["PPP"], date))
             if r.get("GROUP_NAME") and (r.get("MIN") or 0) >= 20 and r.get("NET_RATING") is not None:
                 units[team].append((r["MIN"], r["GROUP_NAME"], r["NET_RATING"], date))
     for team, rows in defense.items():
@@ -209,9 +226,6 @@ def cached_context(conn, season, day, sides):
     for (team, group, date), c in space.items():
         if c["n"] >= 30:
             notes[team].append(f"Player samples {group} shots: {c['made']}/{c['n']} FG ({date})")
-    for team, rows in plays.items():
-        notes[team].append("Offense share/PPP as of snapshot: " + ", ".join(
-            f"{play} {share:.0%}/{ppp:.2f} ({date})" for share, play, ppp, date in sorted(rows, reverse=True)[:3]))
     for team, rows in units.items():
         for minutes, names, net, date in sorted(rows, reverse=True)[:2]:
             notes[team].append(f"Five as of {date}: {names} {minutes:.0f} min net/100 {net:+.1f}")

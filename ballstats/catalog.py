@@ -68,6 +68,14 @@ def game_finder_job(season: str, season_type: str) -> Job:
     }, max_age_h=2.0)
 
 
+def synergy_job(season: str, season_type: str, scope: str, play: str, side: str,
+                age: float | None = SEASON_MAX_AGE_H) -> Job:
+    return Job("SynergyPlayTypes", {"season": season, "season_type_all_star": season_type,
+                                    "league_id": "00", "per_mode_simple": "Totals",
+                                    "player_or_team_abbreviation": scope, "play_type_nullable": play,
+                                    "type_grouping_nullable": side}, age)
+
+
 def season_jobs(season: str, season_type: str) -> list[Job]:
     common = {"season": season, "season_type_all_star": season_type}
     jobs = [
@@ -94,10 +102,7 @@ def season_jobs(season: str, season_type: str) -> list[Job]:
     jobs += [Job("LeagueDashPtStats", {**common, "per_mode_simple": "Totals",
                                        "player_or_team": "Player", "pt_measure_type": m})
              for m in PT_MEASURES]
-    jobs += [Job("SynergyPlayTypes", {"season": season, "season_type_all_star": season_type,
-                                      "league_id": "00", "per_mode_simple": "Totals",
-                                      "player_or_team_abbreviation": "P",
-                                      "play_type_nullable": pt, "type_grouping_nullable": side})
+    jobs += [synergy_job(season, season_type, "P", pt, side)
              for pt in PLAY_TYPES for side in ["offensive", "defensive"]]
     jobs += [Job("LeagueDashPtDefend", {**common, "league_id": "00",
                                         "per_mode_simple": "Totals", "defense_category": c})
@@ -177,9 +182,7 @@ def team_jobs(seasons: list[str], current: str) -> list[Job]:
     for s in seasons:
         age = SEASON_MAX_AGE_H if s == current else None
         common = {"season": s, "season_type_all_star": "Regular Season"}
-        jobs += [Job("SynergyPlayTypes", {**common, "league_id": "00", "per_mode_simple": "Totals",
-                                          "player_or_team_abbreviation": "T", "play_type_nullable": pt,
-                                          "type_grouping_nullable": "offensive"}, age)
+        jobs += [synergy_job(s, "Regular Season", "T", pt, "offensive", age)
                  for pt in PLAY_TYPES]
         jobs += [Job("LeagueDashPtStats", {**common, "per_mode_simple": "Totals", "player_or_team": "Team",
                                            "pt_measure_type": m}, age)

@@ -342,7 +342,7 @@ def cmd_daily_update(args) -> int:
     Cheap when nothing is new (requests already cached are skipped). Stops before touching `feat` if
     the collection did not fully succeed, e.g. when stats.nba.com refuses this host.
     """
-    from ballstats import athleticism, blend, guarding, shot_zones, shots, tactics
+    from ballstats import arena_tactics, athleticism, blend, guarding, shot_zones, shots, tactics
 
     def derive(conn):
         """What is read straight from the raw answers, whenever newer ones are there."""
@@ -374,6 +374,12 @@ def cmd_daily_update(args) -> int:
     if code == 3:   # not an error for an hourly job: the cache keeps the progress
         log.info("collection not finished; resuming next run. feat left as it was")
         return 0
+    # Keep the arena-only requests outside the feature refresh success gate.
+    try:
+        with db.connect() as conn:
+            arena_tactics.collect_defense(conn, args.season)
+    except Exception:
+        log.exception("Optional arena team defense unavailable")
     if code:
         log.error("collection incomplete (exit %d); feat left as it was", code)
         return code

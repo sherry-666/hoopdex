@@ -283,15 +283,25 @@ python -m ballstats push-test --endpoint <URL>     # send that one a test notifi
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.
-Every model gets the same anonymous V10 brief for a given round without web search. It includes season and recent records, home/away splits,
+Every model gets the same anonymous V12 brief for a given round without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
 estimated on/off margins per 48 from plus/minus and minutes in games played. Projected starters use recency-weighted
 starts in the last five team games, excluding out, suspended and doubtful players. V6 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
-Cached NBA data can supply shot zones for and against, Q4 and clutch margins, comebacks, offensive play mix,
-individual defender samples, shot creation and five-man units. Dated events must precede
-game day. Tracking and lineup snapshots must precede the first tipoff and be at most 14 days old.
+Cached NBA data supplies shot zones and shot actions for and against, Q4 and clutch margins,
+comebacks and shot creation. Dated events must precede game day. The brief pairs each team's
+offense with the other team's defense for ten Synergy possession endings. It reports NBA frequency
+(including Misc in the denominator), points per possession, sample sizes, the league reference when
+all teams are available and up to two finishers from the listed rotation. Elbow touches, passes and
+assists give context for creation. Neither source identifies full sets or defensive formations.
+Each AI decides how much weight to give the evidence. Hoopedia's numeric predictor is unchanged.
+
+The existing nba-cron fetches up to ten additional current regular-season team defense responses
+from SynergyPlayTypes per refresh (20-hour cache). Failures leave prior responses intact and do
+not gate the feature rebuild. Aggregates must precede the day's first tipoff and be at most 14 days
+old by Eastern date. Missing values are omitted or shown as dashes. Because the cache keeps only
+the latest response, historical replays may lack these aggregates.
 The ai-cron service checks every ten minutes. Each tipoff independently opens an
 early window at T−24h (catch-up until T−2h) and a final window at T−60m
 (stop issuing calls at T−5m). The database rejects post-tipoff picks.
