@@ -25,7 +25,8 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
   const { pathname, hash, search, key } = useLocation();
   const section = pathname.split("/")[1];
   const record = pathname.startsWith("/predict/record");
-  const games = section === "predict";
+  const board = section === "ai-ranking" || section === "ai";
+  const games = section === "predict" || board;
   const data = ["players","teams","rankings"].includes(section);
   const lab = section === "roles";
   const [searching, setSearching] = useState(false);
@@ -53,6 +54,7 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
   const ranks = link("/rankings", t("排名"), section === "rankings");
   const hall = link("/#hall", t("名人堂"), !section && hash === "#hall");
   const results = link("/predict/record", t("预测战绩"), record);
+  const leaderboard = link("/ai-ranking", zh ? "AI 排行榜" : "AI leaderboard", board);
   const roles = link("/roles", t("定位实验室"), lab && !hash);
   return <>
     <header className="masthead">
@@ -84,17 +86,17 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
         </div>
       </div>
       <nav className="secondary-nav" aria-label={zh ? "栏目导航" : "Section navigation"}>
-        {games ? <>{link("/predict", zh ? "赛程与预测" : "Schedule & picks", !record)}{results}</>
+        {games ? <>{link("/predict", zh ? "赛程与预测" : "Schedule & picks", !record && !board)}{leaderboard}{results}</>
           : data ? <>{link("/players", t("球员名册"), section === "players")}{teams}{ranks}{hall}</>
           : lab ? <>{roles}{link("/roles" + search + "#map", t("风格地图"), hash === "#map")}
             {link("/roles" + search + "#profile", t("原型画像"), hash === "#profile")}</>
-          : <>{link("/predict", t("比赛预测"), false)}{results}{ranks}{hall}</>}
+          : <>{link("/predict", t("比赛预测"), false)}{leaderboard}{results}{ranks}{hall}</>}
       </nav>
     </header>
     <nav className="bottom-nav" aria-label={t("主导航")}>
       {link("/", t("首页"), !section, "home")}
-      {link("/predict", zh ? "比赛" : "Games", games && !record, "games")}
-      {link("/predict/record", zh ? "战绩" : "Results", record, "record")}
+      {link("/predict", zh ? "比赛" : "Games", games && !record && !board, "games")}
+      {link("/ai-ranking", zh ? "排行" : "Ranking", record || board, "record")}
       {link("/players", zh ? "球员" : "Players", section === "players", "players")}
       <button aria-haspopup="dialog" className={lab || (data && section !== "players") ? "selected" : ""}
         onClick={() => more.current?.showModal()}><Icon kind="more" />{zh ? "更多" : "More"}</button>

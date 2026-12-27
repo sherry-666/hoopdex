@@ -1229,6 +1229,10 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         return with_image(page, f"/portraits/{pid}.webp")
     if m := re.fullmatch(r"/ai/([a-z0-9-]+)", path):
         return seo.model_page(lang, ai_model_page(m.group(1))) if m.group(1) in ai_models.BY_SLUG else seo.not_found(lang, path)
+    if path == seo.AI_RANKING:
+        latest = q("SELECT max(p.predicted_at) AS t FROM live.ai_all_picks p JOIN live.game g"
+                   " ON g.game_id = p.game_id AND g.home AND g.completed")[0]["t"]
+        return seo.ai_ranking(lang, _arena_full(int(time.time() // 60)), latest.isoformat() if latest else None)
     if path == "/predict/record":
         rec = record()
         latest = q("SELECT max(taken_at) AS t FROM live.prediction_snapshot s JOIN live.game g"
@@ -1402,7 +1406,7 @@ if WEB_DIST.is_dir():
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str, request: Request) -> Response:
         if path.rstrip("/") == "predict/ai":
-            return RedirectResponse("/predict/record" + ("?" + request.url.query if request.url.query else ""), status_code=301)
+            return RedirectResponse("/ai-ranking" + ("?" + request.url.query if request.url.query else ""), status_code=301)
         if path.startswith("api/"):
             raise HTTPException(404, "unknown API route")
         target = WEB_DIST / path

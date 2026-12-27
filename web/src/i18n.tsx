@@ -446,7 +446,7 @@ export function LangProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-const SITE_TITLE = { zh: "Hoopedia · NBA AI 预测、球员评分与打法图鉴", en: "Hoopedia · AI NBA predictions, player ratings and archetypes" };
+const SITE_TITLE = { zh: "Hoopedia · NBA AI 预测与推荐、球员评分与打法图鉴", en: "Hoopedia · NBA AI predictions and picks, player ratings and archetypes" };
 
 /** The title the server wrote for the page the visitor landed on (seo.py). It says more than the app's short ones, and a
  * search engine that runs the scripts takes the title it finds afterwards. */

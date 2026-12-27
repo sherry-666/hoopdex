@@ -28,7 +28,7 @@ def site() -> str | None:
 
 def changed(games: list[tuple[str, bool]], today: dt.date) -> list[tuple[str, str]]:
     """(path, state) of every page that may have news. games: (game id, completed)."""
-    daily = [(p, today.isoformat()) for p in ("/", "/predict", "/predict/record", "/rankings")]
+    daily = [(p, today.isoformat()) for p in ("/", "/predict", "/ai-ranking", "/predict/record", "/rankings")]
     daily += [(f"/ai/{slug}", today.isoformat()) for slug in ai_models.BY_SLUG]
     return daily + [(f"/predict/{g}", "final" if done else "predicted") for g, done in games]
 

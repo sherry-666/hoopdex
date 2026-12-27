@@ -52,7 +52,9 @@ def test_game_page_answers_first_and_is_indexable():
     page = seo.game("en", GAME, PRED, AI, "2026-12-23T23:10:00+00:00")
     out = seo.render(TEMPLATE, page, "en", "https://hoopedia.xyz")
     assert "noindex" not in out
-    assert "Pistons vs Thunder prediction (Dec 23, 2026): Thunder 72% to win" in out
+    assert "<title>Pistons vs Thunder Prediction, Dec 23, 2026: AI Picks, Thunder 72% to Win · Hoopedia</title>" in out
+    # The description carries the AI picks the title promises.
+    assert "1 of 1 AI language models pick the Thunder." in page.description
     body = text(out)
     assert "Oklahoma City Thunder a 72% chance to win, by about 6.4 points" in body
     assert body.index("72% chance") < body.index("Injuries")
@@ -81,26 +83,69 @@ def test_predict_index_lists_every_game_with_its_probability():
     assert "Detroit Pistons at Oklahoma City Thunder" in body and "Thunder a 72% chance" in body
     assert "2 AI models average Thunder 55%" in body
     assert "195 of 300" in body and "noindex" not in out
+    assert "<title>NBA AI Predictions Today (Dec 23, 2026): AI Picks for Every Game · Hoopedia</title>" in out
+    assert "<h1>NBA AI Predictions Today (Dec 23, 2026): AI Picks for Every Game</h1>" in out
+    assert body.lstrip().startswith("NBA AI Predictions Today") and "NBA AI picks for all 1 games" in body
+    assert 'href="/ai-ranking"' in out
     lst = next(b for b in jsonld(out) if b["@type"] == "ItemList")
     assert lst["itemListElement"][0]["item"]["@type"] == "SportsEvent"
 
 
-def test_record_page_has_the_numbers_and_leaderboard():
+def test_record_page_has_the_numbers_and_points_to_the_leaderboard():
     out = seo.render(TEMPLATE, seo.record_page("en", REC, ARENA, "2026-12-23T05:00:00+00:00"), "en", "https://h")
     body = text(out)
+    assert "<title>NBA Prediction Record: How Accurate Is Hoopedia? · Hoopedia</title>" in out
     assert "picked 195 of 300 NBA games correctly (65.0%)" in body
-    assert "AI prediction arena: Hoopedia, 70%, with 35 of 50 picks right. Best language model: Model One (68%)." in body
-    assert "compared on the same 50 games; at least 10 games to be ranked" in body and "Always the home team" in body
-    assert "Not enough games: Late Model (4)" in body
+    assert "AI prediction arena this season: Hoopedia, 70%, with 35 of 50 picks right. Best language model: Model One (68%)." in body
+    assert 'href="/ai-ranking"' in out and "Which AI" not in out
     assert "✗ wrong" in body and "noindex" not in out
     kinds = {b["@type"] for b in jsonld(out)}
     assert {"Dataset", "FAQPage"} <= kinds
 
 
+def test_ai_ranking_page_answers_which_ai_predicts_best():
+    page = seo.ai_ranking("en", ARENA, "2026-12-23T05:00:00+00:00")
+    out = seo.render(TEMPLATE, page, "en", "https://h")
+    body = text(out)
+    assert "<title>Which AI Predicts the NBA Best? NBA AI Prediction Leaderboard · Hoopedia</title>" in out
+    assert "<h1>Which AI Predicts the NBA Best? NBA AI Prediction Leaderboard</h1>" in out
+    assert '<link rel="canonical" href="https://h/ai-ranking" />' in out and "noindex" not in out
+    assert page.description.startswith("Best hit rate in the AI prediction arena this season: Hoopedia, 70%")
+    assert "compared on the same 50 games; at least 10 games to be ranked" in body and "Always the home team" in body
+    assert "Not enough games: Late Model (4)" in body
+    # The ranked order, places numbered, the baselines unnumbered after them.
+    table = out[out.index("<table"):]
+    assert table.index("own model") < table.index("Model One") < table.index("Average of all AI models") < table.index("Always the home team")
+    assert "<td>1</td><td>Hoopedia</td>" in table and "<td></td><td>Always the home team</td>" in table
+    assert "2 AI language models" in body and "Brier score" in body
+    blocks = jsonld(out)
+    faq = next(b for b in blocks if b["@type"] == "FAQPage")
+    assert faq["mainEntity"][0]["name"] == "Which AI predicts NBA games best?"
+    assert any(q["name"] == "Does Hoopedia's own model beat the AI models?" for q in faq["mainEntity"])
+    lst = next(b for b in blocks if b["@type"] == "ItemList")
+    assert [i["name"] for i in lst["itemListElement"]] == ["Hoopedia", "Model One", "AI consensus"]
+    crumbs = next(b for b in blocks if b["@type"] == "BreadcrumbList")
+    assert crumbs["itemListElement"][-1]["item"] == "https://h/ai-ranking"
+
+
+def test_ai_ranking_page_in_chinese_and_without_games():
+    zh = seo.render(TEMPLATE, seo.ai_ranking("zh", ARENA), "zh", "https://h")
+    assert "<title>哪个 AI 预测 NBA 最准？NBA AI 预测排行榜 · Hoopedia</title>" in zh
+    assert "本赛季 AI 预测擂台命中率最高的是 Hoopedia" in text(zh) and "?lang=zh" in zh
+    empty = seo.ai_ranking("en", None)
+    assert empty.status == 200 and "No graded AI predictions yet." in empty.description
+
+
+def test_every_page_links_the_ai_leaderboard():
+    out = seo.render(TEMPLATE, seo.privacy_page("en"), "en", "https://h")
+    assert '<a href="/ai-ranking">AI leaderboard</a>' in out
+
+
 def test_home_page_lists_today_and_the_record():
     out = seo.render(TEMPLATE, seo.home("zh", "2026-27", [], [GAME], REC["all"]), "zh", "https://h")
     body = text(out)
-    assert "今日 NBA 比赛预测" in body and "雷霆胜率 72%" in body and "猜对 195 场" in body
+    assert "今日 NBA AI 预测" in body and "雷霆胜率 72%" in body and "猜对 195 场" in body
+    assert "<h1>Hoopedia：NBA AI 预测与推荐</h1>" in out and 'href="/ai-ranking?lang=zh"' in out
 
 
 def test_robots_names_ai_crawlers_and_keeps_api_closed():

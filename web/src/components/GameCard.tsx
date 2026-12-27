@@ -73,20 +73,24 @@ export function AnswerCard({ p, live, review }: { p: GamePrediction; live?: Live
         <span className="gc-at">@</span>
         <Side team={p.home} score={score?.home} />
       </div>
-      <p className="gc-time">{over ? `${t("已结束")} · ${tip}` : playing ? live.detail : tip}</p>
+      {/* The page's heading: the matchup in the words people search for ("Lakers vs Celtics prediction"). */}
+      <h1 className="gc-time">
+        {zh ? `${nickname(p.away, lang)} vs ${nickname(p.home, lang)} 预测与 AI 推荐` : `${nickname(p.away, lang)} vs ${nickname(p.home, lang)} prediction & AI picks`}
+        <span> · {over ? `${t("已结束")} · ${tip}` : playing ? live.detail : tip}</span>
+      </h1>
       {winner ? (
-        <h1 className="gc-answer">
+        <h2 className="gc-answer">
           {mark(winner === fav)} {zh ? `Hoopedia 猜${winner === fav ? "对" : "错"}了` : `Hoopedia was ${winner === fav ? "right" : "wrong"}`}
           <small>{zh
             ? `赛前预测${nickname(fav, lang)}胜率 ${pct(Math.max(p.home_win, 1 - p.home_win))}，赢 ${Math.abs(p.margin).toFixed(1)} 分；实际${nickname(winner, lang)}赢 ${Math.abs(score!.home - score!.away)} 分`
             : `Pregame pick: ${nickname(fav, lang)} ${pct(Math.max(p.home_win, 1 - p.home_win))}, by ${Math.abs(p.margin).toFixed(1)}. The ${nickname(winner, lang)} won by ${Math.abs(score!.home - score!.away)}.`}</small>
-        </h1>
+        </h2>
       ) : (
-        <h1 className="gc-answer">
+        <h2 className="gc-answer">
           {zh ? <>{nickname(fav, lang)}胜率 <b>{pct(Math.max(p.home_win, 1 - p.home_win))}</b></>
             : <>{nickname(fav, lang)} <b>{pct(Math.max(p.home_win, 1 - p.home_win))}</b> to win</>}
           <small>{zh ? `Hoopedia 预测，预计赢 ${Math.abs(p.margin).toFixed(1)} 分` : `Hoopedia’s pick, by about ${Math.abs(p.margin).toFixed(1)} points`}</small>
-        </h1>
+        </h2>
       )}
       <dl>
         {mean != null && (

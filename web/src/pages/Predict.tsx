@@ -30,7 +30,7 @@ function nearbyDays(back: number, ahead: number): string[] {
 
 export default function Predict() {
   const { t, lang } = useLang();
-  usePageTitle(t("比赛预测"));
+  usePageTitle(lang === "zh" ? "今日 NBA AI 预测" : "NBA AI predictions today");
   const sched = useSchedule();
   const scores = useScores().data;
   const days = nearbyDays(1, 2);
@@ -47,11 +47,17 @@ export default function Predict() {
         className="panel halftone"
         style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}
       >
-        <h1 style={{ fontSize: "var(--size-h1)" }}>{lang === "zh" ? "NBA 比赛预测" : "NBA predictions"}</h1>
+        <h1 style={{ fontSize: "var(--size-h1)" }}>
+          {lang === "zh" ? "今日 NBA AI 预测" : "NBA AI predictions today"}
+          <small style={{ display: "block", fontSize: "0.45em" }}>{dayLabel(today, lang)}</small>
+        </h1>
         <p style={{ margin: "6px 0 0" }}>
           {lang === "zh"
-            ? "每场比赛的 Hoopedia 预测和 AI 模型票数。两边押的队不同时标“分歧”。"
-            : "Hoopedia's pick and the AI vote for every game. “Split” marks the games where they differ."}{" "}
+            ? "每场比赛的 AI 推荐：Hoopedia 模型的预测和 AI 模型的票数。两边押的队不同时标“分歧”。"
+            : "AI picks for every NBA game: Hoopedia's prediction and the AI models' vote. “Split” marks the games where they differ."}{" "}
+          <Link to="/ai-ranking" style={{ color: "inherit", fontWeight: 700 }}>
+            {lang === "zh" ? "AI 排行榜" : "AI leaderboard"} →
+          </Link>{" "}
           <Link to="/predict/record" style={{ color: "inherit", fontWeight: 700 }}>
             {t("预测战绩")} →
           </Link>

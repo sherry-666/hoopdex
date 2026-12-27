@@ -225,7 +225,7 @@ function Others({ d }: { d: ModelPageData }) {
   const order = [...d.field].sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
   return (
     <section className="panel">
-      <div className="panel-head"><h2>{w("其他 AI 模型", "Other AI models")}</h2><Link to="/predict/record">{w("完整排行榜", "Full leaderboard")}</Link></div>
+      <div className="panel-head"><h2>{w("其他 AI 模型", "Other AI models")}</h2><Link to="/ai-ranking">{w("完整 AI 排行榜", "Full AI leaderboard")}</Link></div>
       <nav className="mp-others" aria-label={w("其他 AI 模型", "Other AI models")}>
         {order.filter(f => f.id !== d.model.id).map(f => (
           <Link key={f.id} to={modelPath(f.name)}><Icon id={f.id} /><span>{f.name}</span>{f.place && <small>#{f.place}</small>}</Link>

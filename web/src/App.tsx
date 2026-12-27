@@ -10,6 +10,7 @@ import Matchup from "./pages/Matchup";
 import Predict from "./pages/Predict";
 import ModelPage from "./pages/ModelPage";
 import PredictRecord from "./pages/PredictRecord";
+import AiRanking from "./pages/AiRanking";
 import Rankings from "./pages/Rankings";
 import Teams from "./pages/Teams";
 import TeamPage from "./pages/TeamPage";
@@ -60,7 +61,8 @@ export default function App() {
           <Route path="/rankings" element={<Rankings />} />
           <Route path="/predict" element={<Predict />} />
           <Route path="/predict/record" element={<PredictRecord />} />
-          <Route path="/predict/ai" element={<Navigate replace to={{ pathname: "/predict/record", search: location.search, hash: location.hash }} />} />
+          <Route path="/ai-ranking" element={<AiRanking />} />
+          <Route path="/predict/ai" element={<Navigate replace to={{ pathname: "/ai-ranking", search: location.search, hash: location.hash }} />} />
           <Route path="/ai/:slug" element={<ModelPage />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/predict/:gameId" element={<Matchup />} />

@@ -1,5 +1,4 @@
 import { PagedGames } from "../components/PagedGames";
-import { ModelRecord } from "../components/Predictions";
 import { Link } from "react-router-dom";
 import { RecordGame, useRecord } from "../api";
 import { Failed, Loading, TeamLogo } from "../components/comic";
@@ -48,9 +47,9 @@ export default function PredictRecord() {
   return (
     <>
       <section className="panel halftone" style={{ background: "var(--pop-red)", color: "#fff", borderColor: "#111" }}>
-        <h1 style={{ fontSize: "var(--size-h1)" }}>{lang === "zh" ? "哪个 AI 预测 NBA 最准？" : "Which AI predicts NBA games best?"}</h1>
+        <h1 style={{ fontSize: "var(--size-h1)" }}>{lang === "zh" ? "Hoopedia NBA 预测战绩" : "NBA prediction record"}</h1>
         <p style={{ margin: "6px 0 0" }}>
-          {lang === "zh" ? "查看 Hoopedia 和各 AI 模型的赛前预测与完赛结果。" : "Compare Hoopedia and AI picks with final scores."} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link>
+          {lang === "zh" ? "Hoopedia 模型每场赛前预测的命中率、校准和完赛结果。" : "How accurate Hoopedia's pregame predictions have been: hit rate, calibration and every final score."} <Link to="/predict" style={{ color: "inherit", fontWeight: 700 }}>← {t("比赛预测")}</Link>
         </p>
       </section>
       {rec.isLoading ? <Loading what={t("预测战绩")} /> : rec.error ? <Failed error={rec.error} /> : !rec.data || rec.data.all.games === 0 ? (
@@ -64,7 +63,9 @@ export default function PredictRecord() {
           </section>
         </>
       )}
-      <ModelRecord />
+      <Link to="/ai-ranking" className="panel" style={{ display: "block", margin: 0, fontWeight: 700, color: "inherit" }}>
+        {lang === "zh" ? "哪个 AI 预测 NBA 最准？看 AI 排行榜" : "Which AI predicts the NBA best? See the AI leaderboard"} →
+      </Link>
       {rec.data && rec.data.all.games > 0 && (
         <>
           <h2>{lang === "zh" ? "Hoopedia 全部预测" : "All Hoopedia predictions"}</h2>

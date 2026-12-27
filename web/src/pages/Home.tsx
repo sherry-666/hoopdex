@@ -121,7 +121,7 @@ export default function Home() {
   return (
     <>
       <div className="front-heading">
-        <h1>{game ? (zh ? "今日焦点" : "Today’s spotlight") : (zh ? "球员专题" : "Player spotlight")}</h1>
+        <h1>{game ? (zh ? "今日 NBA AI 预测" : "NBA AI predictions today") : (zh ? "球员专题" : "Player spotlight")}</h1>
         <span>{new Date(day + "T12:00:00Z").toLocaleDateString(zh ? "zh-CN" : "en-US", {
           timeZone: "America/New_York", month: "short", day: "numeric", weekday: "short"
         })} · ET</span>

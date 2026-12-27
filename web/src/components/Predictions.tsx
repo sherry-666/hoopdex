@@ -235,7 +235,7 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
   return <section className="panel hp-table hp-round">
     <div className="panel-head"><h2>{zh?"两轮盲测":"Blind predictions"}</h2>
       <span className="tag">{final.picks.length?(zh?"临场已锁定":"Final locked"):(zh?"等待临场":"Awaiting final")}</span>
-      <Link to="/predict/record">{zh?"预测战绩":"Results"} →</Link></div>
+      <Link to="/ai-ranking">{zh?"AI 排行榜":"AI leaderboard"} →</Link></div>
     <div className="round-cards">{[early,final].map((r,i)=><div key={i}>
       <b>{labels[i]} · {i?"T−60m":"T−24h"}</b>
       <strong>{r.consensus==null?"—":p.home+" "+pct(r.consensus)}</strong>
@@ -300,7 +300,7 @@ export function PickTable({ p }: { p: GamePrediction }) {
       <div className="panel-head">
         <h2>{zh ? "赛前预测对比" : "Pregame picks"}</h2>
         <PeriodSwitch value={period} set={set} />
-        <Link to="/predict/record">{t("预测战绩")} →</Link>
+        <Link to="/ai-ranking">{zh ? "AI 排行榜" : "AI leaderboard"} →</Link>
       </div>
       <PendingFinals count={arena.data?.provisional} />
       <div className="hp-row">
@@ -566,7 +566,7 @@ export function PredictionSummary() {
       </div>
       <div className="panel hp-leaders hp-table">
         <div className="panel-head">
-          <h2>{zh ? "AI 预测排行榜" : "AI leaderboard"}</h2>
+          <h2><Link to="/ai-ranking" style={{ color: "inherit" }}>{zh ? "AI 预测排行榜" : "AI leaderboard"}</Link></h2>
           <PeriodSwitch value={period} set={setPeriod} />
         </div>
         <PendingFinals count={data.provisional} />
