@@ -1341,25 +1341,48 @@ def indexnow_key() -> PlainTextResponse:
     return PlainTextResponse(indexnow.KEY)
 
 
-@app.get("/sitemap.xml", include_in_schema=False)
-def sitemap(request: Request) -> Response:
-    # A page about a player or a team last changed with their newest game.
+def sitemap_pages(part: str) -> list[tuple]:
+    """The pages of one part of the sitemap (seo.SITEMAP_PARTS)."""
+    today = dt.datetime.now(live.EASTERN).date().isoformat()
+    if part == "games":
+        # Every game of the newest season with a stored prediction, last change first.
+        return [(f"/predict/{r['game_id']}", {}, r["taken_at"].date().isoformat()) for r in q(
+            "SELECT game_id, taken_at FROM live.prediction_snapshot"
+            " WHERE season = (SELECT max(season) FROM live.prediction_snapshot) ORDER BY taken_at DESC")]
+    if part == "players":
+        # A player's page last changed with their newest game.
+        last = {r["player_id"]: r["day"].isoformat() for r in q("SELECT player_id, max(game_date) AS day FROM live.player_game GROUP BY player_id")}
+        ids = q("SELECT DISTINCT player_id FROM feat.player_stats WHERE season <> 'career' ORDER BY player_id")
+        return [(f"/players/{r['player_id']}", {}, last.get(r["player_id"])) for r in ids]
+    # "pages": the site's fixed pages and teams. A new fixed page goes in this list.
     played = {r["team"]: r["day"].isoformat() for r in q("SELECT team, max(game_date) AS day FROM live.game WHERE completed GROUP BY team")}
-    last = {r["player_id"]: r["day"].isoformat() for r in q("SELECT player_id, max(game_date) AS day FROM live.player_game GROUP BY player_id")}
     newest = max(played.values(), default=None)
     pages = [("/", {}, newest), ("/roles", {}), ("/players", {}, newest), ("/teams", {}, newest), ("/rankings", {}, newest)]
     pages += [(f"/teams/{r['team']}", {}, played.get(r["team"])) for r in q("SELECT DISTINCT team FROM feat.team_profile ORDER BY team")]
-    ids = q("SELECT DISTINCT player_id FROM feat.player_stats WHERE season <> 'career' ORDER BY player_id")
-    pages += [(f"/players/{r['player_id']}", {}, last.get(r["player_id"])) for r in ids]
-    today = dt.datetime.now(live.EASTERN).date()
-    pages += [("/predict", {}, today.isoformat()), ("/predict/record", {}, today.isoformat())]
-    pages += [(f"/ai/{slug}", {}, today.isoformat()) for slug in ai_models.BY_SLUG]
+    pages += [("/predict", {}, today), ("/predict/record", {}, today)]
+    pages += [(f"/ai/{slug}", {}, today) for slug in ai_models.BY_SLUG]
     pages.append(("/privacy", {}, privacy.EFFECTIVE.isoformat()))
-    # Every game of the newest season with a stored prediction, last change first.
-    pages += [(f"/predict/{r['game_id']}", {}, r["taken_at"].date().isoformat()) for r in q(
-        "SELECT game_id, taken_at FROM live.prediction_snapshot"
-        " WHERE season = (SELECT max(season) FROM live.prediction_snapshot) ORDER BY taken_at DESC")]
-    return Response(seo.sitemap(site_base(request), pages), media_type="application/xml")
+    return pages
+
+
+XML = "application/xml; charset=utf-8"
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+@app.get("/sitemap_index.xml", include_in_schema=False)
+def sitemap(request: Request) -> Response:
+    """A sitemap index pointing at one small sitemap per kind of page. /sitemap_index.xml is the same, a fresh
+    address to submit to Search Console."""
+    today = dt.datetime.now(live.EASTERN).date().isoformat()
+    return Response(seo.sitemap_index(site_base(request), [(f"/sitemaps/{p}.xml", today) for p in seo.SITEMAP_PARTS]),
+                    media_type=XML)
+
+
+@app.get("/sitemaps/{part}.xml", include_in_schema=False)
+def sitemap_part(part: str, request: Request) -> Response:
+    if part not in seo.SITEMAP_PARTS:
+        raise HTTPException(404, "unknown sitemap")
+    return Response(seo.sitemap(site_base(request), sitemap_pages(part)), media_type=XML)
 
 
 # The built frontend, when present (npm run build in web/). Client-side routes get

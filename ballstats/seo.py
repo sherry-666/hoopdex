@@ -928,7 +928,7 @@ def robots(base: str) -> str:
             "# they would index an error message instead of the page.\n"
             f"{renderers}Allow: /\n\n"
             f"# AI search and answer engines are welcome to read and cite Hoopedia.\n{bots}Disallow: /api/\nAllow: /\n\n"
-            f"Sitemap: {base}/sitemap.xml\n")
+            f"Sitemap: {base}/sitemap_index.xml\n")
 
 
 def llms_txt(base: str, record: dict | None = None) -> str:
@@ -962,9 +962,22 @@ graded on what was published before each game. Pages are in English; add ?lang=z
 
 ## Optional
 
-- [Sitemap]({base}/sitemap.xml)
+- [Sitemap]({base}/sitemap_index.xml)
 - [Chinese home page]({base}/?lang=zh)
 """
+
+
+# The sitemap's parts, each its own small file under /sitemaps/, listed by the index at /sitemap.xml.
+SITEMAP_PARTS = ("pages", "players", "games")
+
+
+def sitemap_index(base: str, parts: list[tuple[str, str | None]]) -> str:
+    """A sitemap index (sitemaps.org) listing (path, lastmod) child sitemaps."""
+    e = html.escape
+    items = "".join(f"<sitemap><loc>{e(base + path)}</loc>{f'<lastmod>{e(mod)}</lastmod>' if mod else ''}</sitemap>\n"
+                    for path, mod in parts)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + items + "</sitemapindex>\n")
 
 
 def sitemap(base: str, paths: list[tuple]) -> str:
