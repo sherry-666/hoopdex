@@ -1363,7 +1363,7 @@ def sitemap_pages(part: str) -> list[tuple]:
     newest = max(played.values(), default=None)
     pages = [("/", {}, newest), ("/roles", {}), ("/players", {}, newest), ("/teams", {}, newest), ("/rankings", {}, newest)]
     pages += [(f"/teams/{r['team']}", {}, played.get(r["team"])) for r in q("SELECT DISTINCT team FROM feat.team_profile ORDER BY team")]
-    pages += [("/predict", {}, today), ("/predict/record", {}, today)]
+    pages += [("/predict", {}, today), (seo.AI_RANKING, {}, today), ("/predict/record", {}, today)]
     pages += [(f"/ai/{slug}", {}, today) for slug in ai_models.BY_SLUG]
     pages.append(("/privacy", {}, privacy.EFFECTIVE.isoformat()))
     return pages
