@@ -107,7 +107,7 @@ def test_robots_names_ai_crawlers_and_keeps_api_closed():
     txt = seo.robots("https://h")
     for bot in ("GPTBot", "ClaudeBot", "PerplexityBot", "OAI-SearchBot", "Google-Extended"):
         assert f"User-agent: {bot}\n" in txt
-    assert txt.count("Disallow: /api/") == 2 and "Sitemap: https://h/sitemap.xml" in txt
+    assert txt.count("Disallow: /api/") == 2 and "Sitemap: https://h/sitemap_index.xml" in txt
 
 
 def test_search_engines_that_run_scripts_may_load_the_page_data():
@@ -174,3 +174,57 @@ def test_model_page_answers_with_record_rank_and_cost():
     assert 'href="/ai/claude-haiku-5-5"' in out and '<link rel="canonical" href="https://h/ai/glm-5-3" />' in out
     assert {"WebPage", "FAQPage", "BreadcrumbList"} <= {b["@type"] for b in jsonld(out)}
     assert "预测了 42 场" in seo.model_page("zh", d).description
+
+
+def test_sitemap_index():
+    import xml.etree.ElementTree as ET
+    xml = seo.sitemap_index("https://h", [("/sitemaps/pages.xml", "2026-12-27"), ("/sitemaps/games.xml", None)])
+    root = ET.fromstring(xml.encode())
+    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+    assert root.tag == f"{ns}sitemapindex"
+    assert [s.findtext(f"{ns}loc") for s in root] == ["https://h/sitemaps/pages.xml", "https://h/sitemaps/games.xml"]
+    assert root[0].findtext(f"{ns}lastmod") == "2026-12-27" and root[1].find(f"{ns}lastmod") is None
+
+
+def test_sitemap_routes(monkeypatch):
+    """/sitemap.xml and /sitemap_index.xml are the index; each part is its own urlset, every page in its one part."""
+    import datetime as dt
+    import xml.etree.ElementTree as ET
+    from fastapi.testclient import TestClient
+    from ballstats import api, config
+
+    def fake_q(sql, params=()):
+        if "prediction_snapshot" in sql:
+            return [{"game_id": "401909097", "taken_at": dt.datetime(2026, 12, 26, 18)}]
+        if "live.player_game" in sql:
+            return [{"player_id": 2544, "day": dt.date(2026, 12, 25)}]
+        if "feat.player_stats" in sql:
+            return [{"player_id": 2544}, {"player_id": 977}]
+        if "live.game" in sql:
+            return [{"team": "LAL", "day": dt.date(2026, 12, 25)}]
+        if "feat.team_profile" in sql:
+            return [{"team": "LAL"}]
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(api, "q", fake_q)
+    monkeypatch.setattr(config, "SITE_URL", None)
+    client = TestClient(api.app)          # not entered: no database
+    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+    for path in ("/sitemap.xml", "/sitemap_index.xml"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/xml")
+        root = ET.fromstring(r.content)
+        assert root.tag == f"{ns}sitemapindex"
+        assert [s.findtext(f"{ns}loc") for s in root] == [f"http://testserver/sitemaps/{p}.xml" for p in seo.SITEMAP_PARTS]
+    locs = {}
+    for part in seo.SITEMAP_PARTS:
+        r = client.get(f"/sitemaps/{part}.xml")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/xml")
+        root = ET.fromstring(r.content)
+        assert root.tag == f"{ns}urlset"
+        locs[part] = {u.findtext(f"{ns}loc") for u in root}
+    assert locs["games"] == {"http://testserver/predict/401909097", "http://testserver/predict/401909097?lang=zh"}
+    assert locs["players"] == {f"http://testserver/players/{i}{l}" for i in (2544, 977) for l in ("", "?lang=zh")}
+    assert "http://testserver/" in locs["pages"] and "http://testserver/teams/LAL" in locs["pages"]
+    assert "http://testserver/privacy" in locs["pages"] and not any("/players/2" in u or "/predict/4" in u for u in locs["pages"])
+    assert client.get("/sitemaps/nope.xml").status_code == 404
