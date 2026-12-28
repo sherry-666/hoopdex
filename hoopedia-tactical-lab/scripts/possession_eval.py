@@ -341,7 +341,7 @@ def load_predictions(labels: dict[str, Any]) -> tuple[dict[str, dict[str, Any] |
 
     from app.database import SessionLocal
     from app.models import Possession, Video
-    from app.pipeline.orchestrator import get_possession_tracking_payload
+    from app.pipeline.orchestrator import get_effective_tracking
 
     def names(v: Any) -> set[str]:
         return {s.casefold() for n in (v.title, v.original_filename) if n for s in (n.strip(), Path(n.strip()).stem)}
@@ -369,7 +369,7 @@ def load_predictions(labels: dict[str, Any]) -> tuple[dict[str, dict[str, Any] |
             if covered < 0.9 * (p["end"] - p["start"]):
                 notes.append(f"{p['id']}：模型只处理了这个回合的一部分，没处理到的内容会算作漏掉")
             out[p["id"]] = predictions_from_payloads(
-                [get_possession_tracking_payload(db, r.id) for r in rows], p["start"], p["end"])
+                [get_effective_tracking(db, r.id, apply_edits=False)[0] for r in rows], p["start"], p["end"])
     return out, notes
 
 

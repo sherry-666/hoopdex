@@ -142,7 +142,24 @@ export interface ManualAddedPlayer {
   team_color_hex?: string;
 }
 
+export interface ActionStep {
+  seq: number;
+  action: string;
+  label_zh: string;
+  actor: string;
+  actor_track_id: string | null;
+  target: string | null;
+  target_track_id: string | null;
+  start_time: number;
+  end_time: number;
+  details: { shot_type?: string; shot_zone?: string; shot_made?: boolean | null };
+  evidence: string;
+}
+
 export interface TrackingPayload {
+  action_sequence?: ActionStep[];
+  court_length?: number;
+  court_width?: number;
   possession_id: string;
   video_id: string;
   start_time: number;

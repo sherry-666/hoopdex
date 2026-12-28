@@ -498,6 +498,18 @@ class ByteTrackReID:
         team_vote: int | None = None,
     ) -> None:
         fx, fy = det.foot_point
+        # Some detectors include a dark floor shadow below bright shoes. Refine
+        # only when a distinct shoe-to-shadow edge is visible in the bottom 9%.
+        l, t, r, b = det.bbox
+        x0, x1 = int((l + 0.12 * (r-l)) / scale_to_orig), int((r - 0.12 * (r-l)) / scale_to_orig)
+        y0, y1 = int((b - 0.09 * (b-t)) / scale_to_orig), int(b / scale_to_orig)
+        strip = frame[max(0, y0):y1, max(0, x0):x1]
+        if strip.shape[0] >= 4 and strip.shape[1] >= 6 and y0 >= 0:
+            bright = (strip.min(axis=2) > 205).mean(axis=1)
+            dark = (strip.max(axis=2) < 165).mean(axis=1)
+            edges = np.flatnonzero((bright[:-1] > 0.18) & (dark[1:] > 0.45))
+            if len(edges):
+                fy = float((y0 + edges[-1] + 1) * scale_to_orig)
         if det.label == "referee":
             tr.referee_votes += 1
         else:

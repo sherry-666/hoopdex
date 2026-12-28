@@ -782,6 +782,9 @@ def analyze_possession_rules(
     if "Transition" in action_types:
         finish_label, finish_conf = "Transition", 0.72
         finish_ev = "Fast transition advancement from backcourt."
+    elif shot_type == "Catch and Shoot":
+        finish_label, finish_conf = "Spotup", 0.64
+        finish_ev = "Catch-and-shoot perimeter release."
     elif any("Pick" in t for t in action_types):
         finish_label, finish_conf = "PRBallHandler", 0.68
         finish_ev = "Possession centered on ball-screen action (inferred PRBallHandler)."
@@ -797,9 +800,6 @@ def analyze_possession_rules(
     elif "Isolation" in action_types:
         finish_label, finish_conf = "Isolation", 0.62
         finish_ev = "Handler attacked rim without preceding ball screen."
-    elif shot_type == "Catch and Shoot":
-        finish_label, finish_conf = "Spotup", 0.64
-        finish_ev = "Catch-and-shoot perimeter release."
 
     # ------------------------------------------------------------------
     # DEFENSE LAYER 1 & 2: Multi-frame Man-to-Man vs Zone vs Box-and-One
@@ -811,16 +811,35 @@ def analyze_possession_rules(
     def_form_conf = 0.0
     def_form_ev = ""
 
-    if len(hc_timestamps) >= min(4, def_cfg["min_frames_for_scheme"]) and n_def_tracks >= 3 and n_off_tracks >= 3:
+    # Occlusion fills and fragments cannot substitute for a visible defensive unit.
+    def visible_players(side: pd.DataFrame) -> pd.DataFrame:
+        side = side[side["timestamp"].isin(hc_timestamps)]
+        if "observation_state" in side:
+            side = side[side["observation_state"].isin(["observed", "manual"])]
+        return side
+
+    visible_off, visible_def = visible_players(off_df), visible_players(def_df)
+    off_counts = visible_off.groupby("timestamp")["track_id"].nunique()
+    def_counts = visible_def.groupby("timestamp")["track_id"].nunique()
+    scheme_ts = [t for t in hc_timestamps if off_counts.get(t, 0) >= 4 and def_counts.get(t, 0) >= 4]
+    min_frames = def_cfg["min_frames_for_scheme"]
+    moving = visible_off[visible_off["timestamp"].isin(scheme_ts)].groupby("track_id")[["std_court_x", "std_court_y"]]
+    spans = moving.max() - moving.min()
+    has_motion = (np.hypot(spans["std_court_x"], spans["std_court_y"]) >= 2.0).sum() >= 2
+    if len(scheme_ts) < min_frames or not scheme_ts or scheme_ts[-1] - scheme_ts[0] < 1.0:
+        base_def_ev = f"Only {len(scheme_ts)} usable frames. Need {min_frames} frames across at least 1s with 4 visible players per side."
+    elif not has_motion:
+        base_def_ev = "Too little offensive movement to distinguish matchup continuity from area defense."
+    else:
         # Track each defender's nearest offensive matchup across frames + defender spatial spread
         matchup_switches: list[float] = []
         defender_spreads: list[float] = []
         avg_matchup_dists: list[float] = []
         chaser_candidates: dict[str, tuple[str, float, float]] = {}
 
-        for did, dgrp in def_df[def_df["timestamp"].isin(hc_timestamps)].groupby("track_id"):
+        for did, dgrp in visible_def[visible_def["timestamp"].isin(scheme_ts)].groupby("track_id"):
             dgrp = dgrp.sort_values("timestamp")
-            if len(dgrp) < 4:
+            if len(dgrp) < max(min_frames, len(scheme_ts) * 0.6):
                 continue
             dx_std = float(dgrp["std_court_x"].std() or 0.0)
             dy_std = float(dgrp["std_court_y"].std() or 0.0)
@@ -830,7 +849,7 @@ def analyze_possession_rules(
             nearest_dists: list[float] = []
             for _, row in dgrp.iterrows():
                 ts = float(row["timestamp"])
-                offs_t = _frame_players(off_df, ts)
+                offs_t = _frame_players(visible_off, ts)
                 if not offs_t:
                     continue
                 dists = [(o["track_id"], _dist((float(row["std_court_x"]), float(row["std_court_y"])), (o["x"], o["y"]))) for o in offs_t]
@@ -846,7 +865,7 @@ def analyze_possession_rules(
                 avg_matchup_dists.append(avg_d)
                 chaser_candidates[str(did)] = (most_common_id, consistency, avg_d)
 
-        if matchup_switches:
+        if len(matchup_switches) >= 4:
             mean_switch_rate = float(np.mean(matchup_switches))
             mean_dist = float(np.mean(avg_matchup_dists))
             mean_spread = float(np.mean(defender_spreads)) if defender_spreads else 0.0
@@ -855,18 +874,19 @@ def analyze_possession_rules(
             strict_chasers = [k for k, v in chaser_candidates.items() if v[1] >= 0.85 and v[2] <= def_cfg["box_and_one_chaser_max_dist_ft"]]
             zone_holders = [k for k, v in chaser_candidates.items() if v[1] < 0.60]
 
-            if len(strict_chasers) == 1 and len(zone_holders) >= 3:
+            if len(strict_chasers) == 1 and len(zone_holders) == 4:
                 base_def_label = "Hybrid Defense"
                 base_def_conf = 0.62
                 base_def_ev = f"One defender ({track_meta.get(strict_chasers[0], {}).get('display_name', strict_chasers[0])}) consistently shadowed one attacker while {len(zone_holders)} defenders rotated area responsibilities."
                 def_form_label = "Box-and-One"
                 def_form_conf = 0.58
                 def_form_ev = "Candidate Box-and-One hybrid structure across multi-frame tracking (requires human confirmation)."
-            elif mean_switch_rate <= 0.35 and mean_dist <= def_cfg["man_max_avg_assignment_dist_ft"] + 3.0:
+            elif (mean_switch_rate <= 0.35 and mean_dist <= def_cfg["man_max_avg_assignment_dist_ft"]
+                  and len({v[0] for v in chaser_candidates.values()}) >= 4):
                 base_def_label = "Man-to-Man"
                 base_def_conf = round(min(0.84, 0.55 + (1.0 - mean_switch_rate) * 0.30), 4)
                 base_def_ev = (
-                    f"Across {len(hc_timestamps)} half-court frames, defenders maintained primary matchup continuity "
+                    f"Across {len(scheme_ts)} half-court frames, defenders maintained primary matchup continuity "
                     f"({(1.0 - mean_switch_rate) * 100:.0f}% stability, mean separation {mean_dist:.1f} ft)."
                 )
             elif mean_switch_rate > 0.40 and mean_spread <= def_cfg["zone_anchor_variance_max_ft"]:
@@ -876,22 +896,22 @@ def analyze_possession_rules(
                     f"Defenders handed off crossing attackers (matchup change rate {mean_switch_rate * 100:.0f}%) "
                     f"while maintaining compact area anchors (mean spread {mean_spread:.1f} ft)."
                 )
-                # Inspect rough 2-3 vs 3-2 top/bottom defender counts
-                mid_def = _frame_players(def_df, hc_timestamps[len(hc_timestamps) // 2])
-                high_defs = [d for d in mid_def if d["x"] < 77.0]
-                low_defs = [d for d in mid_def if d["x"] >= 77.0]
-                if len(high_defs) == 2 and len(low_defs) >= 2:
-                    def_form_label, def_form_conf = "2-3 Zone", 0.58
-                    def_form_ev = f"2 high perimeter defenders (x<77 ft) over {len(low_defs)} baseline defenders."
-                elif len(high_defs) >= 3 and len(low_defs) <= 2:
-                    def_form_label, def_form_conf = "3-2 Zone", 0.56
-                    def_form_ev = f"{len(high_defs)} high defenders over {len(low_defs)} low defenders."
-            else:
-                base_def_label = "Man-to-Man" if mean_switch_rate <= 0.48 else "Matchup Zone"
-                base_def_conf = 0.52
-                base_def_ev = f"Mixed multi-frame defender tracking (matchup stability {(1.0 - mean_switch_rate) * 100:.0f}%, avg dist {mean_dist:.1f} ft)."
+                # Require consensus across complete defensive lineups.
+                high_counts = []
+                for ts in scheme_ts:
+                    defenders = _frame_players(visible_def, ts)
+                    if len(defenders) == 5:
+                        high_counts.append(sum(d["x"] < 77.0 for d in defenders))
+                for high in (2, 3):
+                    votes = high_counts.count(high)
+                    if votes >= max(min_frames, 0.7 * len(scheme_ts)):
+                        def_form_label, def_form_conf = f"{high}-{5-high} Zone", 0.58
+                        def_form_ev = f"{votes}/{len(scheme_ts)} frames showed {high} high and {5-high} low defenders."
 
     # ------------------------------------------------------------------
+    if base_def_label == "Unknown":
+        missing_evidence.append(base_def_ev)
+
     # DEFENSE LAYER 3: Pick & Roll Navigation (Over/Under) SEPARATE from Screen Coverage (Drop/Switch/Hedge/Blitz)
     # ------------------------------------------------------------------
     scr_nav_label: str | None = None

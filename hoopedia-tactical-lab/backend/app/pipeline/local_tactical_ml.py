@@ -29,15 +29,10 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import (
-    BallTrack,
-    CourtCalibration,
-    PlayerTrack,
     Possession,
-    PossessionEvent,
     TacticalClassification,
 )
 from app.pipeline.base import register_model_version
-from app.pipeline.tracker import load_tracks_parquet
 
 RIGHT_HOOP = (88.75, 25.0)
 ELBOW_L = (75.0, 17.0)
@@ -400,38 +395,15 @@ def get_local_ml_status(db: Session) -> dict[str, Any]:
 
 
 def _collect_features_for_possession(db: Session, poss: Possession) -> dict[str, float]:
-    tracks = db.query(PlayerTrack).filter(PlayerTrack.possession_id == poss.id, PlayerTrack.is_deleted == False).all()  # noqa: E712
-    track_meta = {tr.id: {"team_side": tr.team_side} for tr in tracks}
-    df = load_tracks_parquet(Path(poss.tracking_parquet_path)) if poss.tracking_parquet_path else pd.DataFrame()
-    balls = db.query(BallTrack).filter(BallTrack.possession_id == poss.id).all()
-    ball_dicts = [
-        {
-            "timestamp": b.timestamp,
-            "estimated_court_x": b.estimated_court_x,
-            "estimated_court_y": b.estimated_court_y,
-            "std_court_x": (94.0 - b.estimated_court_x) if (poss.offensive_direction == "left" and b.estimated_court_x is not None) else b.estimated_court_x,
-            "std_court_y": (50.0 - b.estimated_court_y) if (poss.offensive_direction == "left" and b.estimated_court_y is not None) else b.estimated_court_y,
-        }
-        for b in balls
-    ]
-    evs = db.query(PossessionEvent).filter(PossessionEvent.possession_id == poss.id).all()
-    ev_dicts = [
-        {
-            "event_type": e.event_type,
-            "start_time": e.start_time,
-            "end_time": e.end_time,
-            "court_x": e.court_x,
-            "court_y": e.court_y,
-            "end_court_x": e.end_court_x,
-            "end_court_y": e.end_court_y,
-        }
-        for e in evs
-    ]
+    from app.pipeline.orchestrator import get_effective_tracking
+
+    payload, df = get_effective_tracking(db, poss.id)
+    track_meta = {t["track_id"]: t for t in payload["tracks"]}
     return extract_possession_features(
         df,
         track_meta,
-        ball_dicts,
-        ev_dicts,
+        payload["ball"],
+        payload["events"],
         start_time=poss.start_time,
         end_time=poss.end_time,
     )

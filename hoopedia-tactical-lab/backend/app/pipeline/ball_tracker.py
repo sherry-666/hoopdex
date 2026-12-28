@@ -115,6 +115,15 @@ def _detect_orange_ball_candidates(
     return out
 
 
+def moving_ball_candidates(frames) -> dict[float, list[Detection]]:
+    candidates = {}
+    prev = None
+    for ts, _, frame, scale in frames:
+        candidates[ts] = _detect_orange_ball_candidates(frame, prev, scale) if prev is not None else []
+        prev = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    return candidates
+
+
 def _is_basketball_colored_patch(
     frame: np.ndarray,
     bbox: tuple[float, float, float, float],
@@ -181,6 +190,103 @@ def _is_in_player_sneaker_zone(
         if (bx1 - 8.0 <= cx <= bx2 + 8.0) and (by2 - bh * 0.15 <= cy <= by2 + 8.0):
             return True
     return False
+
+
+def _recover_projected_release(
+    samples: list[BallFrame], players: dict, sides: dict[int, str],
+    homographies: dict, hoop: tuple[float, float], locks: list[dict[str, Any]],
+) -> None:
+    """Recover a missed release when a continuous arc descends over the calibrated basket.
+
+    A floor homography only locates the foot of the basket. Use its horizontal
+    alignment and a broad height band, never the projection as proof of a make.
+    """
+    if not homographies or len(samples) < 7:
+        return
+    for peak in range(2, len(samples) - 3):
+        apex = samples[peak]
+        shooter = apex.ball_handler_track_num
+        if shooter is None or sides.get(shooter) != "offense" or apex.pixel_y is None or apex.pixel_x is None:
+            continue
+        if any(-1.0 < lock["release_ts"] - apex.timestamp < 0.2 for lock in locks):
+            continue
+        player = next((p for p in players[apex.timestamp] if p[0] == shooter), None)
+        if player is None or player[2] is None or player[3] is None or math.dist(player[2:4], hoop) < 10:
+            continue
+        _, top, _, bottom = player[1]
+        height = bottom - top
+        if height <= 0 or apex.pixel_y > top + 0.25 * height:
+            continue
+        # Follow a continuous rise and fall, rejecting detector jumps and dribbles.
+        start = end = peak
+        for step in (-1, 1):
+            i = peak
+            while 0 <= i + step < len(samples):
+                a, b = samples[i], samples[i + step]
+                if (b.pixel_y is None or b.pixel_x is None or b.observation_state == "missing"
+                        or abs(b.timestamp - apex.timestamp) > 0.75 or abs(b.timestamp - a.timestamp) > 0.21
+                        or b.pixel_y <= a.pixel_y or abs(b.pixel_x - a.pixel_x) > height * 0.45
+                        or math.hypot(b.pixel_x - a.pixel_x, b.pixel_y - a.pixel_y) > height * 0.8):
+                    break
+                i += step
+            if step < 0:
+                start = i
+            else:
+                end = i
+        if (peak - start < 2 or end - peak < 3 or samples[start].pixel_y - apex.pixel_y < height * 0.28
+                or samples[end].pixel_y - apex.pixel_y < height * 0.90):
+            continue
+        if sum(b.observation_state == "observed" for b in samples[start:end+1]) < 5:
+            continue
+        landing = samples[end]
+        H = homographies[min(homographies, key=lambda t: abs(t - landing.timestamp))][0]
+        try:
+            foot = np.linalg.solve(H, [*hoop, 1.0])
+        except np.linalg.LinAlgError:
+            continue
+        if abs(foot[2]) < 1e-8:
+            continue
+        x, y = foot[:2] / foot[2]
+        if abs(landing.pixel_x - x) > height * 0.50 or not height * 0.40 < y - landing.pixel_y < height * 1.65:
+            continue
+        # A catch can still be moving laterally. Use the point closest to the
+        # shooter's chest at the start of the rise, before the ball lifts away.
+        anchors = []
+        for i in range(start, peak):
+            bf = samples[i]
+            if bf.ball_handler_track_num != shooter or bf.timestamp - samples[start].timestamp > 0.16:
+                continue
+            p = next((p for p in players[bf.timestamp] if p[0] == shooter), None)
+            if p is not None and p[2] is not None and p[3] is not None:
+                l, t, r, b = p[1]
+                anchors.append((math.hypot(bf.pixel_x - (l+r)/2, bf.pixel_y - (t + 0.42*(b-t))), i, p[2:4]))
+        if not anchors or min(anchors)[0] > 0.55 * height:
+            continue
+        _, release, xy = min(anchors)
+        t0 = samples[release].timestamp
+        # A rim-traced flight, block or confirmed make outranks this geometric fallback.
+        if any(t0 <= lock["release_ts"] <= landing.timestamp + 0.2 and (
+            lock.get("reaches_rim") or lock.get("blocked_by") or lock.get("bib_confirmed")
+        ) for lock in locks):
+            continue
+        # A late pose on the descent cannot start a second shot.
+        locks[:] = [lock for lock in locks if not (t0 <= lock["release_ts"] <= landing.timestamp + 0.2)]
+        stop = end
+        while stop + 1 < len(samples) and samples[stop + 1].timestamp <= landing.timestamp + 0.15:
+            stop += 1
+        locks.append(dict(release_idx=release, release_ts=t0, end_ts=samples[stop].timestamp,
+                          shooter_num=shooter, shooter_xy=xy, hoop_xy=hoop,
+                          confidence=0.68, action_kind="observed_arc_toward_basket"))
+        for i in range(release, stop + 1):
+            bf = samples[i]
+            alpha = (bf.timestamp - t0) / (samples[stop].timestamp - t0)
+            bf.ball_handler_track_num = shooter if i == release else None
+            bf.ball_state = "shooting"
+            bf.is_airborne_estimated = i > release
+            bf.estimated_court_x = round(xy[0] + alpha * (hoop[0] - xy[0]), 3)
+            bf.estimated_court_y = round(xy[1] + alpha * (hoop[1] - xy[1]), 3)
+            if i > release:
+                bf.observation_state = "estimated"
 
 
 def track_basketball_and_events(
@@ -286,10 +392,12 @@ def track_basketball_and_events(
             and _is_basketball_colored_patch(frame, d.bbox, scale_to_orig, strict=not has_native_basketball_detector)
             and not _is_in_player_sneaker_zone(d.center[0], d.center[1], frame_players)
         ]
-        # Only run orange-blob fallback when no neural ball was detected (and suppress on noisy native frames unless empty)
+        # Keep moving orange candidates even when a low-score neural detection is present.
         orange_dets = [
-            d for d in (_detect_orange_ball_candidates(frame, prev_gray, scale_to_orig) if not det_balls else [])
+            d for d in _detect_orange_ball_candidates(frame, prev_gray, scale_to_orig)
             if not _is_in_player_sneaker_zone(d.center[0], d.center[1], frame_players)
+            or (state is not None and math.hypot(d.center[0] - state[0] - state[2] * dt,
+                                                d.center[1] - state[1] - state[3] * dt) < 0.05 * hf_orig)
         ]
         raw_dets = det_balls + orange_dets
 
@@ -388,10 +496,10 @@ def track_basketball_and_events(
                 if pool:
                     def _cand_score(item: tuple[Detection, float, bool, bool]) -> float:
                         d, p_dist, near_off, near_poss = item
-                        neural_bonus = 0.34 if d.label == "basketball" else 0.0
-                        poss_bonus = 0.48 if (near_poss and near_off and p_dist < 1.35) else (0.28 if (near_poss and p_dist < 1.4) else 0.0)
+                        neural_bonus = 0.14 if d.label == "basketball" else 0.0
+                        poss_bonus = 0.20 if (near_poss and near_off and p_dist < 1.35) else (0.12 if (near_poss and p_dist < 1.4) else 0.0)
                         off_bonus = 0.16 if (near_off and p_dist < 1.6) else (0.06 if p_dist < 1.6 else -0.10)
-                        k_pen = 0.0013 * math.hypot(d.center[0] - pred_x, d.center[1] - pred_y)
+                        k_pen = 6.0 * math.hypot(d.center[0] - pred_x, d.center[1] - pred_y) / max(1.0, hf_orig)
                         return d.score + neural_bonus + poss_bonus + off_bonus - k_pen
                     chosen = max(pool, key=_cand_score)[0]
             else:
@@ -656,7 +764,7 @@ def track_basketball_and_events(
                 bw, bh = max(14.0, bx2 - bx1), max(28.0, by2 - by1)
                 hx, hy = (bx1 + bx2) / 2.0, by1 + bh * 0.42
                 raw_dist = math.hypot((px - hx) / max(bw * 1.1, 28.0), (py - hy) / max(bh * 0.72, 36.0))
-                if raw_dist < 1.55:
+                if raw_dist < 0.85:
                     cands.append((tnum, side, raw_dist, (pcx, pcy) if (pcx is not None and pcy is not None) else None, atag, asc))
 
             min_off_dist = min((c[2] for c in cands if c[1] == "offense"), default=99.0)
@@ -678,7 +786,11 @@ def track_basketball_and_events(
                 if atag in ("in_possession", "jump_shot", "layup_dunk") and asc >= 0.42:
                     weight *= 0.62
                 if tnum == last_handler_num:
-                    weight *= 0.80
+                    # A teammate crossing the dribbler is often closer to the ball
+                    # for a few frames. Retain control while it stays within reach.
+                    weight *= 0.65
+                    if raw_dist < 0.58:
+                        raw_dist = max(0.0, raw_dist - 0.32)
                 eff_dist = raw_dist * weight
                 if eff_dist < best_score:
                     best_score = eff_dist
@@ -704,25 +816,17 @@ def track_basketball_and_events(
                     handler_court = None
                     handler_action = None
 
-        # Native `player-in-possession` / `jump_shot` / `layup_dunk` fallback when ball is occluded OR
-        # only a weak low-conf (<0.36) non-possession-confirmed detection exists while a player has >=0.65 possession!
-        weak_unconfirmed_handler = (
-            handler_num is not None
-            and conf < 0.36
-            and handler_action not in ("in_possession", "jump_shot", "layup_dunk")
-        )
-        if not shot_flight_active_this_frame and has_native_basketball_detector and (
-            (handler_num is None and (chosen is None or obs_state != "observed" or conf < 0.42))
-            or weak_unconfirmed_handler
-        ):
+        # Pose is a fallback only during occlusion. Never move an observed ball to a distant player.
+        if not shot_flight_active_this_frame and has_native_basketball_detector and chosen is None and handler_num is None:
             has_offense_on_court = any(team_side_by_num.get(p[0]) == "offense" for p in frame_players)
-            min_act_sc = 0.50 if (chosen is None or obs_state != "observed") else 0.65
+            min_act_sc = 0.50
             action_cands = [
                 p for p in frame_players
                 if p[4] in ("in_possession", "jump_shot", "layup_dunk")
                 and p[5] >= min_act_sc
                 and p[2] is not None and p[3] is not None
                 and (not has_offense_on_court or team_side_by_num.get(p[0]) == "offense")
+                and (last_handler_num in (None, p[0]) or last_handler_hold_s >= 0.45)
             ]
             if action_cands:
                 best_p = max(action_cands, key=lambda p: p[5])
@@ -771,7 +875,9 @@ def track_basketball_and_events(
                 has_upcoming_bib = any(0.0 <= (t_b - ts) <= max_bib_ahead for t_b in ball_in_basket_ts)
                 is_cur_or_recent = (tnum == handler_num) or (tnum == last_handler_num and last_handler_hold_s <= 0.45)
                 # High-confidence native shot pose (>=0.54) OR rim-adjacent layup/dunk (<=11.5ft takeoff!)
-                if (asc >= 0.54 and (is_cur_or_recent or asc >= 0.62)) or (
+                if chosen is not None and not is_cur_or_recent:
+                    continue
+                if (asc >= 0.54 and is_cur_or_recent) or (
                     atag == "layup_dunk" and asc >= 0.36 and d_hoop <= 10.5 and (is_cur_or_recent or has_upcoming_bib)
                 ) or (
                     asc >= 0.46 and is_cur_or_recent and has_upcoming_bib
@@ -940,7 +1046,7 @@ def track_basketball_and_events(
             obs_state = "estimated"
             conf = max(conf, float(active_shot["confidence"]))
         elif handler_num is not None and handler_court is not None:
-            est_cx = round(handler_court[0] + 0.6, 3)
+            est_cx = round(handler_court[0], 3)
             est_cy = round(handler_court[1], 3)
             if handler_action in ("jump_shot", "layup_dunk", "kinematic_shot"):
                 ball_state = "shooting"
@@ -989,6 +1095,11 @@ def track_basketball_and_events(
             active_shot["end_ts"] = ball_frames[-1].timestamp if ball_frames else float(active_shot["release_ts"])
             locked_shots.append(active_shot)
         active_shot = None
+
+    _recover_projected_release(ball_frames, players_at_ts, team_side_by_num, homographies_by_ts,
+                               default_target_hoop, locked_shots)
+
+    locked_shots.sort(key=lambda lock: lock["release_ts"])
 
     # Helper to test if a timestamp or transition falls inside a locked shot flight
     def _in_shot_window(t_val: float, pad_before: float = 0.15, pad_after: float = 0.45) -> dict[str, Any] | None:
@@ -1101,7 +1212,7 @@ def track_basketball_and_events(
                         None,
                     )
                     if pl_k is not None:
-                        bf_k.estimated_court_x = round(float(pl_k[2]) + 0.6, 3)
+                        bf_k.estimated_court_x = round(float(pl_k[2]), 3)
                         bf_k.estimated_court_y = round(float(pl_k[3]), 3)
                     elif p1x is not None and p1y is not None and p2x is not None and p2y is not None:
                         alpha = (k - prev_e) / float(span)
@@ -1133,7 +1244,7 @@ def track_basketball_and_events(
         shot_between = next(
             (
                 ls for ls in locked_shots
-                if (t_start_raw - 0.25) <= float(ls["release_ts"]) <= (t_end_raw + 0.15)
+                if (t_start_raw - 0.25) <= float(ls["release_ts"]) <= (t_end_raw + 0.15) and ls["shooter_num"] != h2
             ),
             None,
         )
@@ -1247,7 +1358,7 @@ def track_basketball_and_events(
         bib_confirm = bool(ls.get("bib_confirmed")) or any(
             0.20 <= (t_b - t_rel) <= 2.30 for t_b in ball_in_basket_ts
         )
-        shot_conf = round(min(0.95, max(float(ls["confidence"]), 0.88 if bib_confirm else 0.78)), 4)
+        shot_conf = round(min(0.95, max(float(ls["confidence"]), 0.88 if bib_confirm else 0.0)), 4)
         ev_parts = [str(ls["action_kind"]).replace("_", " ")]
         if ls.get("reaches_rim"):
             ev_parts.append("ball flight traced to the rim")
@@ -1307,13 +1418,7 @@ def track_basketball_and_events(
             ]
             native_shot_tagged = any(bf.ball_state == "shooting" for bf in ball_frames[max(0, le - 4) : le + 1])
             rim_confirm = any(0.15 <= (t_bib - bf_start.timestamp) <= 2.3 for t_bib in ball_in_basket_ts)
-            near_rim_finish = (
-                bf_start.estimated_court_x is not None
-                and bf_start.estimated_court_y is not None
-                and math.hypot(bf_start.estimated_court_x - default_target_hoop[0], bf_start.estimated_court_y - default_target_hoop[1]) <= 7.5
-                and (len(post_frames) >= 2 or rim_confirm)
-            )
-            if (upward or native_shot_tagged or rim_confirm or near_rim_finish) and bf_start.estimated_court_x is not None and bf_start.estimated_court_y is not None:
+            if (rim_confirm or (native_shot_tagged and len(upward) >= 2)) and bf_start.estimated_court_x is not None and bf_start.estimated_court_y is not None:
                 d_left = math.hypot(bf_start.estimated_court_x - left_hoop[0], bf_start.estimated_court_y - left_hoop[1])
                 d_right = math.hypot(bf_start.estimated_court_x - right_hoop[0], bf_start.estimated_court_y - right_hoop[1])
                 hoop = default_target_hoop if offensive_direction in ("left", "right") else (left_hoop if d_left < d_right else right_hoop)
@@ -1334,8 +1439,6 @@ def track_basketball_and_events(
                     ev_parts.append("upward ball release")
                 if rim_confirm:
                     ev_parts.append("ball-in-basket observed")
-                if near_rim_finish and not ev_parts:
-                    ev_parts.append("rim-area finish")
                 events.append(
                     BallEvent(
                         event_type="shot",

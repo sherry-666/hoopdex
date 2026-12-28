@@ -233,9 +233,6 @@ async def upload_video(
         source_type=clean_source,
         start_time=0.0,
         end_time=round(max(0.5, meta.duration_seconds or 10.0), 3),
-        offensive_team_id=home_team.id if home_team else None,
-        defensive_team_id=away_team.id if away_team else None,
-        offensive_direction="right",
         status="pending",
     )
     db.add(init_poss)

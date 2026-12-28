@@ -23,6 +23,10 @@
    - 点击任意球员即可绑定真实姓名/号码/球队（无需重跑视频检测），并支持轨迹合并、拆分与 ID 交换修复。
 3. **手动战术编辑器（人工修正与原始检测严格分离）**
    - 支持暂停拖动球员/篮球修正坐标、新增/删除目标、绘制跑位箭头/传球箭头、标记掩护、圈出防守漏洞、添加文字注释，以及数据库级 Undo/Redo。
+   - 播放条下方的「回合动作」会列出时间和球员。点击动作可暂停并定位到对应画面，同时高亮相关球员。纯战术板模式沿用同一视频时钟。
+   - 在工作台顶部逐回合设置进攻方和方向。任一项选回「待确认」即可解除对应的人工指定，下次处理视频时重新推断。短片、遮挡或跑动不足时，防守阵型可能显示为未知。
+   - 拖动、增删球员、修改球的位置或进攻设置后，系统自动在本地重算战术。已审核回合需要重新审核才能计入正式效率统计。单纯绘图不影响审核状态。修改后若要获得新的 Gemini 二审结果，需手动发起。
+   - 默认导出修正后的轨迹（`parquet`），另可选择原始轨迹（`raw_parquet`）。`scripts/possession_eval.py` 评分时跳过战术板上的位置和增删修正。
 4. **纯本地自研战术解读引擎（零 LLM 离线运行 + 可选 Gemini 二审）**
    - **事件图谱复合规则引擎 + 教练级 NLG 战报（零 API 费用，离线可用）**：基于可配置阈值（`taxonomy/tactical_rules.json`）识别进攻 5 层（阵型 / 体系含 Chicago、Zoom、Pistol、Split、Stagger、Hammer、Spain P&R、Horns Action、Triangle Candidate / 无球掩护 Pin Down·Flare·Back·Cross Screen·Extra Pass·High-Low / Synergy 兼容终结推断 / 出手方式与区域）、防守 5 层（多帧人盯人 vs 联防 vs Box-and-One / 阵型 / 独立分离的绕掩护 `Over/Under` 与挡拆策略 `Drop/Switch/Hedge/Blitz` / 协防轮转含 `Tag the Roller`·`Closeout`·`X-Out Rotation` / 防守失误评估）及球员时序战术角色，直接输出带精确时间戳的分步教练复盘、关键优势来源与针对性攻防调整建议。
    - **本地可训练轻量时空 ML 模型（`local_tactical_ml.py`，scikit-learn BSD-3-Clause）**：自动从 `tracks/*.parquet` 提取 48 维可解释时空几何特征（空间凸包面积、多帧对位稳定度、挡拆纵深差、协防收缩距离等），支持基于人工审核回合一键在本地 CPU 执行分层交叉验证训练与概率校准（Platt/Sigmoid，N≥24），模型越用越准且 100% 本地闭环。

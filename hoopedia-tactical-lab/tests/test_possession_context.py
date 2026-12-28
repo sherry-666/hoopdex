@@ -133,3 +133,13 @@ def test_a_new_possession_keeps_only_an_explicit_direction(lab):
     body = {"video_id": "v", "start_time": 0, "end_time": 5, "offensive_team_id": "home", "defensive_team_id": "away"}
     assert chosen(client.post("/api/possessions", json=body).json()["id"]) == set()
     assert chosen(client.post("/api/possessions", json={**body, "offensive_direction": "left"}).json()["id"]) == {"offensive_direction"}
+
+
+def test_releasing_direction_preserves_team_override(lab):
+    client, chosen = lab
+    path = "/api/possessions/p"
+    assert client.patch(path, json={"offensive_team_id": "away", "offensive_direction": "left"}).is_success
+    assert client.patch(path, json={"offensive_direction": "unknown"}).is_success
+    assert chosen("p") == {"offensive_team_id"}
+    assert client.patch(path, json={"offensive_team_id": None}).is_success
+    assert chosen("p") == set()

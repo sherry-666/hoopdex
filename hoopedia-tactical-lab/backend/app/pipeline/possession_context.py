@@ -1,8 +1,7 @@
 """Work out which team is attacking, and towards which basket, from what is on the court.
 
-New possessions are created with a default (home team, attacking right). Without this step every
-away possession had offense and defense swapped, and every attack on the left basket was measured
-against the right one.
+New possessions start with no team or direction. Preserve previous estimates when evidence
+is weak, and never overwrite an explicit choice by the analyst.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ MIN_EVIDENCE = 0.2             # on a -1..1 scale; weaker evidence keeps the sto
 def fields_set_by_person(db: Session, possession_id: str) -> set[str]:
     """Names of the possession fields a person has set, which must not be inferred over."""
     rows = db.query(ManualCorrection).filter(
-        ManualCorrection.possession_id == possession_id, ManualCorrection.target_type == CONTEXT_CORRECTION
+        ManualCorrection.possession_id == possession_id, ManualCorrection.target_type == CONTEXT_CORRECTION, ManualCorrection.is_active.is_(True)
     )
     return {f for r in rows for f in (r.payload_json or {})}
 
@@ -39,7 +38,7 @@ def infer_direction(xs_by_ts: dict[float, list[float]], court_standard: str = "N
     Only the second half of the clip counts, so a fast break is judged by where it ends.
     """
     ts = sorted(t for t, xs in xs_by_ts.items() if len(xs) >= 3)
-    if not ts:
+    if len(ts) < 3:
         return None
     late = [float(np.median(xs_by_ts[t])) for t in ts[len(ts) // 2:]]
     offset = float(np.median(late)) - COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])["length"] / 2.0
@@ -98,7 +97,9 @@ def offense_evidence(
 
     spacing = [
         1.0 if np.mean(d["offense"]) > np.mean(d["defense"]) else -1.0
-        for d in dist.values() if len(d.get("offense", ())) >= 3 and len(d.get("defense", ())) >= 3
+        for d in dist.values() if direction in ("left", "right")
+        and len(d.get("offense", ())) >= 3 and len(d.get("defense", ())) >= 3
+        and abs(np.mean(d["offense"]) - np.mean(d["defense"])) >= 0.75
     ]
 
     ball: list[float] = []
@@ -107,7 +108,7 @@ def offense_evidence(
         if len(holders) == 1:
             ball.append(1.0 if "offense" in holders else -1.0)
             continue
-        found = [d for d in detections_by_ts.get(ts, []) if d.label == "basketball"]
+        found = [d for d in detections_by_ts.get(ts, []) if d.label in ("basketball", "basketball_orange") and d.score >= 0.3]
         if not found:
             continue
         bx, by = max(found, key=lambda d: d.score).center
