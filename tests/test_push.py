@@ -1,14 +1,9 @@
 """Web push: the daily text (push.compose), the subscription API, and what a failed send does (pywebpush is mocked).
 
-The database tests use BALLSTATS_TEST_DSN (an empty database) or start a throwaway Postgres when initdb is installed.
+The database tests use BALLSTATS_TEST_DSN (an empty database) or start a throwaway Postgres when initdb is installed (conftest.py).
 """
 import base64
 import datetime as dt
-import glob
-import os
-import shutil
-import subprocess
-import tempfile
 from types import SimpleNamespace
 
 import psycopg
@@ -106,35 +101,6 @@ def test_only_browser_push_services_are_accepted(url, ok):
 
 
 # --- database ---
-
-@pytest.fixture(scope="module")
-def dsn():
-    if os.environ.get("BALLSTATS_TEST_DSN"):
-        yield os.environ["BALLSTATS_TEST_DSN"]
-        return
-    found = shutil.which("initdb") or next(iter(sorted(glob.glob("/usr/lib/postgresql/*/bin/initdb"), reverse=True)), None)
-    if not found:
-        pytest.skip("no Postgres: install it or set BALLSTATS_TEST_DSN")
-    home = tempfile.mkdtemp(prefix="hoopdex-test-")
-    data, pg_ctl = os.path.join(home, "data"), os.path.join(os.path.dirname(found), "pg_ctl")
-    user = {}
-    if os.geteuid() == 0:                           # Postgres refuses to run as root
-        shutil.chown(home, "postgres")
-        user = {"user": "postgres"}
-
-    def run(*cmd):
-        subprocess.run(cmd, check=True, cwd=home, stdout=subprocess.DEVNULL, **user)
-
-    try:
-        run(found, "-D", data, "-U", "ballstats", "--auth=trust", "--no-sync")
-        run(pg_ctl, "-D", data, "-w", "-l", os.path.join(home, "log"), "-o", f"-c listen_addresses='' -c fsync=off -k {home}", "start")
-        try:
-            yield f"host={home} user=ballstats dbname=postgres"
-        finally:
-            run(pg_ctl, "-D", data, "-m", "immediate", "stop")
-    finally:
-        shutil.rmtree(home, ignore_errors=True)
-
 
 @pytest.fixture
 def conn(dsn):

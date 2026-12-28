@@ -7,27 +7,21 @@ from ballstats import arena_profiles as profiles, blind_test
 class PlayerProfiles(unittest.TestCase):
     def test_combine_dates_units_and_missing_values(self):
         self.assertIsNone(profiles.combine(1641891, dt.date(2024, 1, 1)))
-        self.assertEqual(profiles.combine(1641891, dt.date(2025, 1, 1))[0], 1)
-        data = profiles.combine(1641891, dt.date(2026, 12, 21))
-        self.assertEqual(data[:10], [1, 217.8, 278.1, 71.1, 86.4, 349.2, 364.5, 11.46, 2.93, 3.33])
-        partial = profiles.combine(1628983, dt.date(2026, 12, 21))
-        self.assertIsNone(partial[3])
-        self.assertIsNone(partial[5])
+        self.assertEqual(profiles.combine(1641891, dt.date(2026, 12, 21)), [218, 278, 86])
+        self.assertEqual(len(profiles.combine(1628983, dt.date(2026, 12, 21))), 3)
         self.assertIsNone(profiles.combine(-1, dt.date.today()))
 
-    def test_traded_player_totals_and_peak(self):
-        def line(team, gp, pts, year=2024, kind='regular'):
-            return dict(team=team, gp=gp, pts=pts, season=year, season_type=kind,
-                        fga=gp*10, fta=0, ast=gp*4, reb=gp*5)
-        rows = [line('A', 20, 400), line('B', 20, 400), line('TOT', 40, 800),
-                line('B', 10, 300, 2025), line('B', 5, 140, 2025, 'playoffs')]
-        self.assertEqual(profiles.career(rows), [2, 22, 5, 4, 110, 20, 5])
-        self.assertIsNone(profiles.career([]))
+    def test_only_what_is_known_is_written(self):
+        p = dict(body=[25, 190.0, 80.0, 216.0, None, 86.0], speed=[4.31, 3.94], avail=[None, None, None, 4],
+                 out=[210, 'ankle', 'sprain'], dai=[55])
+        self.assertEqual(profiles.render(p), 'B:25/190/80/216/-/86 S:4.31/3.94 A:-/-/-/4 O:210/ankle/sprain D:55')
+        self.assertEqual(profiles.render(dict(body=[25, 190, 80, None, None, None], speed=None, avail=[None]*4, out=None)),
+                         'B:25/190/80/-/-/-')
+        self.assertEqual(profiles.render(dict(body=[None]*6, speed=[None, None], avail=[None]*4, out=None)), '')
+        for letter in profiles.KEYS:
+            self.assertIn(letter + ' ', profiles.LEGEND)
 
-    def test_miles_per_game_and_dnp(self):
-        m = profiles.movement(dict(GP=10, AVG_SPEED=4.31, AVG_SPEED_DEF=3.98, DIST_MILES=20))
-        self.assertEqual(m, [10, 4.31, None, 3.98, 2])
-        self.assertIsNone(profiles.movement(dict(GP=0)))
+    def test_dnp(self):
         day = dt.date(2026,12,20)
         rows = [(dt.date(2026,12,d),mins,reason) for d,mins,reason in
                 [(1,20,None),(11,0,"Coach's Decision"),(15,10,None),(16,15,None)]]
@@ -45,7 +39,7 @@ class PlayerProfiles(unittest.TestCase):
                  season='2026-27',playoffs=False,head_to_head=[],matchups=[])
         named, blind, _ = blind_test.prompts(b)
         for prompt in (named,blind):
-            self.assertEqual(prompt.count('B:25/190/80/0 C:- M:- P:- A:- O:- T:-'), 2)
+            self.assertEqual(prompt.count('B:25/190/80/0'), 2)
             self.assertNotIn('999999', prompt)
         self.assertNotIn('Home Player',blind)
         self.assertIn('Home Player',named)

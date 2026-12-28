@@ -780,7 +780,8 @@ def prediction_summary() -> dict:
 
 @app.get("/api/ai-arena/game/{game_id}")
 def ai_arena_game(game_id: str) -> dict:
-    fields = "model,winner,home_win_prob,reason,abstained,error,predicted_at,prompt_version"
+    # attempts 0: no news since the early round, so that pick stands (ai_arena.keep_early)
+    fields = "model,winner,home_win_prob,reason,abstained,error,predicted_at,prompt_version,attempts=0 AS kept"
     picks = q(f"SELECT {fields} FROM live.ai_all_picks WHERE game_id=%s AND prompt_version ~ '-(early|final)$'",
               (game_id,))
     order = {m.id: i for i,m in enumerate(ai_model.MODELS)}

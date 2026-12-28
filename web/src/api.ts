@@ -370,7 +370,7 @@ export interface AiArena {
   season: string | null; models: { id: string; name: string }[];
   boards: { season: ArenaBoard; last7: ArenaBoard }; spend: { day: string; usd: number }[]; games: ArenaGame[];
 }
-export interface ArenaPick { model: string; name: string; winner: string | null; home_win_prob: number | null; reason: string | null; abstained: boolean; predicted_at: string }
+export interface ArenaPick { model: string; name: string; winner: string | null; home_win_prob: number | null; reason: string | null; abstained: boolean; predicted_at: string; kept?: boolean }
 export type Rounds = Record<"early"|"final",{picks:ArenaPick[];consensus:number|null}>;
 export const useAiPicks = (gameId: string | undefined) =>
   useQuery({ queryKey: ["ai-picks", gameId], refetchInterval:60000, enabled: !!gameId,

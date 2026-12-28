@@ -23,7 +23,8 @@ from ballstats import arena_context, arena_profiles, arena_skills, arena_stats, 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v13"        # v13: everyone who can play, each with how he scores and what he allows; fives reach the models
+PROMPT_VERSION = "v14"        # v14: body and health of each player cut to what the models use
+                              # v13: everyone who can play, each with how he scores and what he allows; fives reach the models
                               # v11: ratings per 100 possessions count the same possessions for both teams, so the
                               # net rating follows the real scores
                               # v10: the players' own tracked matchups, in place of the averages of their player types,
@@ -363,8 +364,8 @@ def render_prompt(b: dict) -> str:
             lines.append(name + ": " + fields(p, "gp min pts reb ast stl blk fg_pct fg3_pct fg3a ts")
                          + " | " + values(p.get("prior3") or [None]) + " | " + values(p["last5"]) + " | " + values(p.get("on_off", [None]))
                          + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
-            if p.get("profile"):
-                lines.append(arena_profiles.render(p["profile"]))
+            if p.get("profile") and (body := arena_profiles.render(p["profile"])):
+                lines.append(body)
             lines.extend(p.get("skills", []))
         if t.get("tracked"):
             lines.extend(guarding.render(t["tracked"]))
@@ -659,6 +660,51 @@ def redo_chinese_early(conn, game_id: str) -> bool:
     return True
 
 
+NEWS_MINUTES = 10           # minutes a game that make a change in a player's status worth asking again
+
+
+def news(early: dict, final: dict, day: dt.date) -> list[str]:
+    """What the final brief says that the early one could not: a game of one of the teams that came in since, or a player of
+    NEWS_MINUTES whose chance to play is another one. A player listed under another word for the same thing is no news."""
+    def states(side):
+        listed = {}
+        for i in side["injuries"]:
+            chance = arena_stats.chance(i, day)
+            listed[live.norm(i["name"])] = ("uncertain" if chance == "uncertain" else
+                                            "out" if chance or (i["status"] or "").lower() in opportunity.OUT else "in")
+        return listed, {live.norm(p["name"]): p for p in side["rotation"]}
+    found = []
+    for key in ("away", "home"):
+        a, b = early[key], final[key]
+        if any(a.get(k) != b.get(k) for k in ("record", "last_result", "last_box", "missing_boxes")):
+            found.append(f"{b['team']} has a new result")
+        (listed_a, here_a), (listed_b, here_b) = states(a), states(b)
+        for name in {**here_a, **here_b}:
+            p = here_b.get(name) or here_a[name]
+            was, now = (listed.get(name, "in" if name in here else "not there") for listed, here in
+                        ((listed_a, here_a), (listed_b, here_b)))
+            if was != now and p["min"] >= NEWS_MINUTES:
+                found.append(f"{p['name']} {was} -> {now}")
+    return found
+
+
+def keep_early(conn, g: dict, brief: dict) -> set[str]:
+    """Without news since the early round, the models' early picks stand as their final ones, at no cost (attempts 0 marks
+    them). Returns the models that need no second question: not those without a usable early pick."""
+    row = conn.execute("SELECT brief FROM live.ai_brief WHERE game_id=%s AND brief->>'prompt_version'=%s",
+                       (g["game_id"], PROMPT_VERSION+"-early")).fetchone()
+    since = news(row[0], brief, g["game_date"]) if row else ["no early round with this brief"]
+    kept = set() if since else {m for m, in conn.execute("""
+        INSERT INTO live.ai_repick (game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason, abstained,
+                                    attempts, cost_usd, served_model, prompt_version)
+        SELECT game_id, model, game_date, tipoff, home, away, winner, home_win_prob, reason, false, 0, 0, served_model, %s
+        FROM live.ai_prediction WHERE game_id=%s AND NOT abstained AND prompt_version=%s
+        ON CONFLICT DO NOTHING RETURNING model""", (PROMPT_VERSION+"-final", g["game_id"], PROMPT_VERSION+"-early")).fetchall()}
+    print(f"ai-arena final {g['game_id']}: " + (f"asked again, {'; '.join(since)}" if since else f"no news, kept {len(kept)} early picks"),
+          flush=True)
+    return kept
+
+
 def _rounds(conn, now):
     from ballstats import blind_test
     day = now.astimezone(live.EASTERN).date()
@@ -709,7 +755,7 @@ def _rounds(conn, now):
             live.update_injuries_any(conn, live.player_index(conn))
         except Exception:
             log.warning("Injury refresh unavailable, preserving last timestamped report", exc_info=True)
-    contexts = {}
+    contexts, kept = {}, {}
     jobs = []
     for g,phase,picks,briefs,frozen,missing in pending:
         if frozen:
@@ -729,6 +775,15 @@ def _rounds(conn, now):
             except Exception:
                 log.exception("No safe frozen %s prompt for %s", phase, g["game_id"])
                 continue
+            if phase == "final":
+                try:
+                    with conn.transaction():
+                        stood = keep_early(conn, g, brief)
+                except Exception:
+                    log.exception("Early picks of %s not kept, asking again", g["game_id"])
+                    stood = set()
+                kept[g["game_id"]] = len(stood)
+                missing = [m for m in missing if m.id not in stood]
         target = dict(g, aliases=aliases, phase=phase, picks=picks, prompt_version=version)
         jobs.extend((m,target,prompt) for m in missing)
     jobs.sort(key=lambda x: (x[1]["tipoff"], x[0].price_in+x[0].price_out))
@@ -768,7 +823,7 @@ def _rounds(conn, now):
             print(f"ai-arena {kind}: {line}"[:600], flush=True)
     if by_model:
         print("ai-arena cost by model:", json.dumps(dict(sorted(by_model.items(), key=lambda kv: -kv[1]))), flush=True)
-    detail = dict(abstained=abstained,gave_up=gave_up,cost_by_model=by_model,stored=stored,rejected=rejected,unavailable=unavailable,
+    detail = dict(kept=kept,abstained=abstained,gave_up=gave_up,cost_by_model=by_model,stored=stored,rejected=rejected,unavailable=unavailable,
                   rounds={g["game_id"]:g["phase"] for g,_ in recorded})
     conn.execute("INSERT INTO live.ai_run_log (game_day,games,calls,spent_usd,day_spent_usd,stopped,detail)"
                  " VALUES (%s,%s,%s,%s,%s,%s,%s)",

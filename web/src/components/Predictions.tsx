@@ -231,6 +231,7 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
   const cell=(v?:Pick<ArenaPick,"winner"|"home_win_prob">)=>!v?"—":v.home_win_prob==null?(zh?"弃权":"Pass"):
     <span>{won?(v.winner===won?"✓ ":"× "):""}{v.winner}<br/><b>{pct(v.winner===p.home?v.home_win_prob:1-v.home_win_prob)}</b></span>;
   const {shown:ids,more}=useFold([...new Set([...early.picks,...final.picks].map(x=>x.model))]);
+  const kept=final.picks.some(x=>x.kept);
   const delta=(a?:number|null,b?:number|null)=>a==null||b==null?"—":((b>a?"+":"")+((b-a)*100).toFixed(1));
   return <section className="panel hp-table hp-round">
     <div className="panel-head"><h2>{zh?"两轮盲测":"Blind predictions"}</h2>
@@ -241,7 +242,8 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
       <strong>{r.consensus==null?"—":p.home+" "+pct(r.consensus)}</strong>
       <small>{r.picks.length?stamp(r.picks.map(x=>x.predicted_at).sort()[0])+" · "+r.picks.filter(x=>!x.abstained).length+(zh?" 票":" picks"):(zh?"尚未预测":"Pending")}</small>
     </div>)}</div>
-    <p className="note">{zh?"两轮独立预测，显示本地实际提交时间。变化为主队胜率的百分点差。":"Independent rounds. Local submission times. Change is in home win percentage points."}</p>
+    <p className="note">{zh?"显示本地实际提交时间。变化为主队胜率的百分点差。":"Local submission times. Change is in home win percentage points."}
+      {kept&&<b>{zh?" 首轮之后两队没有新赛果，主要球员的出战情况也没变，临场沿用首轮预测。":" No new results and no change in who plays since the early round, so the early picks stand as final."}</b>}</p>
     <div className="hp-row"><b>{zh?"模型":"Model"}</b><b>{labels[0]}</b><b>{labels[1]}</b><b>Δ {p.home}</b></div>
     <div className="hp-row"><strong>{zh?"AI 合议":"Consensus"}</strong>{cell(forecast(early.consensus))}<span>{cell(forecast(final.consensus))}</span><b>{delta(early.consensus,final.consensus)}</b></div>
     {ids.map(id=>{
@@ -249,7 +251,7 @@ function RoundTable({p, rounds, won}: {p:GamePrediction;rounds:Rounds;won?:strin
       return <div className="hp-row" key={id}>
         <strong><ModelLink id={id} name={(a??b)?.name ?? id}/></strong><span>{cell(a)}</span><span>{cell(b)}</span>
         <b>{delta(a?.home_win_prob,b?.home_win_prob)}{a?.winner && b?.winner && a.winner!==b.winner && <small>{zh?"改判":"Flip"}</small>}</b>
-        {(a?.reason||b?.reason)&&<details><summary>{zh?"预测依据":"Reasons"}</summary>{[a,b].map((v,i)=>v?.reason&&<p key={i}><b>{labels[i]} · {stamp(v.predicted_at)}</b><br/>{v.reason}</p>)}</details>}
+        {(a?.reason||b?.reason)&&<details><summary>{zh?"预测依据":"Reasons"}</summary>{[a,b].map((v,i)=>v?.reason&&!(v.kept&&a?.reason)&&<p key={i}><b>{labels[i]} · {stamp(v.predicted_at)}</b><br/>{v.reason}</p>)}</details>}
       </div>
     })}
     {more}
@@ -469,7 +471,7 @@ export function ModelRecord() {
         <details>
           <summary>{zh ? "预测规则与 API 花费" : "Prediction rules and API spend"}</summary>
           <p>Hoopedia · {t("每小时用最新伤病名单更新比赛预测，开赛即锁定，打完后对照比分。")}</p>
-          <p>{zh?"每场比赛在开赛前约 24 小时和 60 分钟独立盲测。两次预测和理由均可在比赛页查看。":"Independent blind rounds target 24 hours and 60 minutes before tipoff. Both picks and reasons are available on the game page."}</p>
+          <p>{zh?"每场比赛在开赛前约 24 小时盲测一次。开赛前 60 分钟，如果两队有新赛果或主要球员的出战情况变了，再独立盲测一次；没有变化就沿用首轮。预测和理由均可在比赛页查看。":"A blind round about 24 hours before tipoff. 60 minutes before tipoff the models are asked again, independently, if a team has a new result or a main player's availability changed; otherwise the early picks stand. Picks and reasons are on the game page."}</p>
           <p>{zh?"AI 合议取有效预测的主队胜率平均值。接口不可用时不计分。弃权计未中，按 50% 计算 Brier。Brier 越低越好。":"Consensus averages valid home probabilities. API failures are excluded. Abstentions count as misses with 50% probability for Brier. Lower Brier is better."}</p>
           {data.spend.length>0 && <small>{t("近几天 API 花费：")}{data.spend.map(s=>`${s.day.slice(5)} $${s.usd.toFixed(3)}`).join(" · ")}</small>}
         </details>

@@ -282,8 +282,9 @@ python -m ballstats push-test --endpoint <URL>     # send that one a test notifi
 
 ### AI prediction arena (fifth cron)
 
-`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.
-Every model gets the same anonymous V13 brief for a given round without web search. It includes season and recent records, home/away splits,
+`python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game,
+and asks again before tipoff if there is news.
+Every model gets the same anonymous V14 brief for a given round without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
 and everyone else who can play (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
@@ -305,7 +306,8 @@ the latest response, historical replays may lack these aggregates.
 The ai-cron service checks every ten minutes. Each tipoff independently opens an
 early window at T−24h (catch-up until T−2h) and a final window at T−60m
 (stop issuing calls at T−5m). The database rejects post-tipoff picks.
-Early uses ai_brief/ai_prediction, final uses ai_rebrief/ai_repick. Each round
+Early uses ai_brief/ai_prediction, final uses ai_rebrief/ai_repick. The final round
+stands on the early picks when nothing changed (V14). Each round
 freezes its own fresh anonymous prompt and internal alias map. No earlier pick
 is sent to a model. Restore real names before displaying reasons. Retry missing
 routes for up to 30 minutes from the freeze. The leaderboard grades each model's
@@ -497,3 +499,16 @@ a label. All 20 models picked Houston and none mentioned Aday Mara's rim defense
   instead of the NBA's "J. McCain". Briefs frozen before V13 have no such list and still lose those lines.
 
 The brief of that game grows by about 12,000 characters (some 5,000 tokens), roughly 0.11 USD a game over 20 models and two rounds.
+
+### V14 fewer tokens
+
+* The body line of each player keeps age, height, weight, wingspan, standing reach, max jump, speed on offense and defense, listed
+  DNPs, his last recorded injury and the activity index. Gone are last season's movement, career averages, the other combine numbers
+  and the parts of the activity index: of 708 reasons on Dec 28, 2026, 0.3% to 3% cited anything like them. Unknown parts are left out
+  instead of written as dashes.
+* The final round asks the models again only when there is news since the early round (`ai_arena.news`): a team has a new result or
+  box score, or a player of 10+ minutes went from one of "in", "uncertain", "out" to another. Otherwise `keep_early` copies the early
+  picks into `live.ai_repick` with `attempts` 0 and no cost; the game page says so. A model without a usable early pick is still asked,
+  and so is everyone when the early round had an older brief. Of 40 games with two rounds, 5.4% of the picks changed team, and the
+  final ones were not better (61.1% right against 61.7%). `ai_run_log.detail.kept` counts the kept picks per game.
+
