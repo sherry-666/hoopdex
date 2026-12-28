@@ -6,6 +6,7 @@ from statistics import mean
 from ballstats import arena_context, live, names, opportunity
 
 
+REGULARS = 8       # a team's players by minutes a game who are in the brief even when they are out
 REGULAR_MIN = 15   # minutes a game that make a player a regular, whose absence changes the rotation
 
 
@@ -138,11 +139,13 @@ def rotation(rows, injuries, left=(), elsewhere=None):
             here = [r for r in history if (r["min"] or 0) > 0]
             line["joined"] = [here[0]["game_date"].isoformat() if here else None, len(here)]
         lines.append(line)
-    roster = [{k: p[k] for k in ("player_id", "name", "status")} for p in lines]
+    lines.sort(key=lambda p: (-p["min"], p["player_id"]))
     starters = [name + (f" [{status}]" if status else "") for _, _, name, status in sorted(candidates, reverse=True)[:5]]
-    return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters, roster=roster,
+    return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters,
                 three_luck=three_luck(boxes, boxes[-10:]) if len(boxes) > 10 else None,
-                rotation=sorted(lines, key=lambda p: (-p["min"], p["player_id"]))[:8])
+                # The regulars, and everyone else who can play: with five regulars out, eight places left room for three
+                # of the nine who could play (Oklahoma City, Dec 27, 2026).
+                rotation=lines[:REGULARS] + [p for p in lines[REGULARS:] if (p["status"] or "").lower() not in opportunity.OUT])
 
 
 def lineup_changes(box, rotation, left, date):

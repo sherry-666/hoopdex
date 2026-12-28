@@ -27,7 +27,7 @@ BANDS = ("up to 193", "196-203", "206+")    # cm, for heights up to 6'4", 6'5"-6
 MIN_GUARDED = 100   # possessions a player needs for a line of his own
 MIN_PAIR = 5        # possessions two players need to be listed as a pair
 MIN_TOP = 10        # possessions that make a player one of the scorers of a game
-DEFENDERS, PAIRS = 5, 8     # most players of a team, and pairs of a game
+PAIRS = 8           # most pairs of a game
 SIZES = (1, 4, 16)  # for the log: possessions of a pair in one game, the bounds between brief and lasting matchups
 
 
@@ -178,7 +178,7 @@ class Season:
 
     def side(self, rotation: list[dict]) -> list[list]:
         """One team's defenders, from its rotation (arena_stats.rotation, by minutes)."""
-        here = [p for p in rotation if (p["status"] or "").lower() not in OUT][:DEFENDERS]
+        here = [p for p in rotation if (p["status"] or "").lower() not in OUT]
         return [[p["name"], *found] for p in here if (found := self.guarding(p["player_id"]))]
 
     def between(self, home: list[dict], away: list[dict]) -> list[list]:

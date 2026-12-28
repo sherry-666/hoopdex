@@ -283,10 +283,10 @@ python -m ballstats push-test --endpoint <URL>     # send that one a test notifi
 ### AI prediction arena (fifth cron)
 
 `python -m ballstats ai-predict` (ballstats/ai_arena.py) asks 20 language models through OpenRouter to pick each game twice.
-Every model gets the same anonymous V12 brief for a given round without web search. It includes season and recent records, home/away splits,
+Every model gets the same anonymous V13 brief for a given round without web search. It includes season and recent records, home/away splits,
 rest, seven-day load, opponent win percentage excluding meetings with this team, season and last-ten efficiency,
 shot profile, rebounding and turnovers, head-to-head results and injuries. For the top eight by minutes per game
-(minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
+and everyone else who can play (minimum three appearances) it adds last-five form, true shooting, team record in explicitly listed DNPs and
 estimated on/off margins per 48 from plus/minus and minutes in games played. Projected starters use recency-weighted
 starts in the last five team games, excluding out, suspended and doubtful players. V6 confines current facts to the supplied brief and uses basketball knowledge for tactics. It includes the injury sync time, latest result and player box dates, and missing box counts. The brief includes game volatility, minutes in the past week, DNP margin and teammate workload splits.
 Cached NBA data supplies shot zones and shot actions for and against, Q4 and clutch margins,
@@ -463,7 +463,7 @@ In their place come the players' own numbers from the NBA's tracked matchups of 
 (`BoxScoreMatchupsV3`; `ballstats/guarding.py`). `daily-update` collects them anyway and now keeps each game as one row of
 `live.guarding`. Its log says how much of the box scores' points the rows add up to, with a few numbers to check by eye.
 
-* For five defenders of each team: which share of their possessions they spend on scorers up to 193, 196-203 and from
+* For each defender with 100 tracked possessions who can play: which share of their possessions they spend on scorers up to 193, 196-203 and from
   206 cm, and which share of the opposing top scorer's possessions they take in the games they play. A possession is
   the NBA's partial possession, the share of it a defender had the scorer.
 * Next to each earlier meeting of the two teams this season, who has changed since: regulars of that game who have left,
@@ -481,3 +481,19 @@ the two had been matched up did not cure it. The brief warns of late pickups nex
 
 Only games before the game day count. The scorer of a row is the player whose tracked points add up to his box score; a game that
 misses the box scores by more than a quarter either way is left out (3 of the first 451).
+
+### V13 everyone who can play, at both ends
+
+For the Thunder's 119-102 win in Houston on Dec 27, 2026 the brief had places for eight players a team by minutes. Five went to
+regulars who were out, and six of the nine who could play had no row. Nothing told how any player defends the rim: the lines that
+name a rim defender, fives and defenders by play type were built, then dropped before sending, because not every name in them had
+a label. All 20 models picked Houston and none mentioned Aday Mara's rim defense (opponents 61 of 129 inside 6 ft).
+
+* The eight regulars stay in the brief when they are out; everyone else who can play joins them.
+* Each player gets two more lines (`ballstats/arena_skills.py`): FG% by area, points per possession of his three most frequent play
+  types, usage and creation; what opponents shoot by distance with him as the nearest defender, the play types he defends,
+  contests, deflections and rebounding. Season totals at most 14 days old; small samples are left out.
+* `context_names` of a team lists the players its context lines name, so `blind_test.prompts` gives them labels. Fives carry full names
+  instead of the NBA's "J. McCain". Briefs frozen before V13 have no such list and still lose those lines.
+
+The brief of that game grows by about 12,000 characters (some 5,000 tokens), roughly 0.11 USD a game over 20 models and two rounds.

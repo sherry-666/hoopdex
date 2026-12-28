@@ -78,7 +78,7 @@ def test_tactics_failure_keeps_other_slate_evidence():
     with patch.object(arena_context, "cached_context", return_value={"BOS": ["zone"]}), \
             patch.object(ai_arena.guarding, "load", return_value=None), \
             patch.object(tactics, "load", side_effect=RuntimeError("missing")):
-        assert ai_arena.slate(MagicMock(), [game]) == dict(context={"BOS": ["zone"]}, tracked=None, tactics={})
+        assert ai_arena.slate(MagicMock(), [game]) == dict(context={"BOS": ["zone"]}, tracked=None, tactics={}, skills={})
 
 
 def test_shot_actions_use_pre_game_attempts_and_points_in_both_directions():

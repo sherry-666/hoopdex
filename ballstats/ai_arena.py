@@ -18,12 +18,12 @@ import requests
 from nba_api.stats.static import teams as nba_teams
 from psycopg.types.json import Jsonb
 
-from ballstats import arena_context, arena_profiles, arena_stats, arena_tactics, guarding, live, names, nba_injury, opportunity
+from ballstats import arena_context, arena_profiles, arena_skills, arena_stats, arena_tactics, guarding, live, names, nba_injury, opportunity
 
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v13"        # v13: rim defenders who can play or are missing, fives and defenders' play types reach the models
+PROMPT_VERSION = "v13"        # v13: everyone who can play, each with how he scores and what he allows; fives reach the models
                               # v11: ratings per 100 possessions count the same possessions for both teams, so the
                               # net rating follows the real scores
                               # v10: the players' own tracked matchups, in place of the averages of their player types,
@@ -189,7 +189,7 @@ def _injuries_snapshot(conn, game_id: str, team: str) -> tuple[list[dict], dict]
 
 def slate(conn, games: list[dict]) -> dict:
     """What the games of one day share, for build_brief: the teams' context lines and the season's tracked matchups."""
-    context, tracked, tactics = {}, None, {}
+    context, tracked, tactics, skills = {}, None, {}, {}
     if games:
         season, day = games[0]["season"], games[0]["game_date"]
         try:
@@ -207,12 +207,18 @@ def slate(conn, games: list[dict]) -> dict:
                 tactics = arena_tactics.load(conn, season, day)
         except Exception:
             log.exception("Optional play types unavailable")
-    return dict(context=context, tracked=tracked, tactics=tactics)
+        try:
+            with conn.transaction():
+                skills = arena_skills.load(conn, season, day)
+        except Exception:
+            log.exception("How each player scores and defends unavailable; leaving it out")
+    return dict(context=context, tracked=tracked, tactics=tactics, skills=skills)
 
 
 def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context: dict | None = None,
-                tracked: guarding.Season | None = None, phase: str = "final", tactics: dict | None = None) -> dict:
-    """context, tracked, tactics: from slate()."""
+                tracked: guarding.Season | None = None, phase: str = "final", tactics: dict | None = None,
+                skills: dict | None = None) -> dict:
+    """context, tracked, tactics, skills: from slate()."""
     day, season = game["game_date"], game["season"]
     inj = ((lambda t: _injuries_snapshot(conn, game["game_id"], t)) if injuries_from_snapshot
            else (lambda t: _injuries_now(conn, t, day)))
@@ -235,10 +241,12 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context:
         log.exception("Player profiles unavailable; using pregame boxes")
     matchups = arena_stats.matchups(conn, season, home["rotation"], away["rotation"])
     for team in (home, away):
-        shared = (context or {}).get(team["team"]) or dict(lines=[], names=[], rim=None)
-        line, named = arena_context.rim_line(shared["rim"], team["roster"]) if shared["rim"] else (None, [])
-        team["context"].extend(shared["lines"] + ([line] if line else []))
-        team["context_names"] = shared["names"] + named
+        shared = (context or {}).get(team["team"]) or dict(lines=[], names=[])
+        team["context"].extend(shared["lines"])
+        team["context_names"] = shared["names"]
+    for player in players:
+        if skills and skills.get(player["player_id"]):
+            player["skills"] = arena_skills.lines(skills[player["player_id"]])
     if tracked:
         matchups = tracked.between(home["rotation"], away["rotation"]) + matchups
         for team in (home, away):
@@ -262,6 +270,7 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context:
             "availability": availability,
             "official_rates": arena_stats.OFFICIAL_RATES[phase] if any(t["injury_source"]["official"] for t in (home, away)) else None,
             "tracked": dict(through=tracked.through.isoformat(), games=tracked.games) if tracked else None,
+            "skills": arena_skills.legend(skills.get(arena_skills.shot_zones.LEAGUE)) if skills else None,
             "matchups": matchups,
             "tactics": arena_tactics.render(tactics or {}, away, home),
             "date": day.isoformat(), "tipoff_utc": game["tipoff"].isoformat(), "season": season,
@@ -356,6 +365,7 @@ def render_prompt(b: dict) -> str:
                          + " | " + p.get("without", "-") + " | " + values(p.get("load7", [None])))
             if p.get("profile"):
                 lines.append(arena_profiles.render(p["profile"]))
+            lines.extend(p.get("skills", []))
         if t.get("tracked"):
             lines.extend(guarding.render(t["tracked"]))
         if t.get("opportunities"):
@@ -374,7 +384,7 @@ def render_prompt(b: dict) -> str:
     h, a = b["home"]["team"], b["away"]["team"]
     legend = (arena_profiles.LEGEND + "\n" if any(p.get("profile") for side_name in ("home", "away")
                                                   for p in b[side_name]["rotation"]) else "")
-    legend += guarding.legend(b["tracked"]) if b.get("tracked") else ""
+    legend += (b.get("skills") or "") + (guarding.legend(b["tracked"]) if b.get("tracked") else "")
     h2h = "; ".join(map(meeting_line, b["head_to_head"])) or "none yet"
     if any(g.get("changes") for g in b["head_to_head"]):
         h2h += (". In brackets: differences from the players listed above. "
