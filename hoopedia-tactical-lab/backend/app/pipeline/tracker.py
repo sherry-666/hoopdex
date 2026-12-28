@@ -23,6 +23,7 @@ from scipy.signal import savgol_filter
 
 from app.pipeline.court_calibration import project_point_to_court, standardize_offense_right
 from app.pipeline.detector import Detection
+from app.pipeline.jersey_color import JerseyColorModel, chest_pixels
 
 
 def _extract_torso_features(
@@ -179,6 +180,7 @@ class TrackPoint:
     direction_deg: float | None = None
     action_tag: str | None = None
     action_score: float = 0.0
+    team_vote: int | None = None  # 0 or 1 from JerseyColorModel, None when the jersey is not clear
 
 
 @dataclass
@@ -198,6 +200,19 @@ class ActiveTrack:
     referee_votes: int = 0
     player_votes: int = 0
 
+    @property
+    def team(self) -> int | None:
+        """The team this track has worn so far, or None while that is not clear."""
+        votes = [p.team_vote for p in self.points if p.team_vote is not None]
+        ones = sum(votes)
+        if len(votes) < 3 or max(ones, len(votes) - ones) < 0.67 * len(votes):
+            return None
+        return int(ones * 2 > len(votes))
+
+
+def _other_team(a: int | None, b: int | None) -> bool:
+    return a is not None and b is not None and a != b
+
 
 class ByteTrackReID:
     """Two-stage ByteTrack + CIELAB/HSV Appearance Re-ID multi-object player tracker."""
@@ -209,7 +224,9 @@ class ByteTrackReID:
         low_conf: float = 0.16,
         max_lost_seconds: float = 2.0,
         max_interp_gap_seconds: float = 1.2,
+        jersey_colors: JerseyColorModel | None = None,
     ) -> None:
+        self.jersey_colors = jersey_colors
         self.high_conf = high_conf
         self.low_conf = low_conf
         self.max_lost_seconds = max_lost_seconds
@@ -291,13 +308,20 @@ class ByteTrackReID:
         high_dets = [person_dets[i] for i in high_indices]
         low_dets = [person_dets[i] for i in low_indices]
 
+        def team_of(d: Detection) -> int | None:
+            if self.jersey_colors is None or d.label == "referee":
+                return None
+            return self.jersey_colors.vote(chest_pixels(frame, d.bbox, scale_to_orig))
+
+        high_teams, low_teams = [team_of(d) for d in high_dets], [team_of(d) for d in low_dets]
+        track_teams = [t.team for t in self.active]
         high_feats_labs = [_extract_torso_features(frame, d.bbox, scale_to_orig, med_h) for d in high_dets]
         high_isolated = [self._is_isolated(idx, person_dets, med_h) for idx in high_indices]
 
         matched_track_idxs: set[int] = set()
         matched_high_idxs: set[int] = set()
-        # Keep matched boxes & labs this frame to suppress same-person double-box spawns
-        matched_this_frame: list[tuple[tuple[float, float, float, float], np.ndarray | None]] = []
+        # Keep matched boxes, labs & teams this frame to suppress same-person double-box spawns
+        matched_this_frame: list[tuple[tuple[float, float, float, float], np.ndarray | None, int | None]] = []
 
         # Stage 1: Match active tracks to high-confidence detections (IoU + CIELAB/HSV Re-ID + foot proximity)
         if self.active and high_dets:
@@ -307,6 +331,8 @@ class ByteTrackReID:
                 p_foot = ((pb[0] + pb[2]) / 2.0, pb[3])
                 p_h = max(20.0, pb[3] - pb[1])
                 for di, det in enumerate(high_dets):
+                    if _other_team(track_teams[ti], high_teams[di]):
+                        continue
                     iou = _bbox_iou(pb, det.bbox)
                     app_c, delta_e = _appearance_cost(tr.appearance, tr.jersey_lab, high_feats_labs[di][0], high_feats_labs[di][1])
                     # Hard cross-team jersey gate once clean color is established (prevents Blue↔White screen swaps)
@@ -331,9 +357,9 @@ class ByteTrackReID:
                     matched_high_idxs.add(int(c))
                     feat, lab = high_feats_labs[c]
                     self._apply_match(
-                        tr_r, high_dets[c], feat, lab, high_isolated[c], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes
+                        tr_r, high_dets[c], feat, lab, high_isolated[c], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, high_teams[c]
                     )
-                    matched_this_frame.append((high_dets[c].bbox, tr_r.jersey_lab))
+                    matched_this_frame.append((high_dets[c].bbox, tr_r.jersey_lab, tr_r.team))
 
         # Stage 2 (ByteTrack): Match remaining tracks to low-confidence occluded detections via IoU + Re-ID + proximity
         unmatched_tracks = [i for i in range(len(self.active)) if i not in matched_track_idxs]
@@ -348,6 +374,8 @@ class ByteTrackReID:
                 p_h = max(20.0, pb[3] - pb[1])
                 max_fdist2 = 1.05 if tr.missed_seconds > 0.15 else 0.72
                 for di, det in enumerate(low_dets):
+                    if _other_team(track_teams[ti], low_teams[di]):
+                        continue
                     iou = _bbox_iou(pb, det.bbox)
                     app_c, delta_e = _appearance_cost(tr.appearance, tr.jersey_lab, low_feats_labs[di][0], low_feats_labs[di][1])
                     dl_raw2 = abs(float(tr.jersey_lab[0]) - float(low_feats_labs[di][1][0])) if (tr.jersey_lab is not None and low_feats_labs[di][1] is not None) else 0.0
@@ -366,9 +394,9 @@ class ByteTrackReID:
                     matched_track_idxs.add(ti)
                     feat, lab = low_feats_labs[di]
                     self._apply_match(
-                        tr_t, low_dets[di], feat, lab, low_isolated[di], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes
+                        tr_t, low_dets[di], feat, lab, low_isolated[di], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, low_teams[di]
                     )
-                    matched_this_frame.append((low_dets[di].bbox, tr_t.jersey_lab))
+                    matched_this_frame.append((low_dets[di].bbox, tr_t.jersey_lab, tr_t.team))
 
         # Age unmatched tracks
         still_active: list[ActiveTrack] = []
@@ -390,7 +418,9 @@ class ByteTrackReID:
             feat, lab = high_feats_labs[di]
             det_h = max(12.0, det.bbox[3] - det.bbox[1])
             is_dup = False
-            for mbox, mlab in matched_this_frame:
+            for mbox, mlab, mteam in matched_this_frame:
+                if _other_team(mteam, high_teams[di]):
+                    continue
                 de = _lab_distance(lab, mlab)
                 if de < 26.0:
                     m_foot = ((mbox[0] + mbox[2]) / 2.0, mbox[3])
@@ -409,9 +439,9 @@ class ByteTrackReID:
                 clean_color_hits=1 if (high_isolated[di] and lab is not None) else 0,
             )
             self._next_id += 1
-            self._record_point(tr, det, timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes)
+            self._record_point(tr, det, timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, high_teams[di])
             self.active.append(tr)
-            matched_this_frame.append((det.bbox, tr.jersey_lab))
+            matched_this_frame.append((det.bbox, tr.jersey_lab, high_teams[di]))
 
     def _apply_match(
         self,
@@ -426,6 +456,7 @@ class ByteTrackReID:
         scale_to_orig: float,
         number_dets: list[Detection] | None = None,
         other_boxes: list[tuple[float, float, float, float]] | None = None,
+        team_vote: int | None = None,
     ) -> None:
         tr.kf.update(det.bbox)
         # Only update jersey appearance when player is NOT overlapping another player (prevents screen pollution)
@@ -451,7 +482,7 @@ class ByteTrackReID:
         tr.missed_seconds = 0.0
         tr.hits += 1
         tr.last_timestamp = timestamp
-        self._record_point(tr, det, timestamp, frame_index, frame, scale_to_orig, number_dets, other_boxes)
+        self._record_point(tr, det, timestamp, frame_index, frame, scale_to_orig, number_dets, other_boxes, team_vote)
 
     def _record_point(
         self,
@@ -463,6 +494,7 @@ class ByteTrackReID:
         scale_to_orig: float,
         number_dets: list[Detection] | None = None,
         other_boxes: list[tuple[float, float, float, float]] | None = None,
+        team_vote: int | None = None,
     ) -> None:
         fx, fy = det.foot_point
         if det.label == "referee":
@@ -480,6 +512,7 @@ class ByteTrackReID:
                 observation_state="observed",
                 action_tag=det.action_tag,
                 action_score=det.action_score,
+                team_vote=team_vote,
             )
         )
         h_f, w_f = frame.shape[:2]
@@ -565,7 +598,7 @@ class ByteTrackReID:
             for existing in merged:
                 e_end = existing.points[-1]
                 dt = c_start.timestamp - e_end.timestamp
-                if not (0.01 < dt <= 1.50):
+                if not (0.01 < dt <= 1.50) or _other_team(existing.team, cand.team):
                     continue
                 e_h = max(20.0, e_end.bbox[3] - e_end.bbox[1])
                 if min(c_h, e_h) / max(c_h, e_h) < 0.65:
@@ -618,7 +651,7 @@ class ByteTrackReID:
         for cand in merged:
             is_ghost = False
             for host in kept:
-                if len(host.points) <= len(cand.points):
+                if len(host.points) <= len(cand.points) or _other_team(host.team, cand.team):
                     continue
                 lab_d = _lab_distance(host.jersey_lab, cand.jersey_lab)
                 dl_ghost = (

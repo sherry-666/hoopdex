@@ -260,6 +260,7 @@ def classify_shot_type(
     is_putback: bool,
     rim_pixel_y: float | None = None,
     is_rim_finish: bool = False,
+    can_be_dunk: bool = True,
 ) -> str:
     """Classify independent NBA Shot Type from kinematics, native detector pose, and catch history."""
     if is_putback:
@@ -278,12 +279,12 @@ def classify_shot_type(
     if (has_layup or is_rim_finish) and d <= 10.5:
         if time_since_catch_s is not None and time_since_catch_s <= 0.65 and d <= 8.5 and (near_rim_elev or is_rim_finish):
             return "Alley-Oop"
-        if d <= 8.8 and near_rim_elev:
+        if d <= 8.8 and near_rim_elev and can_be_dunk:
             return "Dunk"
         return "Driving Layup"
 
     if shot_zone == "Restricted Area" or (d <= 6.8 and not has_jumper):
-        if d <= 6.5 and near_rim_elev and (speed_to_hoop >= 3.0 or avg_spd >= 4.5):
+        if d <= 6.5 and near_rim_elev and can_be_dunk and (speed_to_hoop >= 3.0 or avg_spd >= 4.5):
             return "Dunk"
         if speed_to_hoop >= 3.5 or avg_spd >= 5.0:
             return "Driving Layup"
@@ -304,6 +305,25 @@ def classify_shot_type(
     if time_since_catch_s is not None and time_since_catch_s <= 1.45 and (travel_since_catch_ft is None or travel_since_catch_ft <= 5.0):
         return "Catch and Shoot"
     return "Pull-Up"
+
+
+def _ball_can_be_dunked(detections_by_ts: dict[float, list[Detection]], release_ts: float) -> bool:
+    """False when the ball is seen around the release, but never at the rim: then it did not leave the hands there."""
+    seen = False
+    for ts, dets in detections_by_ts.items():
+        if not -0.15 <= ts - release_ts <= 0.35:
+            continue
+        if any(d.label == "ball_in_basket" for d in dets):
+            return True
+        rim = max((d for d in dets if d.label == "rim"), key=lambda d: d.score, default=None)
+        balls = [d for d in dets if d.label == "basketball" and d.score >= 0.4]
+        if rim is None or not balls:
+            continue
+        seen = True
+        size = max(8.0, rim.bbox[2] - rim.bbox[0])
+        if any(abs(b.center[0] - rim.center[0]) <= 1.4 * size and abs(b.center[1] - rim.center[1]) <= 1.4 * size for b in balls):
+            return True
+    return not seen
 
 
 def recognize_layer2_actions(
@@ -347,10 +367,36 @@ def recognize_layer2_actions(
     dedup_shots: list[BallEvent] = []
     for s in raw_shots:
         if dedup_shots and s.actor_track_num == dedup_shots[-1].actor_track_num and (s.start_time - dedup_shots[-1].start_time) <= 0.65:
-            if s.confidence > dedup_shots[-1].confidence:
+            last = dedup_shots[-1]
+            if ("flight traced" in s.evidence, s.confidence) > ("flight traced" in last.evidence, last.confidence):
                 dedup_shots[-1] = s
             continue
         dedup_shots.append(s)
+
+    def bib_after(se: BallEvent, dist_ft: float | None) -> list[float]:
+        """Scores of the ball-in-basket sightings that this shot can have caused."""
+        # a 24ft jumper takes >=0.70s; a close rim layup can drop in 0.0-0.25s!
+        min_dt = -0.15 if (dist_ft is not None and dist_ft <= 7.5) else (0.55 if (dist_ft is not None and dist_ft >= 16.0) else 0.25)
+        t_rel, t_end = float(se.start_time), float(se.end_time)
+        return [sc for tb, sc in bib_hits if (t_rel + min_dt) <= tb <= (max(t_end, t_rel + 1.45) + 0.95)]
+
+    def seen_going_in(se: BallEvent) -> int:
+        evidence = (se.evidence or "").lower()
+        if "net drop-through observed" in evidence:
+            return 3
+        hoop = left_hoop if offensive_direction == "left" else right_hoop
+        dist = None if se.court_x is None or se.court_y is None else math.hypot(se.court_x - hoop[0], se.court_y - hoop[1])
+        hits = bib_after(se, dist)
+        if hits and "flight traced" in evidence:
+            return 2
+        return 1 if len(hits) >= 2 or max(hits, default=0.0) >= 0.5 else 0
+
+    # The scoreboard tells that a shot went in, not which one. It is the one best seen going in, and what comes
+    # after it is a dead ball. Without any sighting it is the last shot.
+    if offensive_score_delta in (2, 3) and dedup_shots:
+        seen = [seen_going_in(s) for s in dedup_shots]
+        if max(seen) > 0:
+            dedup_shots = dedup_shots[: seen.index(max(seen)) + 1]
 
     recognized_shots: list[RecognizedShot] = []
     first_made_end_ts: float | None = None
@@ -431,6 +477,7 @@ def recognize_layer2_actions(
             is_putback=is_putback,
             rim_pixel_y=rim_med_y,
             is_rim_finish=is_rim_fin,
+            can_be_dunk="flight traced" not in (se.evidence or "") and _ball_can_be_dunked(detections_by_ts, t_rel),
         )
         # Reconcile slight broadcast foot-projection overshoot on rim-attacking layups/dunks
         # (e.g. Driving Layup takeoff at y=33.4ft, 0.4ft outside paint box, is Paint (Non-RA), not Mid-Range!)
@@ -449,13 +496,7 @@ def recognize_layer2_actions(
         shot_made: bool | None = None
         points: int | None = None
         outcome_ev = "outcome unverified"
-        # Physically plausible minimum flight time before ball-in-basket can confirm this shot
-        # (a 24ft jumper takes >=0.70s; a close rim layup can drop in 0.0-0.25s!)
-        min_bib_dt = -0.15 if (dist_ft is not None and dist_ft <= 7.5) else (0.55 if (dist_ft is not None and dist_ft >= 16.0) else 0.25)
-        bib_window = [
-            sc for (tb, sc) in bib_hits
-            if (t_rel + min_bib_dt) <= tb <= (max(t_end, t_rel + 1.45) + 0.95)
-        ]
+        bib_window = bib_after(se, dist_ft)
         reb_after = next(
             (r for r in raw_rebounds if (t_end - 0.10) <= r.start_time <= (t_end + 2.4)),
             None,
@@ -483,10 +524,17 @@ def recognize_layer2_actions(
                         shot_zone = "Corner Three"
                     else:
                         shot_zone = "Above Break Three"
+            elif points == 2 and is_3pt:
+                is_3pt = False
+                shot_zone = "Mid-Range"
         elif is_blocked:
             shot_made = False
             points = 0
             outcome_ev = f"blocked by defender #{blocked_by}"
+        elif offensive_score_delta in (2, 3):
+            shot_made = False
+            points = 0
+            outcome_ev = "missed -> the points came from a later shot"
         elif bib_window and (reb_after is None or max(bib_window) >= 0.54 or len(bib_window) >= 3):
             shot_made = True
             points = 3 if is_3pt else 2
@@ -616,7 +664,8 @@ def recognize_layer2_actions(
     # Drop false closeout block events on shots that were confirmed MADE (e.g. scorebug +2/+3!)
     cleaned_blocks = [
         b for b in raw_blocks
-        if not any(
+        if not (first_made_end_ts is not None and b.start_time >= first_made_end_ts + 0.15)
+        and not any(
             rs.shot_made is True and rs.shooter_track_num == b.target_track_num and abs(b.start_time - rs.timestamp) <= 0.70
             for rs in recognized_shots
         )
@@ -1179,6 +1228,10 @@ def build_action_sequence(
                 )
             )
 
+    # The play is over once the scoring shot is in the air
+    scored_at = min((float(e["start_time"]) for e in events if e.get("event_type") == "shot" and e.get("shot_made") is True), default=None)
+    if scored_at is not None:
+        steps = [s for s in steps if s.start_time <= scored_at + 0.05]
     steps.sort(key=lambda s: (round(s.start_time, 3), _ACTION_SORT_ORDER.get(s.action, 99), round(s.end_time, 3)))
     for idx_s, step in enumerate(steps, start=1):
         step.seq = idx_s

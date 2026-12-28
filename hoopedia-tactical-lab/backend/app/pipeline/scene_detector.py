@@ -159,12 +159,14 @@ def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> Sc
     quarter: str | None = None
     game_clock: str | None = None
     team_scores: list[tuple[str, int]] = []
+    period_at: tuple[float, float] | None = None
 
     for idx, (_cx, _cy, txt, _sc) in enumerate(tokens):
         if quarter is None:
             qm = QUARTER_RE.search(txt)
             if qm:
                 quarter = _normalize_quarter(qm.group(1))
+                period_at = (_cx, _cy)
         if game_clock is None and "-" not in txt:
             cm = CLOCK_MMSS_RE.search(txt) or CLOCK_DEC_RE.search(txt)
             if cm:
@@ -202,6 +204,15 @@ def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> Sc
             score_str = f"{t1} {s1} - {t2} {s2}"
             team_left, score_left = t1, s1
             team_right, score_right = t2, s2
+    elif not team_scores and period_at is not None and game_clock is not None:
+        # Scorebugs with team logos show only two numbers left of the period: [logo] 8 [logo] 3 1ST 10:10
+        numbers = [
+            int(txt) for cx, cy, txt, _sc in tokens
+            if cx < period_at[0] and abs(cy - period_at[1]) <= hud.shape[0] * 0.15 and SCORE_INT_RE.match(txt)
+        ]
+        if len(numbers) == 2 and max(numbers) <= 200:
+            score_left, score_right = numbers
+            score_str = f"{score_left} - {score_right}"
 
     signals = sum(1 for x in (quarter, game_clock, score_str) if x is not None)
     return ScorebugReading(

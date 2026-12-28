@@ -17,6 +17,7 @@ import numpy as np
 
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
+from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights
 from app.pipeline.tracker import ActiveTrack
 
 
@@ -261,6 +262,9 @@ def track_basketball_and_events(
     active_shot: dict[str, Any] | None = None
     locked_shots: list[dict[str, Any]] = []
     last_shot_end_ts: float = -10.0
+    offense_nums = {num for num, side in team_side_by_num.items() if side == "offense"}
+    rim_flights = find_rim_flights(detections_by_ts, players_at_ts, offense_nums)
+    flight_ball = {t: det for f in rim_flights for t, det in f.path.items()}
 
     for ts, _fidx, frame, scale_to_orig in frames:
         dt = 0.1 if last_ts is None else max(0.01, ts - last_ts)
@@ -401,6 +405,7 @@ def track_basketball_and_events(
                     ),
                 )[0]
 
+        chosen = flight_ball.get(ts, chosen)
         px: float | None = None
         py: float | None = None
         conf = 0.0
@@ -441,11 +446,25 @@ def track_basketball_and_events(
         # NEVER assign handler_num to bystanders standing under the flight path!
         # ------------------------------------------------------------------
         shot_flight_active_this_frame = False
+        flight = next((f for f in rim_flights if f.release_ts == ts), None)
+        if flight is not None:
+            if active_shot is not None and active_shot["shooter_num"] == flight.shooter_num:
+                active_shot["expected_flight_s"] = flight.arrival_ts - float(active_shot["release_ts"])
+                active_shot["reaches_rim"] = True
+                active_shot["net_drop_confirmed"] = flight.through_net
+                flight = None
+            else:
+                # The ball left other hands, or later, than the pose said: that pose was not the shot
+                active_shot = None
+                if locked_shots and flight.release_ts - float(locked_shots[-1]["end_ts"]) < 1.0 and not (
+                    locked_shots[-1]["rim_arrived"] or locked_shots[-1]["blocked_by"] is not None
+                ):
+                    locked_shots.pop()
         if active_shot is not None:
             elapsed = ts - float(active_shot["release_ts"])
             # 1. Early Exit: Blocked shot within 0.80s of release (native `shot_block` pose OR clean vertical block
             #    where ball reverses away from rim >= 54px while a defender is directly contesting the shooter/ball!)
-            if elapsed <= 0.80 and not active_shot["rim_arrived"]:
+            if elapsed <= 0.80 and not active_shot["rim_arrived"] and not active_shot["reaches_rim"]:
                 blk_def = None
                 nearest_def_px: tuple[int, float] | None = None
                 for tnum, bbox, pcx, pcy, atag, asc in frame_players:
@@ -498,7 +517,12 @@ def track_basketball_and_events(
             # and drops straight downward toward the floor (dribble) or stays inside the shooter's dribble
             # zone, abort the false shot lock immediately and restore `dribbling` (with ZERO cooldown so a
             # real shot 1-2s later locks cleanly!).
-            if active_shot is not None and not active_shot["rim_arrived"] and 0.15 <= elapsed <= 0.45:
+            if (
+                active_shot is not None
+                and not active_shot["rim_arrived"]
+                and not active_shot["reaches_rim"]
+                and 0.15 <= elapsed <= 0.45
+            ):
                 rel_py = active_shot.get("release_py")
                 min_fpy = active_shot.get("min_flight_py")
                 never_rose = (
@@ -716,15 +740,24 @@ def track_basketball_and_events(
 
         # Check NEW Shot-Release Trigger (enters Shot-Flight Lock starting on the NEXT frame so bystanders
         # standing under the ball arc cannot hijack handler_num or create false pass events!)
-        if not shot_flight_active_this_frame and active_shot is None and (ts - last_shot_end_ts) >= 0.45:
+        if flight is not None or (
+            not shot_flight_active_this_frame and active_shot is None and (ts - last_shot_end_ts) >= 0.45
+            and not any(f.arrival_ts <= ts <= f.settled_ts + 0.3 for f in rim_flights)  # still bouncing on the rim
+        ):
             trig_shooter: tuple[int, tuple[float, float, float, float], float, float, str, float] | None = None
+            if flight is not None:
+                shooter = next(p for p in frame_players if p[0] == flight.shooter_num)
+                kind = shooter[4] if shooter[4] in SHOT_POSES else "kinematic_shot"
+                trig_shooter = (shooter[0], shooter[1], *flight.shooter_xy, kind, 0.85)
             # Trigger 1: Strong native jump_shot / layup_dunk on an offensive player
-            for tnum, bbox, pcx, pcy, atag, asc in frame_players:
+            for tnum, bbox, pcx, pcy, atag, asc in frame_players if flight is None else ():
                 if team_side_by_num.get(tnum) != "offense" or pcx is None or pcy is None:
                     continue
                 if atag not in ("jump_shot", "layup_dunk"):
                     continue
                 d_hoop = math.hypot(pcx - default_target_hoop[0], pcy - default_target_hoop[1])
+                if has_native_basketball_detector and not ball_near_hands(detections_by_ts, ts, bbox):
+                    continue
                 # Hard basketball court-geometry gate: a layup/dunk cannot occur >14ft from the target basket,
                 # and a standard jump shot cannot occur >38ft away (prevents 75ft full-court phantom shot arrows
                 # during transition clips that start before a defensive rebound!).
@@ -827,7 +860,7 @@ def track_basketball_and_events(
                 # Respect offensive_direction when known; otherwise nearest hoop
                 hoop_use = default_target_hoop if offensive_direction in ("left", "right") else (left_hoop if d_left < d_right else right_hoop)
                 shot_dist = math.hypot(sx - hoop_use[0], sy - hoop_use[1])
-                exp_flight = max(0.48, min(1.55, 0.42 + 0.042 * shot_dist))
+                exp_flight = max(0.48, min(1.55, 0.42 + 0.042 * shot_dist)) if flight is None else flight.arrival_ts - ts
                 rel_ts_eff = max(frames[0][0], ts - 0.12) if rim_entry_immediate else ts
                 bib_imm = rim_entry_immediate and any(-0.15 <= (t_b - ts) <= 0.45 for t_b in ball_in_basket_ts)
                 init_rim_d = (
@@ -846,9 +879,10 @@ def track_basketball_and_events(
                     "action_kind": s_kind,
                     "confidence": s_conf,
                     "rim_arrived": rim_entry_immediate,
+                    "reaches_rim": flight is not None,
                     "rim_arrival_ts": ts if rim_entry_immediate else None,
                     "bib_confirmed": bib_imm,
-                    "net_drop_confirmed": False,
+                    "net_drop_confirmed": flight is not None and flight.through_net,
                     "blocked_by": None,
                     "block_ts": None,
                     "block_conf": 0.0,
@@ -999,6 +1033,20 @@ def track_basketball_and_events(
                 ball_frames[k].is_airborne_estimated = True
             continue
         runs.append((h, s_i, e_i))
+
+    # Nobody catches and passes on within a few frames: those are moments when the ball is seen next to someone else
+    k_r = 1
+    while k_r < len(runs) - 1:
+        before, (bh, bs, be), after = runs[k_r - 1][0], runs[k_r], runs[k_r + 1][0]
+        held_s = ball_frames[be].timestamp - ball_frames[bs].timestamp
+        released = any(ls["shooter_num"] == bh and bs <= ls["release_idx"] <= be + 1 for ls in locked_shots)
+        if before != bh != after and not released and held_s <= (0.35 if before == after else 0.15):
+            for k in range(bs, be + 1):
+                ball_frames[k].ball_handler_track_num = None
+            runs.pop(k_r)
+            k_r = max(1, k_r - 1)
+        else:
+            k_r += 1
 
     # Suppress impossible brief ping-pong handler glitches: A -> B (<=0.45s, >=15ft away, low avg conf <0.65) -> A
     # (prevents a 0.3s stray ball detection across the court from teleporting the ball 25ft away and right back!)
@@ -1201,6 +1249,8 @@ def track_basketball_and_events(
         )
         shot_conf = round(min(0.95, max(float(ls["confidence"]), 0.88 if bib_confirm else 0.78)), 4)
         ev_parts = [str(ls["action_kind"]).replace("_", " ")]
+        if ls.get("reaches_rim"):
+            ev_parts.append("ball flight traced to the rim")
         if ls.get("rim_arrived"):
             ev_parts.append("rim arrival tracked")
         if bib_confirm:

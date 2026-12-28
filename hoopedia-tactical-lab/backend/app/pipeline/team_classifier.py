@@ -375,6 +375,10 @@ def classify_tracks_by_team(
             d0 = np.linalg.norm(labs - c0, axis=1)
             d1 = np.linalg.norm(labs - c1, axis=1)
             labels = (d1 < d0).astype(int)
+            # The votes on the chest pixels decide where there are any; the average color is only a fallback
+            teams = {t.track_num: t.team for t in tracks}
+            voted = [teams[n] is not None for n in on_court_nums]
+            labels = np.array([teams[n] if v else int(lbl) for n, v, lbl in zip(on_court_nums, voted, labels)])
             # Physical 5-per-team CONCURRENT cap balance: basketball has at most 5 active players per team at
             # any timestamp. Evaluate true concurrent occupancy (never fooled by sequential split tracks!) and
             # only flip genuinely borderline excess tracks (small LAB margin) so clear white/dark players never flip.
@@ -402,7 +406,10 @@ def classify_tracks_by_team(
                             if len(act_over) > 5 and len(act_under) < 5 and len(act_over) > len(worst_over_idxs):
                                 worst_over_idxs = act_over
                         if len(worst_over_idxs) > 5:
-                            cand_i = min(worst_over_idxs, key=lambda i: float(abs(d1[i] - d0[i])))
+                            unsure = [i for i in worst_over_idxs if not voted[i]]
+                            if not unsure:
+                                continue
+                            cand_i = min(unsure, key=lambda i: float(abs(d1[i] - d0[i])))
                             if float(abs(d1[cand_i] - d0[cand_i])) <= max_flip_margin:
                                 labels[cand_i] = under_lbl
                                 flipped_any = True
