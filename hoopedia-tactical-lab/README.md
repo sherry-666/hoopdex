@@ -1,0 +1,163 @@
+# Hoopedia Tactical Lab
+
+**本地优先、商业许可友好的篮球比赛视频战术重建与分析工作台**  
+*(Independent Basketball Video Reconstruction, 2D Animated Tactical Board & Layered Tactical Analytics Workstation — Standalone folder isolated from Hoopedia web & production DB)*
+
+> **当前里程碑（已合并至独立目录 `hoopedia-tactical-lab/`）**：
+> - **Layer 1（NBA 转播视频 → 零漂移二维动态战术板）已完成并通过 4 座不同配色 NBA 球馆实战验证**（Chase Center 黄、Crypto.com Arena 紫、Madison Square Garden 蓝、TD Garden 绿拼接木地板）：多球馆油漆区+同色底线白线切割自动标定、8 自由度投影 SIFT + 双向 smoothstep 全场快攻甩镜追踪、时空遮挡插补、观众/裁判过滤、严格 `≤5v5` 控员与防串队名单 OCR 绑定。
+> - **Layer 2（篮球基础动作识别 + 结构化动作序列）已完成并通过多球馆验证**：投篮飞行锁定（防旁观者劫持）、贴筐扣篮/上篮触发、纯运动学垂直盖帽识别、低于篮筐平面传球剔除、运球防噪防劫持锁、独立出手方式/出手区域解耦、同节延迟比分牌前瞻 + 篮网下落确认、时间顺序结构化动作序列 `ActionStep`（持球/传球/手递手/突破/空切/投篮/扣篮/盖帽/篮板/抢断），自动化回归测试 **40 / 40 全部通过**。
+> - **隔离安全**：未修改主站 `web/`、`ballstats/`、`Dockerfile`、`railway*.json` 或线上数据库，仅供本地运行与后续 Layer 3/4 迭代。
+
+---
+
+## 核心能力总览
+
+1. **真实视频 → 球场 Homography 标定 → 实时同步二维动态战术板（最高优先级）**
+   - 支持上传 `MP4 / MOV / MKV / WebM / AVI`，通过 `FFprobe` 自动解析分辨率、FPS、变帧率 (VFR)、编码器、总帧数与 PTS，并自动生成 H.264 浏览器可精准 seek 的代理视频。
+   - 严格基于真实检测、ByteTrack + Kalman + 外观 Re-ID 追踪、球场 Homography 标定（使用检测框底部中心双脚接地点，而非框中心）驱动二维动态战术板，绝不使用预设动画冒充识别结果，绝不为未标定或画面外球员虚构坐标。
+   - **单一视频主时钟同步**：二维战术板 Canvas 通过 `requestAnimationFrame` 直接读取 HTML5 `<video>.currentTime` 插值渲染，零双定时器漂移。
+   - **手动与自动球场标定**：提供左右分屏手动标定界面（4+ 不共线点、可拖动微调、实时重投影误差 px/ft、标准 NBA/FIBA 球场线条实时反投影叠加到原视频画面），以及基于球场木纹与线条的自动标定尝试 + 镜头运动补偿（ORB + RANSAC）。修改球场标定后自动重算二维坐标与下游战术规则，无需重新检测视频。
+2. **球队分类、多帧球衣 OCR 与无重检身份修正**
+   - 基于上衣区域 CIELAB/HSV 聚类的球队颜色分类 + 裁判/场外观众过滤。
+   - 集成 **RapidOCR (`rapidocr-onnxruntime`, Apache-2.0)** 多帧投票球衣号码识别 + 比赛名单匹配（支持手动、JSON 与 CSV 导入）。无法确认时明确展示匿名标签（如 `Blue #A1`），绝不靠跑位猜测真实姓名。
+   - 点击任意球员即可绑定真实姓名/号码/球队（无需重跑视频检测），并支持轨迹合并、拆分与 ID 交换修复。
+3. **手动战术编辑器（人工修正与原始检测严格分离）**
+   - 支持暂停拖动球员/篮球修正坐标、新增/删除目标、绘制跑位箭头/传球箭头、标记掩护、圈出防守漏洞、添加文字注释，以及数据库级 Undo/Redo。
+4. **纯本地自研战术解读引擎（零 LLM 离线运行 + 可选 Gemini 二审）**
+   - **事件图谱复合规则引擎 + 教练级 NLG 战报（零 API 费用，离线可用）**：基于可配置阈值（`taxonomy/tactical_rules.json`）识别进攻 5 层（阵型 / 体系含 Chicago、Zoom、Pistol、Split、Stagger、Hammer、Spain P&R、Horns Action、Triangle Candidate / 无球掩护 Pin Down·Flare·Back·Cross Screen·Extra Pass·High-Low / Synergy 兼容终结推断 / 出手方式与区域）、防守 5 层（多帧人盯人 vs 联防 vs Box-and-One / 阵型 / 独立分离的绕掩护 `Over/Under` 与挡拆策略 `Drop/Switch/Hedge/Blitz` / 协防轮转含 `Tag the Roller`·`Closeout`·`X-Out Rotation` / 防守失误评估）及球员时序战术角色，直接输出带精确时间戳的分步教练复盘、关键优势来源与针对性攻防调整建议。
+   - **本地可训练轻量时空 ML 模型（`local_tactical_ml.py`，scikit-learn BSD-3-Clause）**：自动从 `tracks/*.parquet` 提取 48 维可解释时空几何特征（空间凸包面积、多帧对位稳定度、挡拆纵深差、协防收缩距离等），支持基于人工审核回合一键在本地 CPU 执行分层交叉验证训练与概率校准（Platt/Sigmoid，N≥24），模型越用越准且 100% 本地闭环。
+   - **可选 Google Gemini 多模态分析（`google-genai` 官方 SDK）**：默认作为次级可选二审工具，不配置 Key 也能完整运行全部核心流程。未配置 Key 时诚实提示未配置，绝不生成虚假模拟 AI 分析。
+   - **Human-in-the-Loop 人工审核**：所有人工修正与审核保存为独立版本，支持追溯与未来模型优化导出。
+5. **战术数据库、样本偏差防护与多格式导出**
+   - 完整 23 张 SQLAlchemy 数据表（本地 SQLite + 高频轨迹 Parquet；通过 `DATABASE_URL` 一键切换 PostgreSQL），预留 NBA `player_id / team_id / game_id` 与防数据泄漏时间戳（`earliest_prediction_available_at`）。
+   - **严格样本偏差隔离**：自动排除重复回放（`is_replay=True`）；集锦（`HIGHLIGHTS`）样本强制展示选择偏差警告，禁止输出正式 PPP / 赛季使用率；仅完整连续比赛且经人工审核的样本可进入正式效率统计。
+   - 支持导出：**二维战术板 MP4**、**原视频+战术板左右对比 MP4**、**PNG 截图**、**单回合/整场 JSON**、**坐标 CSV**、**统计 CSV**、**轨迹 Parquet** 与 **Markdown 报告**。
+
+---
+
+## 项目目录结构
+
+```text
+hoopedia-tactical-lab/
+├── start.sh                       # 一键启动脚本 (dev 双端口或 single 单服务)
+├── .env.example                   # 环境变量配置模板（API Key 仅保留在后端）
+├── backend/
+│   ├── requirements.txt           # 全商业友好依赖清单 (MIT / Apache-2.0 / BSD)
+│   └── app/
+│       ├── config.py              # 配置管理与硬件加速检测 (CUDA / Apple MPS / CPU)
+│       ├── database.py            # SQLAlchemy 2.0 引擎 (SQLite WAL / PostgreSQL)
+│       ├── models.py              # 全部 23 张领域数据表
+│       ├── schemas.py             # Pydantic 请求与响应模型
+│       ├── main.py                # FastAPI 应用与 SPA 静态托管
+│       ├── pipeline/              # 独立模块化处理管线
+│       │   ├── base.py            # 阶段进度、缓存、取消与模型版本记录
+│       │   ├── video_ingest.py    # FFprobe 解析、VFR 检测、安全 FFmpeg 代理转码
+│       │   ├── scene_detector.py  # HUD 遮罩镜头切分、比分牌/比赛时间 OCR、回放去重
+│       │   ├── court_calibration.py # NBA/FIBA 几何、RF-DETR 关键点 ONNX 标定器、HUD 遮罩自动标定与相机补偿
+│       │   ├── detector.py        # DEIM-M-640 & YOLOX-S-800 篮球 10 类 ONNX (Apache-2.0) + COCO/OpenCV 回退
+│       │   ├── tracker.py         # ByteTrack + 8维 Kalman + HSV Re-ID + Savitzky-Golay 平滑
+│       │   ├── team_classifier.py # 上衣 CIELAB 聚类 + 裁判/场外过滤
+│       │   ├── ocr_identity.py    # RapidOCR 多帧球衣号码投票与名单匹配
+│       │   ├── ball_tracker.py    # 篮球追踪、持球/传球/投篮状态机（空中估算标记）
+│       │   ├── tactical_rules.py  # 可配置 5 层攻防规则引擎与球员角色推断
+│       │   ├── gemini_service.py  # 官方 google-genai 多模态服务 + 预算/缓存控制
+│       │   ├── orchestrator.py    # 管线调度、单阶段重跑、标定重投影不重检
+│       │   ├── exporter.py        # 2D MP4 / 左右对比 MP4 / PNG / JSON / CSV / Parquet 导出
+│       │   ├── analytics.py       # Team DNA、Player Profile、回合库检索与偏差防护
+│       │   └── evaluation.py      # Section 25 量化验证指标 (mAP/IDF1/HOTA/p95/Macro-F1/Sync)
+│       └── routers/               # 7 个模块化 REST API 路由
+├── frontend/                      # React + TypeScript + Vite + Tailwind + Canvas 2D + Zustand + Recharts
+│   └── src/
+│       ├── components/
+│       │   ├── TacticalBoardCanvas.tsx  # 60fps 视频时钟同步二维战术板 + 13种 Overlay + 手动编辑器
+│       │   ├── CalibrationModal.tsx     # 左右分屏手动标定 + 实时球场线条反投影
+│       │   └── UploadVideoModal.tsx     # 上传、来源偏差分类、球队配色与名单导入
+│       └── pages/
+│           ├── DashboardPage.tsx        # 仪表盘
+│           ├── WorkspacePage.tsx        # 视频分析主工作台
+│           ├── LibraryPage.tsx          # 回合战术库
+│           ├── TeamDnaPage.tsx          # 球队战术 DNA
+│           └── PlayerProfilePage.tsx    # 球员战术画像
+├── taxonomy/
+│   ├── tactical_taxonomy.json     # 完整中英文分层战术分类定义
+│   └── tactical_rules.json        # 可配置几何/速度/时长阈值库
+├── schemas/
+│   └── tactical_analysis.schema.json    # 严格结构化输出 JSON Schema
+├── prompts/
+│   └── gemini_system_prompt.md    # Gemini 多模态战术分析师系统提示词
+├── docs/
+│   ├── API.md                     # REST API 与 Hoopedia 集成契约
+│   ├── MODEL_LICENSES.md          # 代码、模型权重与数据商业许可证审计
+│   └── COST_ESTIMATES.md          # 各阶段运行成本预估与零成本替代方案
+├── scripts/
+│   ├── init_db.py                 # 数据库初始化脚本
+│   ├── download_models.py         # Apache-2.0 篮球专用 DEIM-M-640 / YOLOX-S-800 ONNX 下载器
+│   ├── colab_train_court_keypoints.ipynb # 免费 Colab T4 训练 Apache-2.0 RF-DETR 球场关键点 ONNX 笔记本
+│   └── generate_demo_video.py     # 含精确真值标定的 Horns 挡拆演示视频生成器
+└── tests/                         # 端到端自动化测试套件
+```
+
+---
+
+## 快速启动
+
+### 1. 环境准备（首次安装）
+
+要求：Python 3.11+（推荐 3.12）、Node.js 18+、`ffmpeg` 与 `ffprobe`。
+
+```bash
+cd hoopedia-tactical-lab
+
+# 1) 创建 Python 虚拟环境并安装后端依赖
+uv venv --python 3.12 backend/.venv
+uv pip install --python backend/.venv/bin/python -r backend/requirements.txt
+
+# 2) 下载商业友好的篮球专用 ONNX 权重 (DEIM-M-640 + YOLOX-S-800, Apache-2.0 / CC BY 4.0)
+backend/.venv/bin/python scripts/download_models.py --variant basketball
+
+# 3) 安装前端依赖
+npm --prefix frontend install
+
+# 4) 初始化数据库与配置文件
+cp .env.example .env
+backend/.venv/bin/python scripts/init_db.py
+```
+
+### 2. 一键启动
+
+```bash
+# 开发模式（后端 :8010 + 前端热重载 :5175）
+./start.sh
+
+# 或单服务生产构建模式（访问 http://127.0.0.1:8010）
+./start.sh single
+```
+
+### 3. 运行自动化测试
+
+```bash
+backend/.venv/bin/pytest -v tests/
+```
+
+---
+
+## 商业许可证与合规说明
+
+完整审计见 [docs/MODEL_LICENSES.md](docs/MODEL_LICENSES.md)。  
+默认技术栈严格避开 **Ultralytics AGPL-3.0** 与非商用模型权重：
+- 篮球目标检测默认采用 **DEIM-D-FINE-M Basketball 640 ONNX (`Apache-2.0`)**（Balanced/High）与 **YOLOX-S Basketball 800 ONNX (`Apache-2.0`)**（Fast），训练数据为 Roboflow `basketball-player-detection-3`（**`CC BY 4.0`**），推理引擎为 **ONNX Runtime (`MIT`)**；
+- 可选全自动球场关键点标定支持 **RF-DETR Keypoint (`Apache-2.0`)** + `basketball-court-detection-2`（`CC BY 4.0`），内置免费 Google Colab 一键训练与 ONNX 导出笔记本（`scripts/colab_train_court_keypoints.ipynb`）；
+- 多目标追踪为自研纯净 **ByteTrack (`MIT` 算法) + Kalman + CIELAB/HSV Re-ID**；
+- 球衣号码与转播比分牌 OCR 采用 **RapidOCR (`Apache-2.0`)**（PP-OCRv4 ONNX）；
+- 几何标定与视频渲染采用 **OpenCV (`Apache-2.0`)**；
+- Gemini SDK 采用官方 **`google-genai` (`Apache-2.0`)**（默认关闭，需明确配置密钥与云端上传确认）。
+
+---
+
+## 已知技术限制与未来迭代方向
+
+1. **自动球场关键点标定精度**：当前内置的自动标定基于 OpenCV 木纹分割与凸包四边形几何，在强烈反光球场、非常规球场涂装（如 NBA Cup 彩色地板）或剧烈局部特写镜头下可能无法达到置信度门槛（系统此时会诚实返回失败而非伪造坐标，请使用左右分屏 4 点手动标定 + ORB/RANSAC 镜头运动补偿）。未来引入专门在篮球转播图上训练的商业许可关键点检测网络（如 HRNet/RTMPose 关键点模型）可大幅提升全自动标定覆盖率。
+2. **篮球高空飞行三维高度与快速模糊**：单目转播摄像机无法仅靠地面 Homography 恢复篮球在空中的三维高度，因此在传球和投篮空中阶段仅提供显式标记为 `is_airborne_estimated=True` 的战术示意路径；极快长传或严重运动模糊帧仍可能漏检，可通过人工编辑器微调。
+3. **球衣号码 OCR 在远景广角下的可读性**：当球员高度低于 ~55 像素、背身遮挡或动作模糊时，RapidOCR 召回率下降，此时系统保留匿名标签等待人工一次绑定。
+4. **单回合战术判断置信度未校准**：当前规则引擎与 Gemini 返回的 `confidence` 为未校准自评分（`confidence_calibrated=false`），必须在使用 50–100+ 人工标注回合的验证集（`POST /api/evaluation/metrics`）完成评测校准后，才可映射为真实准确率。
+5. **暂未包含自动模型微调训练管线与自动跨比赛向量检索集群**：第一版专注高可靠性的本地二维重建、人工审核数据沉淀与结构化导出，所有人工审核版本均已结构化入库，可直接作为未来微调训练集。
