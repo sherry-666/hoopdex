@@ -139,6 +139,20 @@ backend/.venv/bin/python scripts/init_db.py
 backend/.venv/bin/pytest -v tests/
 ```
 
+### 4. 用真实回合评测准确率
+
+自动化测试只检查逻辑，不代表真实比赛上的准确率。要量准确率，需要有人看视频填标准答案：
+
+```bash
+# 生成 10 个回合的标注表（带下拉选项和填写说明）
+backend/.venv/bin/python scripts/possession_eval.py template labels.xlsx
+
+# 在工作台处理完同一段视频后打分，生成 labels.report.md 和 labels.report.json
+backend/.venv/bin/python scripts/possession_eval.py score labels.xlsx
+```
+
+标准答案必须由人填写，不能用模型的输出代替。
+
 ---
 
 ## 商业许可证与合规说明
