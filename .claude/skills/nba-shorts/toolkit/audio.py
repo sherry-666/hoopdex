@@ -70,15 +70,23 @@ def make(o):
         C=lambda k,dt=0,g=.55:fx.add(m[k]+dt/K,clack,g)
         H=lambda k,dt=0,g=.8:fx.add(m[k]+dt/K,thud,g)
         swish=norm(filt(R.standard_normal(int(.28*sr))*np.exp(-ax(.28)/.08),900,7000))
-        for k in("s2","s3","s4","s5","s6","s7"): fx.add(m[k]-.12/K,wipe(.62/K),.42)
+        for k in["s%d"%i for i in range(1,10)]: fx.add(m[k]-.12/K,wipe(.62/K),.42)
         n20=lambda k,n,g=.18,dt=.1,st=.018:[fx.add(m[k]+(dt+i*st)/K,clack,g) for i in range(n)]
-        fx.add(.0,thud,.8);H("flop",0,.9);fx.add(m["flop"]+.1,buzz,.14);S("lal",.7,0,.13);S("wol",.7,0,.13);H("both",0,.8);S("both",.2,0,.16);S("both",.2,.2,.16);fx.add(m["both"]+.2,buzz,.18);H("one",0,1.15)
-        S("s2",.8,0,.14);C("sev",-.2,.9);n20("sev",17,.16,.25,.03);S("none",.7,0,.13);H("six1",0,1.);[S("six1",.13,i*.1,.14) for i in range(6)];S("fb",.6,0,.12);fx.add(m["fb"]+.1,whoosh(.35),.25);H("p34",0,1.);fx.add(m["p34"],whoosh(.4),.35);H("p34",.5,.7)
-        S("s3",.6,0,.14);C("s3",.2,.8);n20("s3",9,.2,.25,.05);fx.add(m["dbl"]-.2,whoosh(.4),.4);C("dbl",.3,.8);S("dbl",.3,.6,.13);S("gives",.5,0,.14);S("whole",.45,0,.14);S("g14",.6,-.5,.12);H("g14",0,1.);H("g14",.9,.7);fx.add(m["back"],whoosh(.5),.4);S("back",.6,0,.12);[S("stay",.4,i*.14,.12) for i in range(4)];S("g4",.6,-.8,.12);H("g4",0,1.);H("t35",0,1.15);fx.add(m["t35"]+.05,ding,.35);S("t35",.5,.4,.12)
-        S("s4",.8,0,.14);C("s4",.35,.9);S("fou",1.1,0,.12);n20("fou",14,.16,.2,.04);S("avg",.3,.1,.14);H("six2",0,1.);[S("six2",.13,i*.09,.14) for i in range(6)];S("jump",.4,0,.13);S("rip",.4,0,.13);[S("st4",.2,i*.12,.13) for i in range(4)];S("m24",.8,-1.1,.12);H("m24",0,1.2);fx.add(m["m24"]+.05,buzz,.18);S("m24",.4,.4,.12)
-        S("s5",.8,0,.14);C("jm",-.75,.9);H("jm",-.1,.8);H("p31",0,1.1);fx.add(m["p31"]+.05,ding,.35);S("nob",.6,0,.14);C("nob",.05,.9);H("nob",.5,.8);S("lam",.6,0,.14);S("a4",.3,0,.14);H("a4",0,.8);S("p15",.7,-1,.12);H("p15",0,1.1);fx.add(m["p15"]+.05,ding,.35)
-        S("s6",.8,0,.14);C("gem",0,.9);S("gem",.35,1.1,.16);fx.add(m["gem"]+1.2/K,ding,.4);S("said",1.4,.2,.12);C("mx",0,.8);H("p29",0,1.1);fx.add(m["p29"]+.05,ding,.4)
-        S("s7",.8,.05,.14);H("th",0,.95);H("ro",0,.95);S("cta",.6,0,.16);H("cta",.55,.9)
+        B=lambda k,dt=0:fx.add(m[k]+dt/K,buzz,.18); G=lambda k,dt=0:fx.add(m[k]+dt/K,ding,.35); W=lambda k,dt=0:fx.add(m[k]+dt/K,swish,.4); Z=lambda k,dt=0:fx.add(m[k]+dt/K,whoosh(.45),.4)
+        fx.add(.0,thud,1.2);fx.add(.02,buzz,.2);H("hurt",0,1.4);W("hurt");H("four",0,1.);S("why",.9,0,.13);H("sec",0,1.2);G("sec",.05)
+        H("s6",.1,1.);n20("s6",14,.2,.6,.05);S("pick",.6,0,.13);H("elev",0,1.1);S("elev",.7,.7,.12);S("att",.8,.1,.13);H("none",0,1.2);B("none",.05);S("gob",.6,0,.14)
+        S("s1",.9,0,.14);C("big",0,.9);S("shut",1.2,0,.12);C("shut",.35,.9);H("fin",0,1.1);G("fin",.05);C("but",.1,.9);S("but",1.2,.2,.12);C("steph",0,.9);H("flip",0,1.2);B("flip",.05);S("more",.6,-.3,.12)
+        S("s2",1.,0,.14);S("no",.8,0,.12);H("cuts",0,1.1);G("cuts",.05);C("scr",.1,.9);S("scr",.9,.2,.12);H("one",.4,1.1);W("one",.3);H("lea",.6,.7)
+        S("s3",.6,0,.14);C("s3",.1,.8);C("s3",.2,.5);Z("s3",.5);H("open",0,1.1);G("open",.05);Z("step");Z("step",.7);H("empty",0,1.2);W("empty",.15)
+        S("s4",.9,0,.14);C("bas",0,.9);H("cut2",-.3,1.);S("cut2",.6,0,.12);C("gp",0,.9);n20("fifty",26,.12,-.2,.03);H("twel",.05,1.2);n20("twel",12,.3,-.1,.05);G("twel",.1);S("twel",.6,.7,.12)
+        S("s5",.8,0,.14);S("oct",1.1,-1.1,.12);C("six",-.4,.9);n20("six",16,.28,.05,.07);H("f44",0,1.2);W("f44");G("f44",.1);C("gob2",0,.9);S("min20",.6,0,.13);H("onep",0,1.1);B("onep",.05)
+        S("s7",1.,0,.14);C("elb",-.3,.9);S("elb",.8,.3,.12);H("prob",0,1.);S("with",.5,0,.12);n20("with",18,.15,.5,.05);H("e7",0,1.);G("e7",.05);S("wo",.5,0,.12);n20("wo",13,.15,.4,.05);H("f9",0,1.1);B("f9",.05)
+        S("s8",.6,0,.14);C("sits",0,.9);S("sits",.8,.5,.12);S("weap",.8,-.5,.12);H("gone",0,1.2);B("gone",.05);S("own",.8,0,.13);H("lean",.9,.8);H("p55",.7,.7)
+        sw_=lambda k,dt,g=.4:fx.add(m[k]+dt/K,swish,g)
+        [sw_(*x) for x in (("steph",1.05),("flip",1.15),("more",.75),("scr",2.15),("cut2",-.15))]
+        [sw_("no",.12+.62*i,.22) for i in range(5)]; [sw_("twel",.02+.115*i,.2) for i in range(12)]; [sw_("six",.5+.135*i,.2) for i in range(16)]
+        H("fin",-.05,1.2); H("oct",-1,1.2); B("oct",-1); H("weap",-.35,1.2)
+        H("s9",.05,1.);H("s9",.15,.8);S("s9",.6,.1,.14);S("cta",.5,0,.16);H("cta",.4,.9);G("cta",.45)
     v=np.zeros(len(bed.b))
     for c,off in zip(X["clips"],X["off"]):
         raw=subprocess.run(["ffmpeg","-v","error","-i",f"v_{c}.mp3","-af",f"atempo={K},highpass=f=70,acompressor=threshold=-26dB:ratio=3:attack=4:release=110,loudnorm=I=-16:TP=-1.5:LRA=7","-ar",str(sr),"-ac","1","-f","f32le","-"],capture_output=True).stdout
