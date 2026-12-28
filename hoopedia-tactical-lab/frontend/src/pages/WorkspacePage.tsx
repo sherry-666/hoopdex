@@ -26,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
+import { PlayBreakdowns } from '../components/PlayBreakdowns';
 import { ActionTimeline } from '../components/ActionTimeline';
 import { CalibrationModal } from '../components/CalibrationModal';
 import { TacticalBoardCanvas } from '../components/TacticalBoardCanvas';
@@ -261,6 +262,13 @@ export const WorkspacePage: React.FC = () => {
     }
     setCurrentTime(clamped);
     setHighlightedTrackIds(highlightIds ?? []);
+  };
+
+  const jumpToAction = (time: number, ids: string[]) => {
+    videoRef.current?.pause();
+    setLoopAB(s => ({ ...s, enabled: false }));
+    setSelectedTrackId(null);
+    seekTo(time, ids);
   };
 
   const togglePlay = () => {
@@ -543,6 +551,7 @@ export const WorkspacePage: React.FC = () => {
                   ['mp4_side_by_side', '原视频 + 战术板左右对比 MP4'],
                   ['png', '当前帧战术板 PNG'],
                   ['json', '当前回合结构化 JSON'],
+                  ['actions_json', '回合动作与配合 JSON'],
                   ['game_json', '整场比赛完整 JSON'],
                   ['coords_csv', '球员二维坐标 CSV'],
                   ['stats_csv', '战术统计汇总 CSV'],
@@ -615,7 +624,12 @@ export const WorkspacePage: React.FC = () => {
                 }}
                 onPlay={() => setIsPlaying(true)}
                 onPause={() => setIsPlaying(false)}
-                onEnded={() => setIsPlaying(false)}
+                onEnded={e => {
+                  if (loopAB.enabled && loopAB.a != null && loopAB.b != null && loopAB.a < loopAB.b) {
+                    e.currentTarget.currentTime = loopAB.a;
+                    e.currentTarget.play().catch(() => setIsPlaying(false));
+                  } else setIsPlaying(false);
+                }}
                 onClick={togglePlay}
                 className="h-full w-full cursor-pointer object-contain"
               />
@@ -893,14 +907,15 @@ export const WorkspacePage: React.FC = () => {
             </button>
           </div>
         </div>
-        <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang}
-          onJump={(time, ids) => {
-            videoRef.current?.pause();
-            setLoopAB(s => ({ ...s, enabled: false }));
+        <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang} onJump={jumpToAction} />
+        {tracking && <PlayBreakdowns tracking={tracking} lang={lang} onJump={jumpToAction}
+          onLoop={play => {
             setSelectedTrackId(null);
-            seekTo(time, ids);
+            seekTo(play.start_time);
+            setLoopAB({ enabled: true, a: play.start_time, b: Math.min(play.end_time, duration) });
+            videoRef.current?.play().catch(() => setIsPlaying(false));
           }}
-        />
+        />}
       </div>
 
       {/* 3-COLUMN ANALYTICAL WORKSPACE: Possessions+Tracks | Offense+Roles | Defense */}
@@ -1183,7 +1198,7 @@ export const WorkspacePage: React.FC = () => {
                       className="cursor-pointer rounded border border-slate-800 bg-slate-900/60 px-2 py-1.5 hover:border-cyan-500/60"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-100">{pr.player_name}</span>
+                        <span className="font-semibold text-slate-100">{tracking?.tracks.find(tr => tr.track_id === pr.track_id)?.display_name ?? pr.player_name}</span>
                         <span className={`rounded px-1.5 py-0.5 text-[10px] ${pr.side === 'offense' ? 'bg-blue-500/20 text-blue-300' : 'bg-rose-500/20 text-rose-300'}`}>
                           {pr.roles.map((r) => formatBilingualLabel(r)).join(' / ')}
                         </span>
