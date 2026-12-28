@@ -7,7 +7,7 @@ from statistics import mean, pstdev
 
 from nba_api.stats.static import teams
 
-from ballstats import shots
+from ballstats import names, opportunity, shots
 from ballstats.collector import result_rows
 
 ABBR = {t["id"]: t["abbreviation"] for t in teams.get_teams()}
@@ -126,9 +126,35 @@ def zones(body, day):
     return counts
 
 
+RIM_SHOTS = 30     # fewer shots defended inside 6 ft than this say nothing about a defender
+RIM_DEFENDERS = 2  # a team's busiest rim defenders given in the brief, besides any of them who is out
+
+
+def rim_line(rim, roster):
+    """How opponents shoot at the rim against a team's busiest rim defenders who can play, and against those they would
+    play behind who are out. rim: {player_id: (shots, made)} plus "league" and "date", from cached_context(); roster: the
+    team's players from arena_stats.rotation(). Returns the line and the names in it."""
+    rows = sorted(((*rim["players"][p["player_id"]], p["name"], p["status"]) for p in roster
+                   if rim["players"].get(p["player_id"], (0,))[0] >= RIM_SHOTS and p["name"] != "?"), reverse=True,
+                  key=lambda r: (r[0], r[2]))
+    out = lambda r: (r[3] or "").lower() in opportunity.OUT
+    can_play = [r for r in rows if not out(r)][:RIM_DEFENDERS]
+    missing = [r for r in rows[:RIM_DEFENDERS] if out(r)]
+    if not can_play and not missing:
+        return None, []
+    say = lambda group: ", ".join(f"{name}{f' [{status}]' if status else ''} {made/n:.1%} on {n} shots"
+                                  for n, made, name, status in group)
+    return (f"Rim defense, opponents' FG% inside 6 ft with him as the nearest defender (lower is better, league "
+            f"{rim['league']:.1%}, as of {rim['date']}): " + "; ".join(
+                label + (say(group) or "nobody with enough shots") for label, group in
+                (("can play: ", can_play), ("missing: ", missing)) if group or label == "can play: "),
+            [r[2] for r in can_play+missing])
+
+
 def cached_context(conn, season, day, sides):
-    """One pass per slate. Only dated events or pre-cutoff aggregates are eligible."""
-    notes = defaultdict(list)
+    """One pass per slate. Only dated events or pre-cutoff aggregates are eligible. Per team: `lines` for the brief, the
+    full `names` of the players in them (blind_test.prompts replaces them by labels), and `rim` for rim_line()."""
+    notes = defaultdict(lambda: dict(lines=[], names=[], rim=None))
     if not conn.execute("SELECT to_regclass('raw.raw_response')").fetchone()[0]:
         return notes
     chart = shots.season_chart(conn, season)
@@ -139,11 +165,11 @@ def cached_context(conn, season, day, sides):
                                       ("Mid-Range","mid"), ("Corner3","corner3"), ("Above the Break 3","arc3"))
                      if c[z] >= 15]
             if parts:
-                notes[team].append(f"Zones {side} share%/FG% (FGA): " + ", ".join(parts))
+                notes[team]["lines"].append(f"Zones {side} share%/FG% (FGA): " + ", ".join(parts))
             actions = [f"{a} {100*n/c['all']:.0f}/{c[a,'pts']/n:.2f} ({n})"
                        for a in (*ACTIONS, "other") if (n := c[a, "shots"]) >= 15]
             if actions:
-                notes[team].append(f"Shot actions {side} share%/points per FGA (FGA): " + ", ".join(actions))
+                notes[team]["lines"].append(f"Shot actions {side} share%/points per FGA (FGA): " + ", ".join(actions))
     finder = conn.execute("""SELECT body FROM raw.raw_response WHERE status='ok' AND endpoint='LeagueGameFinder'
         AND params->>'season_nullable'=%s AND params->>'season_type_nullable'='Regular Season'
         AND params->>'player_or_team_abbreviation'='T' ORDER BY fetched_at DESC LIMIT 1""", (season,)).fetchone()
@@ -177,9 +203,9 @@ def cached_context(conn, season, day, sides):
             line += f", wins after down 10 {sum(comeback)}/{len(comeback)}"
         if blown:
             line += f", losses after up 10 {sum(blown)}/{len(blown)}"
-        notes[team].append(line)
+        notes[team]["lines"].append(line)
     units = defaultdict(list)
-    defense, rim, space = defaultdict(list), defaultdict(list), defaultdict(Counter)
+    defense, rim, space = defaultdict(list), {}, defaultdict(Counter)
     for params, body, date in conn.execute("""SELECT params, body, (fetched_at AT TIME ZONE 'America/New_York')::date
         FROM raw.raw_response WHERE status='ok' AND params->>'season'=%s
         AND params->>'season_type_all_star'='Regular Season'
@@ -196,6 +222,11 @@ def cached_context(conn, season, day, sides):
                  AND params->>'type_grouping_nullable'='defensive'))""",
              (season, day-dt.timedelta(days=14), day, day, day)):
         for r in result_rows(body):
+            if params.get("defense_category"):    # every team's: they make the league average
+                n, made = r.get("FGA_LT_06") or 0, r.get("FGM_LT_06")
+                if made is not None and n > rim.get(r["CLOSE_DEF_PERSON_ID"], (0,))[0]:
+                    rim[r["CLOSE_DEF_PERSON_ID"]] = (n, made, date)
+                continue
             team = ABBR.get(r.get("TEAM_ID")) or r.get("TEAM_ABBREVIATION") or r.get("PLAYER_LAST_TEAM_ABBREVIATION")
             if team not in sides:
                 continue
@@ -204,9 +235,7 @@ def cached_context(conn, season, day, sides):
                 prefix = "CATCH_SHOOT" if measure == "CatchShoot" else "PULL_UP"
                 n, fg = r.get(prefix+"_FGA"), r.get(prefix+"_FG_PCT")
                 if n and fg is not None:
-                    notes[team].append(f"{measure} {n} FGA, {fg:.1%} FG ({date})")
-            if params.get("defense_category") and (r.get("FGA_LT_06") or 0) >= 30 and r.get("LT_06_PCT") is not None:
-                rim[team].append((r["FGA_LT_06"], r["PLAYER_NAME"], r["LT_06_PCT"], date))
+                    notes[team]["lines"].append(f"{measure} {n} FGA, {fg:.1%} FG ({date})")
             distance = params.get("close_def_dist_range_nullable")
             if distance and r.get("FGA") and r.get("FGM") is not None:
                 group = "open" if distance.startswith(("4-", "6+")) else "tight"
@@ -216,17 +245,27 @@ def cached_context(conn, season, day, sides):
                     defense[team].append((r["POSS"], r["PLAYER_NAME"], params["play_type_nullable"], r["PPP"], date))
                 continue
             if r.get("GROUP_NAME") and (r.get("MIN") or 0) >= 20 and r.get("NET_RATING") is not None:
-                units[team].append((r["MIN"], r["GROUP_NAME"], r["NET_RATING"], date))
+                units[team].append((r["MIN"], r["GROUP_ID"], r["NET_RATING"], date))
     for team, rows in defense.items():
-        notes[team].append("Defender play samples (PPP allowed): " + ", ".join(
-            f"{name} {play} {ppp:.2f}/{n} poss ({date})" for n,name,play,ppp,date in sorted(rows, reverse=True)[:2]))
-    for team, rows in rim.items():
-        n, name, fg, date = max(rows)
-        notes[team].append(f"Inside 6 ft defended by {name}: {fg:.1%} FG on {n} shots ({date})")
+        rows = sorted(rows, reverse=True)[:2]
+        notes[team]["lines"].append("Defender play samples (PPP allowed): " + ", ".join(
+            f"{name} {play} {ppp:.2f}/{n} poss ({date})" for n,name,play,ppp,date in rows))
+        notes[team]["names"] += [r[1] for r in rows]
+    if rim:
+        shared = dict(players={pid: r[:2] for pid, r in rim.items()}, date=max(r[2] for r in rim.values()).isoformat(),
+                      league=sum(r[1] for r in rim.values())/sum(r[0] for r in rim.values()))
+        for team in sides:
+            notes[team]["rim"] = shared
     for (team, group, date), c in space.items():
         if c["n"] >= 30:
-            notes[team].append(f"Player samples {group} shots: {c['made']}/{c['n']} FG ({date})")
-    for team, rows in units.items():
-        for minutes, names, net, date in sorted(rows, reverse=True)[:2]:
-            notes[team].append(f"Five as of {date}: {names} {minutes:.0f} min net/100 {net:+.1f}")
+            notes[team]["lines"].append(f"Player samples {group} shots: {c['made']}/{c['n']} FG ({date})")
+    # The NBA abbreviates the names of a five ("J. McCain"), which no label would replace: give them in full.
+    fives = [(team, minutes, [int(i) for i in ids.strip("-").split("-")], net, date) for team, rows in units.items()
+             for minutes, ids, net, date in sorted(rows, reverse=True)[:2]]
+    known = names.lookup(conn, {i for five in fives for i in five[2]}) if fives else {}
+    for team, minutes, ids, net, date in fives:
+        if all(i in known for i in ids):
+            five = [known[i] for i in ids]
+            notes[team]["lines"].append(f"Five as of {date}: {', '.join(five)} {minutes:.0f} min net/100 {net:+.1f}")
+            notes[team]["names"] += five
     return notes

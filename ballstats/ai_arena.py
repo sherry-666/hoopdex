@@ -23,7 +23,7 @@ from ballstats import arena_context, arena_profiles, arena_stats, arena_tactics,
 log = logging.getLogger("ballstats.ai_arena")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-PROMPT_VERSION = "v12"        # v12: play-type offense vs defense, rotation finishers and shot actions
+PROMPT_VERSION = "v13"        # v13: rim defenders who can play or are missing, fives and defenders' play types reach the models
                               # v11: ratings per 100 possessions count the same possessions for both teams, so the
                               # net rating follows the real scores
                               # v10: the players' own tracked matchups, in place of the averages of their player types,
@@ -235,7 +235,10 @@ def build_brief(conn, game: dict, injuries_from_snapshot: bool = False, context:
         log.exception("Player profiles unavailable; using pregame boxes")
     matchups = arena_stats.matchups(conn, season, home["rotation"], away["rotation"])
     for team in (home, away):
-        team["context"].extend((context or {}).get(team["team"], []))
+        shared = (context or {}).get(team["team"]) or dict(lines=[], names=[], rim=None)
+        line, named = arena_context.rim_line(shared["rim"], team["roster"]) if shared["rim"] else (None, [])
+        team["context"].extend(shared["lines"] + ([line] if line else []))
+        team["context_names"] = shared["names"] + named
     if tracked:
         matchups = tracked.between(home["rotation"], away["rotation"]) + matchups
         for team in (home, away):

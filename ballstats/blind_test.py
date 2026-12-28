@@ -24,8 +24,9 @@ def prompts(brief):
         # Free text can mention other teams, initials and non-rotation players.
         for p in t['injuries']:
             p['note'] = None
-        t['context'] = [line for line in t.get('context', [])
-                        if not line.startswith(('Five as of ', 'Defender play samples', 'Inside 6 ft defended by'))]
+        if 'context_names' not in t:    # briefs before v13 don't say whom these lines name, so nothing could hide them
+            t['context'] = [line for line in t.get('context', [])
+                            if not line.startswith(('Five as of ', 'Defender play samples', 'Inside 6 ft defended by'))]
         names = [p['name'] for p in t['rotation'] + t['injuries']]
         names += [s.split(' [')[0] for s in t['projected']]
         sit = t.get('if_sit') or dict(names=[], rows=[])
@@ -36,6 +37,7 @@ def prompts(brief):
                 names.append(r['evidence']['name'])
         for g in b.get('head_to_head', []):
             names += sum(((g.get('changes') or {}).get(t['team']) or {}).values(), [])
+        names += t.get('context_names', [])
         ids = {}
         for name in names:
             if not name or name == '?':

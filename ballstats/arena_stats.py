@@ -138,8 +138,9 @@ def rotation(rows, injuries, left=(), elsewhere=None):
             here = [r for r in history if (r["min"] or 0) > 0]
             line["joined"] = [here[0]["game_date"].isoformat() if here else None, len(here)]
         lines.append(line)
+    roster = [{k: p[k] for k in ("player_id", "name", "status")} for p in lines]
     starters = [name + (f" [{status}]" if status else "") for _, _, name, status in sorted(candidates, reverse=True)[:5]]
-    return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters,
+    return dict(efficiency=efficiency(boxes), last10_eff=efficiency(boxes[-10:]), projected=starters, roster=roster,
                 three_luck=three_luck(boxes, boxes[-10:]) if len(boxes) > 10 else None,
                 rotation=sorted(lines, key=lambda p: (-p["min"], p["player_id"]))[:8])
 
