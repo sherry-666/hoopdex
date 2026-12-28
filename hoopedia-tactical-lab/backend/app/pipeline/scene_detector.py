@@ -229,6 +229,37 @@ def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> Sc
     )
 
 
+def score_change_in_one_play(
+    starts: list[ScorebugReading], ends: list[ScorebugReading], *, offense_is_left: bool
+) -> tuple[int, int, int] | None:
+    """The first start and end that can belong to the same play, as (start index, end index, points of the offense).
+
+    The first or last frames of a clip can show the play before or after it. The defense does not score during a
+    play, so its score has to be the same in both.
+    """
+    for i, start in enumerate(starts):
+        for j, end in enumerate(ends):
+            if None in (start.score_left, start.score_right, end.score_left, end.score_right):
+                continue
+            if start.quarter and end.quarter and start.quarter != end.quarter:
+                continue
+            left, right = int(end.score_left) - int(start.score_left), int(end.score_right) - int(start.score_right)
+            offense, defense = (left, right) if offense_is_left else (right, left)
+            if defense == 0 and offense in (0, 2, 3):
+                return i, j, offense
+    return None
+
+
+def too_soon_to_score_again(start: ScorebugReading, later: ScorebugReading, play_s: float) -> bool:
+    """Whether so little game time passed after this play that a second basket of the same team is unlikely.
+
+    Then its new points come from this play, even if the other team scored as well in the meantime.
+    """
+    if start.clock_seconds is None or later.clock_seconds is None:
+        return False
+    return 0.0 <= start.clock_seconds - later.clock_seconds <= play_s + 35.0
+
+
 def _dhash(gray: np.ndarray, hash_size: int = 8) -> np.ndarray:
     small = cv2.resize(gray, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
     return (small[:, 1:] > small[:, :-1]).ravel()

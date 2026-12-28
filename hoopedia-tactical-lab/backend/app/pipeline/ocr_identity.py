@@ -37,7 +37,8 @@ def _get_rapidocr():
         return None
     try:
         from rapidocr_onnxruntime import RapidOCR
-        _OCR_ENGINE = RapidOCR()
+        # Broadcast text is never upside down. The step that turns text the right way up made 66 of 99 and 06 of 90.
+        _OCR_ENGINE = RapidOCR(use_cls=False)
     except Exception:
         _OCR_ENGINE = None
     return _OCR_ENGINE

@@ -291,6 +291,71 @@ def test_layer2_scorebug_3pt_reconciles_corner_three_and_rejects_halfcourt_pass(
 
 
 
+def test_holding_the_ball_up_to_pass_is_not_a_shot():
+    times = [round(i * 0.1, 1) for i in range(26)]
+    player = _mk_player(77, times, (270, 80, 330, 260), (70., 25.), action_by_k={k: ("jump_shot", 0.7) for k in range(3, 14)})
+    image = np.full((360, 640, 3), (25, 100, 220), np.uint8)
+    detections = {t: [Detection((560, 60, 590, 75), 0.9, 9, "rim"), Detection((293, 78, 307, 92), 0.7, 0, "basketball")] for t in times}
+    _, events = track_basketball_and_events(
+        [(t, k, image, 1.0) for k, t in enumerate(times)], detections, [player], {}, team_side_by_num={77: "offense"},
+        offensive_direction="right", has_native_basketball_detector=True)
+    assert [e for e in events if e.event_type == "shot"] == []
+
+
+def test_a_ball_caught_at_the_waist_is_not_an_alley_oop():
+    times = [round(i * 0.1, 1) for i in range(6)]
+    player = _mk_player(77, times, (270, 100, 330, 280), (84., 25.), action_by_k={5: ("layup_dunk", 0.7)})
+    events = [BallEvent("pass", 0.0, 0.2, 8, 77, 70., 20., 84., 25., True, 0.8, ""),
+              BallEvent("shot", 0.5, 0.9, 77, None, 84., 25., 88.75, 25., True, 0.8, "rim finish")]
+    types = []
+    for ball_y in (100, 200):
+        detections = {t: [Detection((320, 80, 360, 95), 0.9, 9, "rim"), Detection((293, ball_y - 7, 307, ball_y + 7), 0.7, 0, "basketball")]
+                      for t in times}
+        res = recognize_layer2_actions(tracks=[player], detections_by_ts=detections, ball_frames=[], ball_events=events,
+                                       team_side_by_num={77: "offense", 8: "offense"}, offensive_direction="right")
+        types.append(res.primary_shot.shot_type)
+    assert types[0] == "Alley-Oop" and types[1] == "Driving Layup"
+
+
+def _fly(ball_at: list[tuple[float, float]], pose_at: int | None = None):
+    """Shots and ball positions when the ball goes this way, with the rim at the right and one attacker at the left."""
+    times = [round(i * 0.1, 1) for i in range(len(ball_at))]
+    player = _mk_player(77, times, (270, 100, 330, 280), (76., 20.), action_by_k={pose_at: ("jump_shot", 0.7)} if pose_at else {})
+    detections = {t: [Detection((400, 80, 440, 95), 0.9, 9, "rim"), Detection((x - 7, y - 7, x + 7, y + 7), 0.7, 0, "basketball")]
+                  for t, (x, y) in zip(times, ball_at, strict=True)}
+    image = np.full((360, 640, 3), (25, 100, 220), np.uint8)
+    ball, events = track_basketball_and_events(
+        [(t, k, image, 1.0) for k, t in enumerate(times)], detections, [player], {}, team_side_by_num={77: "offense"},
+        offensive_direction="right", has_native_basketball_detector=True)
+    return [e for e in events if e.event_type in ("shot", "block")], ball
+
+
+def test_a_jump_pass_away_from_the_rim_is_not_a_shot():
+    held = [(300, 120)] * 5 + [(300, 95)]
+    away, _ = _fly(held + [(270 - 30 * i, 90) for i in range(6)], pose_at=5)
+    at_rim, _ = _fly(held + [(320, 70), (345, 55), (370, 50), (395, 60), (415, 80), (420, 100), (420, 130)], pose_at=5)
+    assert away == [] and [e.actor_track_num for e in at_rim] == [77]
+
+
+def test_moving_orange_things_do_not_replace_a_clear_ball():
+    import cv2
+    times = [round(i * 0.1, 1) for i in range(20)]
+    frames, detections = [], {}
+    for k, t in enumerate(times):  # the ball is hidden for a moment, and someone in orange walks by behind it
+        im = np.zeros((360, 640, 3), np.uint8)
+        cv2.circle(im, (270 + 9 * k, 150), 7, (18, 120, 245), -1)
+        if 4 <= k < 8:
+            detections[t] = []
+        else:
+            cv2.circle(im, (300, 160), 7, (18, 120, 245), -1)
+            detections[t] = [Detection((293, 153, 307, 167), 0.7, 0, "basketball")]
+        frames.append((t, k, im, 1.0))
+    ball, _ = track_basketball_and_events(
+        frames, detections, [_mk_player(77, times, (270, 80, 330, 260), (70., 25.))], {}, team_side_by_num={77: "offense"},
+        offensive_direction="right", has_native_basketball_detector=True)
+    assert all(abs(b.pixel_x - 300) < 10 for b, d in zip(ball, detections.values(), strict=True) if d)
+
+
 def test_paint_touch_followed_by_occlusion_is_not_a_shot():
     times = [round(i * 0.1, 1) for i in range(16)]
     player = _mk_player(41, times, (270, 80, 350, 280), (87., 25.))

@@ -50,6 +50,9 @@ _ACTION_SORT_ORDER: dict[str, int] = {
     "turnover": 10,
 }
 
+# The TV scorebug shows new points at the latest this long after the ball went in
+SCOREBUG_DELAY_S = 3.5
+
 _SHOT_TYPE_ZH: dict[str, str] = {
     "Catch and Shoot": "接球投篮",
     "Pull-Up": "急停跳投",
@@ -261,6 +264,7 @@ def classify_shot_type(
     rim_pixel_y: float | None = None,
     is_rim_finish: bool = False,
     can_be_dunk: bool = True,
+    can_be_alley_oop: bool = True,
 ) -> str:
     """Classify independent NBA Shot Type from kinematics, native detector pose, and catch history."""
     if is_putback:
@@ -277,7 +281,7 @@ def classify_shot_type(
 
     # 1. Rim finishes (Alley-Oop / Dunk / Driving Layup)
     if (has_layup or is_rim_finish) and d <= 10.5:
-        if time_since_catch_s is not None and time_since_catch_s <= 0.65 and d <= 8.5 and (near_rim_elev or is_rim_finish):
+        if can_be_alley_oop and time_since_catch_s is not None and time_since_catch_s <= 0.65 and d <= 8.5 and (near_rim_elev or is_rim_finish):
             return "Alley-Oop"
         if d <= 8.8 and near_rim_elev and can_be_dunk:
             return "Dunk"
@@ -326,6 +330,18 @@ def _ball_can_be_dunked(detections_by_ts: dict[float, list[Detection]], release_
     return not seen
 
 
+def _caught_at_the_rim(detections_by_ts: dict[float, list[Detection]], catch_ts: float, release_ts: float) -> bool:
+    """False when the ball is seen well below the rim between the catch and the shot, so it was brought up from there."""
+    for ts, dets in detections_by_ts.items():
+        if not catch_ts - 0.05 <= ts < release_ts - 0.05:
+            continue
+        rim = max((d for d in dets if d.label == "rim"), key=lambda d: d.score, default=None)
+        ball = max((d for d in dets if d.label == "basketball" and d.score >= 0.5), key=lambda d: d.score, default=None)
+        if rim and ball and ball.center[1] - rim.center[1] > 1.5 * (rim.bbox[2] - rim.bbox[0]):
+            return False
+    return True
+
+
 def recognize_layer2_actions(
     *,
     tracks: list[ActiveTrack],
@@ -338,8 +354,12 @@ def recognize_layer2_actions(
     offensive_direction: str = "right",
     court_standard: str = "NBA",
     offensive_score_delta: int | None = None,
+    score_unchanged_at: float | None = None,
 ) -> Layer2ActionResult:
-    """Run Layer-2 basketball action recognition on calibrated trajectories & shot-locked ball events."""
+    """Run Layer-2 basketball action recognition on calibrated trajectories & shot-locked ball events.
+
+    `score_unchanged_at` is the last time at which the scorebug still showed the offense's score from the start.
+    """
     track_by_num = {t.track_num: t for t in tracks}
     spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     L, W = float(spec["length"]), float(spec["width"])
@@ -391,10 +411,17 @@ def recognize_layer2_actions(
             return 2
         return 1 if len(hits) >= 2 or max(hits, default=0.0) >= 0.5 else 0
 
+    def missed_by_scorebug(se: BallEvent) -> bool:
+        return score_unchanged_at is not None and float(se.end_time) + SCOREBUG_DELAY_S <= score_unchanged_at
+
+    # Points that came long after the last shot belong to a play that this clip does not show
+    if dedup_shots and all(missed_by_scorebug(s) for s in dedup_shots):
+        offensive_score_delta = None
+
     # The scoreboard tells that a shot went in, not which one. It is the one best seen going in, and what comes
     # after it is a dead ball. Without any sighting it is the last shot.
     if offensive_score_delta in (2, 3) and dedup_shots:
-        seen = [seen_going_in(s) for s in dedup_shots]
+        seen = [0 if missed_by_scorebug(s) else seen_going_in(s) for s in dedup_shots]
         if max(seen) > 0:
             dedup_shots = dedup_shots[: seen.index(max(seen)) + 1]
 
@@ -478,6 +505,7 @@ def recognize_layer2_actions(
             rim_pixel_y=rim_med_y,
             is_rim_finish=is_rim_fin,
             can_be_dunk="flight traced" not in (se.evidence or "") and _ball_can_be_dunked(detections_by_ts, t_rel),
+            can_be_alley_oop=time_since_catch is None or _caught_at_the_rim(detections_by_ts, t_rel - time_since_catch, t_rel),
         )
         # Reconcile slight broadcast foot-projection overshoot on rim-attacking layups/dunks
         # (e.g. Driving Layup takeoff at y=33.4ft, 0.4ft outside paint box, is Paint (Non-RA), not Mid-Range!)
@@ -531,6 +559,10 @@ def recognize_layer2_actions(
             shot_made = False
             points = 0
             outcome_ev = f"blocked by defender #{blocked_by}"
+        elif missed_by_scorebug(se):
+            shot_made = False
+            points = 0
+            outcome_ev = f"missed -> scorebug unchanged {score_unchanged_at - t_end:.1f}s later"
         elif offensive_score_delta in (2, 3):
             shot_made = False
             points = 0

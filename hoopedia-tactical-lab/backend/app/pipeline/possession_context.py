@@ -78,8 +78,9 @@ def offense_evidence(
 ) -> float:
     """How well the current labels fit, from -1 (offense and defense are swapped) to 1 (they are right).
 
-    Two independent signs, averaged: the attacking team has the ball, and defenders stand between
-    their opponents and the basket, so the attacking team is farther from it.
+    Two independent signs: the attacking team has the ball, and defenders stand between their opponents
+    and the basket, so the attacking team is farther from it. A sign that changes from frame to frame
+    counts less: in the picture the ball is often as close to a defender as to the player who has it.
     """
     spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     hoop = (spec["hoop_offset"] if direction == "left" else spec["length"] - spec["hoop_offset"], spec["width"] / 2.0)
@@ -123,4 +124,4 @@ def offense_evidence(
             ball.append(1.0 if best == "offense" else -1.0)
 
     signs = [float(np.mean(s)) for s in (spacing, ball) if len(s) >= 5]
-    return float(np.mean(signs)) if signs else 0.0
+    return sum(s * abs(s) for s in signs) / sum(map(abs, signs)) if any(signs) else 0.0

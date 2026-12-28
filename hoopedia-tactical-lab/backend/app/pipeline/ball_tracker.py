@@ -17,8 +17,11 @@ import numpy as np
 
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
-from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights
+from app.pipeline.shot_flight import MAX_SPEED, SHOT_POSES, ball_near_hands, find_rim_flights, in_reach
 from app.pipeline.tracker import ActiveTrack
+
+CLEAR_BALL_SCORE = 0.5
+STILL_HELD_S = 0.6  # this long after the release of a real shot, the ball is away from the shooter's hands
 
 
 @dataclass
@@ -190,6 +193,18 @@ def _is_in_player_sneaker_zone(
         if (bx1 - 8.0 <= cx <= bx2 + 8.0) and (by2 - bh * 0.15 <= cy <= by2 + 8.0):
             return True
     return False
+
+
+def _flies_away_from_rim(
+    shot: dict[str, Any], ball: Detection | None, rim: tuple[float, float] | None, scale_to_orig: float
+) -> bool:
+    """Whether a supposed shot is a pass: the ball only gets farther from the rim after it left the hands."""
+    if ball is None or rim is None or ball.score < CLEAR_BALL_SCORE or shot["rim_arrived"] or shot["reaches_rim"]:
+        return False
+    dist = math.dist(ball.center, rim)
+    start = shot["start_rim_dist"] = shot["start_rim_dist"] or dist
+    nearest = shot["min_rim_dist"] = min(shot["min_rim_dist"] or dist, dist)
+    return nearest >= 0.95 * start and dist >= start + 45.0 * scale_to_orig
 
 
 def _recover_projected_release(
@@ -394,7 +409,8 @@ def track_basketball_and_events(
         ]
         # Keep moving orange candidates even when a low-score neural detection is present.
         orange_dets = [
-            d for d in _detect_orange_ball_candidates(frame, prev_gray, scale_to_orig)
+            d for d in (_detect_orange_ball_candidates(frame, prev_gray, scale_to_orig)
+                        if max((b.score for b in det_balls), default=0.0) < CLEAR_BALL_SCORE else [])
             if not _is_in_player_sneaker_zone(d.center[0], d.center[1], frame_players)
             or (state is not None and math.hypot(d.center[0] - state[0] - state[2] * dt,
                                                 d.center[1] - state[1] - state[3] * dt) < 0.05 * hf_orig)
@@ -424,7 +440,9 @@ def track_basketball_and_events(
             return best_d, near_off, near_poss_action
 
         # Per-frame rim bbox centers (suppresses static orange-rim false ball detections when no shot is live)
-        frame_rim_centers = [d.center for d in detections_by_ts.get(ts, []) if d.label == "rim" and d.score >= 0.40]
+        frame_rims = [d for d in detections_by_ts.get(ts, []) if d.label == "rim" and d.score >= 0.40]
+        frame_rim_centers = [d.center for d in frame_rims]
+        rim_width = frame_rims[0].bbox[2] - frame_rims[0].bbox[0] if frame_rims else None
         active_rim_pt = frame_rim_centers[0] if frame_rim_centers else rim_pixel_med
         prev_near_rim = (
             state is not None
@@ -521,6 +539,7 @@ def track_basketball_and_events(
 
         prev_obs_xy: tuple[float, float] | None = None
         prev_obs_ts: float | None = None
+        jump_speed = 0.0
         if chosen is not None:
             cx, cy = chosen.center
             if state is None:
@@ -529,6 +548,7 @@ def track_basketball_and_events(
                 if last_obs_xy is not None and last_obs_ts is not None and 0.03 <= (ts - last_obs_ts) <= 0.25:
                     prev_obs_xy = last_obs_xy
                     prev_obs_ts = last_obs_ts
+                jump_speed = math.hypot(cx - state[0], cy - state[1]) / dt
                 vx = 0.5 * state[2] + 0.5 * ((cx - state[0]) / dt)
                 vy = 0.5 * state[3] + 0.5 * ((cy - state[1]) / dt)
                 state = np.array([cx, cy, vx, vy], dtype=np.float64)
@@ -568,6 +588,10 @@ def track_basketball_and_events(
                     locked_shots[-1]["rim_arrived"] or locked_shots[-1]["blocked_by"] is not None
                 ):
                     locked_shots.pop()
+        if active_shot is not None and _flies_away_from_rim(active_shot, chosen, active_rim_pt, scale_to_orig):
+            for bf_pass in ball_frames[int(active_shot["release_idx"]) + 1:]:
+                bf_pass.ball_state = "passing"
+            active_shot = None
         if active_shot is not None:
             elapsed = ts - float(active_shot["release_ts"])
             # 1. Early Exit: Blocked shot within 0.80s of release (native `shot_block` pose OR clean vertical block
@@ -624,12 +648,13 @@ def track_basketball_and_events(
             # A real jump shot rises smoothly above release height; if the ball NEVER rose (>=20px upward)
             # and drops straight downward toward the floor (dribble) or stays inside the shooter's dribble
             # zone, abort the false shot lock immediately and restore `dribbling` (with ZERO cooldown so a
-            # real shot 1-2s later locks cleanly!).
+            # real shot 1-2s later locks cleanly!). A player holding the ball up to pass looks like a jump
+            # shot too: then the ball is still at his hands when a shot would be on its way.
             if (
                 active_shot is not None
                 and not active_shot["rim_arrived"]
                 and not active_shot["reaches_rim"]
-                and 0.15 <= elapsed <= 0.45
+                and (0.15 <= elapsed <= 0.45 or elapsed >= STILL_HELD_S)
             ):
                 rel_py = active_shot.get("release_py")
                 min_fpy = active_shot.get("min_flight_py")
@@ -658,10 +683,12 @@ def track_basketball_and_events(
                     d_sh = math.hypot((px - (sbx1 + sbx2) / 2.0) / max(sbw * 1.1, 28.0), (py - (sby1 + sbh * 0.48)) / max(sbh * 0.72, 36.0))
                     if (sh_now[4] == "in_possession" and sh_now[5] >= 0.50) or (d_sh < 0.85 and py > sby1 + sbh * 0.35):
                         shooter_still_dribbling = True
+                    if elapsed >= STILL_HELD_S and chosen is not None and in_reach(chosen, sh_now[1]):
+                        active_shot["held_frames"] = active_shot.get("held_frames", 0) + 1
                 if (
                     float(active_shot["shot_dist_ft"]) >= 8.0
-                    and never_rose
-                    and (dropped_to_dribble or shooter_still_dribbling)
+                    and (active_shot.get("held_frames", 0) >= 3 if elapsed >= STILL_HELD_S
+                         else never_rose and (dropped_to_dribble or shooter_still_dribbling))
                     and active_shot.get("action_kind") in ("kinematic_shot", "jump_shot")
                 ):
                     sh_num_ab = int(active_shot["shooter_num"])
@@ -902,6 +929,9 @@ def track_basketball_and_events(
                         inst_vx = (px - prev_obs_xy[0]) / max(0.03, ts - prev_obs_ts) if (prev_obs_xy is not None and prev_obs_ts is not None) else float(state[2])
                         inst_vy = (py - prev_obs_xy[1]) / max(0.03, ts - prev_obs_ts) if (prev_obs_xy is not None and prev_obs_ts is not None) else float(state[3])
                         rising_hard = float(state[3]) < -175.0 or inst_vy < -220.0
+                        # A jump that no real ball can make means that something else was taken for the ball
+                        if rim_width is not None and jump_speed > MAX_SPEED * rim_width:
+                            rising_hard = False
                         aimed_at_rim = False
                         if active_rim_pt is not None and d_hoop_kin <= 27.5:
                             to_rx, to_ry = active_rim_pt[0] - px, active_rim_pt[1] - py
@@ -996,6 +1026,7 @@ def track_basketball_and_events(
                     "min_flight_py": float(py) if py is not None else 1e9,
                     "prev_rim_dist": init_rim_d,
                     "min_rim_dist": init_rim_d,
+                    "start_rim_dist": init_rim_d,
                     "apex_defender": None,
                 }
                 # Anchor release frame explicitly to shooter with shooting state

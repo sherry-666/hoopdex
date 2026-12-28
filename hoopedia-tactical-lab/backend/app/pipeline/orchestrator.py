@@ -70,8 +70,8 @@ from app.pipeline.possession_context import (
     offense_evidence,
     restandardize,
 )
-from app.pipeline.scene_detector import detect_scenes_and_possessions, parse_broadcast_scorebug
-from app.pipeline.shot_flight import drop_static_balls
+from app.pipeline.scene_detector import detect_scenes_and_possessions, parse_broadcast_scorebug, score_change_in_one_play, too_soon_to_score_again
+from app.pipeline.shot_flight import drop_static_balls, drop_stray_baskets
 from app.pipeline.spatiotemporal_imputer import reconnect_and_impute_tracks
 from app.pipeline.tactical_rules import analyze_possession_rules
 from app.pipeline.team_classifier import classify_tracks_by_team, hex_to_rgb
@@ -363,7 +363,7 @@ def run_possession_detection_and_tracking(
         if idx % max(1, total_f // 8) == 0:
             pct = 45.0 + 25.0 * (idx / max(1, total_f))
             update_job_progress(db, job_id, stage="detect_track", progress=pct, message=f"Detected frame {idx + 1}/{total_f}...")
-    detections_by_ts = drop_static_balls(detections_by_ts)
+    detections_by_ts = drop_stray_baskets(drop_static_balls(detections_by_ts))
     if homographies_by_ts:
         update_job_progress(db, job_id, stage="detect_track", progress=70.0, message="Fitting the camera to the court lines...")
         homographies_by_ts = _align_auto_calibration(
@@ -600,6 +600,8 @@ def run_possession_detection_and_tracking(
         # 1. Check in-clip start vs end scorebug OCR (catches makes updated inside clip, e.g. P002 0-0 -> 0-3!)
         # 2. Fallback to next chronological possession in the same quarter (catches delayed TV scorebug updates!)
         offensive_score_delta: int | None = None
+        # A score that stays the same well after a shot proves a miss
+        score_unchanged_at: float | None = None
         if game and possession.offensive_team_id and len(frames) >= 4:
             # Sample up to 3 frames near start and 3 frames near end so a single mid-cut/fade frame
             # never drops a genuine in-clip scorebug update (e.g. PHI 72-75 -> 72-77)!
@@ -608,26 +610,19 @@ def run_possession_detection_and_tracking(
             sb_start_cands = [parse_broadcast_scorebug(frames[i][2]) for i in start_idxs]
             sb_end_cands = [parse_broadcast_scorebug(frames[i][2]) for i in end_idxs]
             sb_start = next((s for s in sb_start_cands if s.has_scorebug and s.score_left is not None and s.score_right is not None), sb_start_cands[0])
-            sb_end = next((s for s in sb_end_cands if s.has_scorebug and s.score_left is not None and s.score_right is not None), sb_end_cands[0])
-            if (
-                sb_start.has_scorebug
-                and sb_end.has_scorebug
-                and sb_start.score_left is not None
-                and sb_start.score_right is not None
-                and sb_end.score_left is not None
-                and sb_end.score_right is not None
-                and (sb_start.quarter is None or sb_end.quarter is None or sb_start.quarter == sb_end.quarter)
-            ):
-                if possession.offensive_team_id == game.away_team_id:
-                    d_in = int(sb_end.score_left) - int(sb_start.score_left)
-                else:
-                    d_in = int(sb_end.score_right) - int(sb_start.score_right)
-                if d_in in (2, 3):
+            same_play = score_change_in_one_play(sb_start_cands, sb_end_cands, offense_is_left=possession.offensive_team_id == game.away_team_id)
+            if same_play is not None:
+                start_i, end_i, d_in = same_play
+                sb_start = sb_start_cands[start_i]
+                if d_in:
                     offensive_score_delta = d_in
+                else:
+                    score_unchanged_at = float(frames[end_idxs[end_i]][0])
 
-            # 1b. Same-possession delayed TV scorebug lookahead (+1.2s / +2.4s past live clip end):
+            # 1b. Same-possession delayed TV scorebug lookahead (up to 4s past live clip end):
             # ESPN/TNT often clicks +2/+3 on the bottom scorebug 1.5-2.5s after the make (during the player
-            # reaction cutaway). Verify exact same quarter & zero opponent-score jump so we never leak across clips!
+            # reaction cutaway). Verify exact same quarter & zero opponent-score jump (or almost no game time in
+            # between) so we never leak across clips!
             if (
                 offensive_score_delta is None
                 and sb_start.has_scorebug
@@ -637,7 +632,7 @@ def run_possession_detection_and_tracking(
             ):
                 t_last_live = float(frames[-1][0])
                 dur_v = float(video.duration_seconds or 0.0)
-                for look_dt in (1.2, 2.3):
+                for look_dt in (1.2, 2.3, 4.0):
                     t_chk = min(dur_v - 0.15, t_last_live + look_dt)
                     if t_chk <= t_last_live + 0.4:
                         continue
@@ -657,9 +652,11 @@ def run_possession_detection_and_tracking(
                         else:
                             d_off = int(sb_post.score_right) - int(sb_start.score_right)
                             d_opp = int(sb_post.score_left) - int(sb_start.score_left)
-                        if d_off in (2, 3) and d_opp == 0:
+                        if d_off in (2, 3) and (d_opp == 0 or too_soon_to_score_again(sb_start, sb_post, t_last_live - float(frames[0][0]))):
                             offensive_score_delta = d_off
                             break
+                        if d_off == 0:
+                            score_unchanged_at = t_chk
         if offensive_score_delta is None and game and possession.offensive_team_id and possession.quarter is not None and possession.score_home is not None and possession.score_away is not None:
             next_poss = (
                 db.query(Possession)
@@ -678,6 +675,8 @@ def run_possession_detection_and_tracking(
                     delta = int(next_poss.score_home) - int(possession.score_home)
                 if delta in (2, 3):
                     offensive_score_delta = delta
+                elif delta == 0:
+                    score_unchanged_at = max(score_unchanged_at or 0.0, float(next_poss.start_time))
 
         # Map track_id -> matched player_id / display_name so ShotEvent & ActionSequence use real player names
         ident_rows_now = db.query(PlayerIdentity).filter(PlayerIdentity.possession_id == possession.id).all()
@@ -697,6 +696,7 @@ def run_possession_detection_and_tracking(
             offensive_direction=possession.offensive_direction,
             court_standard=court_standard,
             offensive_score_delta=offensive_score_delta,
+            score_unchanged_at=score_unchanged_at,
         )
         register_model_version(
             db,

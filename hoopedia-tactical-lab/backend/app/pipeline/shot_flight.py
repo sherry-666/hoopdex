@@ -15,6 +15,7 @@ from app.pipeline.detector import Detection
 MIN_BALL_SCORE = 0.2
 MIN_ARRIVAL_SCORE = 0.3
 MIN_HELD_SCORE = 0.4
+CLEAR_BASKET_SCORE = 0.5
 MAX_FLIGHT_S = 2.4
 MAX_GAP_S = 0.35
 MAX_BOUNCE_S = 2.0
@@ -88,7 +89,7 @@ def _trace_back(frames: list[list[_Ball]], i: int, end: _Ball) -> list[_Ball]:
     return chain
 
 
-def _in_reach(ball: Detection, box: tuple[float, float, float, float]) -> bool:
+def in_reach(ball: Detection, box: tuple[float, float, float, float]) -> bool:
     (cx, cy), (x1, y1, x2, y2) = ball.center, box
     w, h = x2 - x1, y2 - y1
     return x1 - 0.3 * w <= cx <= x2 + 0.3 * w and y1 - 0.15 * h <= cy <= y1 + 0.75 * h
@@ -99,7 +100,7 @@ def ball_near_hands(
 ) -> bool:
     """Whether a ball was seen at this player around `ts`. A raised arm alone also looks like a jump shot."""
     return any(
-        d.label == "basketball" and d.score >= MIN_HELD_SCORE and _in_reach(d, box)
+        d.label == "basketball" and d.score >= MIN_HELD_SCORE and in_reach(d, box)
         for t, dets in detections_by_ts.items() if -0.35 <= t - ts <= 0.25 for d in dets
     )
 
@@ -110,7 +111,7 @@ def _holder(ball: _Ball, players: list[Player], offense: set[int]) -> Player | N
     for p in players:
         if p[0] not in offense or p[2] is None or p[3] is None:
             continue
-        if _in_reach(ball.det, p[1]):
+        if in_reach(ball.det, p[1]):
             x1, _y1, x2, _y2 = p[1]
             pose = p[5] if p[4] in (*SHOT_POSES, "in_possession") else 0.0
             near.append((abs(ball.det.center[0] - (x1 + x2) / 2) / max(1.0, x2 - x1) - pose, p))
@@ -192,6 +193,21 @@ def drop_static_balls(detections_by_ts: dict[float, list[Detection]]) -> dict[fl
         if len(times) >= 6 and max(times) - min(times) >= 0.5:
             static.add(id(d))
     return {ts: [d for d in dets if id(d) not in static] for ts, dets in detections_by_ts.items()} if static else detections_by_ts
+
+
+def drop_stray_baskets(detections_by_ts: dict[float, list[Detection]]) -> dict[float, list[Detection]]:
+    """Removes "ball in basket" sightings that are neither clear nor have a ball at the rim around that time.
+
+    An empty net is often taken for one with a ball in it, and one such sighting turns a pass into a shot
+    and a miss into a make.
+    """
+    at_rim = {balls[0].ts for balls in _balls_around_rim(detections_by_ts)
+              if any(abs(b.x) <= 0.6 and -0.6 <= b.y <= 1.6 for b in balls)}
+    return {
+        ts: [d for d in dets if d.label != "ball_in_basket" or d.score >= CLEAR_BASKET_SCORE
+             or any(abs(t - ts) <= 0.15 for t in at_rim)]
+        for ts, dets in detections_by_ts.items()
+    }
 
 
 def find_rim_flights(

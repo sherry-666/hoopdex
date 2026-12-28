@@ -17,8 +17,9 @@ from app.pipeline.court_alignment import _camera, _court, _project, align_homogr
 from app.pipeline.detector import Detection  # noqa: E402
 from app.pipeline.jersey_numbers import NUMBERS, NumberReader, clear_read, number_of, undo_swaps  # noqa: E402
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels  # noqa: E402
-from app.pipeline.scene_detector import parse_broadcast_scorebug  # noqa: E402
-from app.pipeline.shot_flight import ball_near_hands, drop_static_balls, find_rim_flights  # noqa: E402
+from app.pipeline.ocr_identity import _get_rapidocr  # noqa: E402
+from app.pipeline.scene_detector import ScorebugReading, parse_broadcast_scorebug, score_change_in_one_play, too_soon_to_score_again  # noqa: E402
+from app.pipeline.shot_flight import ball_near_hands, drop_static_balls, drop_stray_baskets, find_rim_flights  # noqa: E402
 from app.pipeline.tracker import ActiveTrack, ByteTrackReID, TrackPoint  # noqa: E402
 
 WOOD, PAINT = (140, 185, 225), (60, 110, 40)          # BGR
@@ -125,19 +126,31 @@ def test_a_ball_falling_through_the_net_stays():
     assert drop_static_balls(clip) == clip
 
 
+def test_an_empty_net_is_not_a_basket():
+    net = Detection((585, 170, 615, 200), 0.4, 1, "ball_in_basket")
+    clear = Detection((585, 170, 615, 200), 0.6, 1, "ball_in_basket")
+    kept = drop_stray_baskets({1.0: [RIM, net, _at(300, 300)], 2.0: [RIM, net, _at(600, 170)], 3.0: [RIM, clear]})
+    assert [any(d.label == "ball_in_basket" for d in dets) for dets in kept.values()] == [False, True, True]
+    assert [len(dets) for dets in kept.values()] == [2, 3, 2]
+
+
 def test_a_shooting_pose_needs_a_ball_nearby():
     box = (400.0, 200.0, 450.0, 340.0)
     assert ball_near_hands({1.0: [_at(430, 205)]}, 1.1, box)
     assert not ball_near_hands({1.0: [_at(700, 205)]}, 1.1, box)
 
 
+BALL_IN_NET = {t: [_at(600, 170, "ball_in_basket")] for t in (2.0, 2.1)}
+
+
 def _shot_event(t: float, num: int, x: float, y: float, evidence: str = "") -> BallEvent:
     return BallEvent("shot", t, t + 0.6, num, None, x, y, 5.25, 25.0, True, 0.85, evidence)
 
 
-def _recognize(shots: list[BallEvent], points: int):
-    return recognize_layer2_actions(tracks=[], detections_by_ts={}, ball_frames=[], ball_events=shots, team_side_by_num={},
-                                    offensive_direction="left", offensive_score_delta=points).shots
+def _recognize(shots: list[BallEvent], points: int | None, unchanged_at: float | None = None, seen: dict | None = None):
+    return recognize_layer2_actions(tracks=[], detections_by_ts=seen or {}, ball_frames=[], ball_events=shots,
+                                    team_side_by_num={}, offensive_direction="left", offensive_score_delta=points,
+                                    score_unchanged_at=unchanged_at).shots
 
 
 def test_the_points_go_to_the_shot_that_dropped_through_the_net():
@@ -163,6 +176,23 @@ def test_two_points_are_never_reported_as_a_three():
     assert (shot.points, shot.is_three_pointer, shot.shot_zone) == (2, False, "Mid-Range")
 
 
+def test_the_same_score_long_after_a_shot_means_a_miss():
+    shot = [_shot_event(1.0, 45, 9, 22)]
+    (too_early,) = _recognize(shot, None, 3.0, BALL_IN_NET)
+    (late,) = _recognize(shot, None, 5.5, BALL_IN_NET)
+    assert (too_early.shot_made, late.shot_made, late.points) == (True, False, 0)
+
+
+def test_points_from_a_later_play_do_not_belong_to_a_miss():
+    (shot,) = _recognize([_shot_event(1.0, 45, 9, 22)], 2, 5.5)
+    assert (shot.shot_made, shot.points) == (False, 0)
+
+
+def test_the_score_tells_which_of_two_shots_went_in():
+    shots = _recognize([_shot_event(1.0, 12, 9, 22), _shot_event(6.0, 13, 30, 25)], 2, 5.5, BALL_IN_NET)
+    assert [(s.shooter_track_num, s.shot_made) for s in shots] == [(12, False), (13, True)]
+
+
 # ---- scoreboard --------------------------------------------------------------------------------
 def test_scorebug_with_logos_instead_of_team_names():
     frame = np.full((720, 1280, 3), 40, np.uint8)
@@ -173,6 +203,30 @@ def test_scorebug_with_logos_instead_of_team_names():
 
     read = parse_broadcast_scorebug(frame, ocr_engine=ocr)
     assert (read.quarter, read.game_clock, read.score_left, read.score_right) == ("Q1", "1:58", 27, 20)
+
+
+def test_numbers_on_the_scorebug_are_not_turned_upside_down():
+    """99 to 90 was read as 66 to 06."""
+    engine = _get_rapidocr()
+    assert engine is None or engine.use_cls is False
+
+
+def test_the_score_of_the_next_play_is_not_the_end_of_this_one():
+    def bug(left, right, quarter="Q3"):
+        return ScorebugReading(quarter=quarter, score_left=left, score_right=right, has_scorebug=True)
+
+    now, scored, later = bug(66, 60), bug(66, 62), bug(72, 64)
+    assert score_change_in_one_play([now], [later, scored], offense_is_left=False) == (0, 1, 2)
+    assert score_change_in_one_play([bug(60, 57), now], [now], offense_is_left=False) == (1, 0, 0)
+    assert score_change_in_one_play([now], [later, bug(None, None), bug(66, 62, "Q4")], offense_is_left=False) is None
+    assert score_change_in_one_play([bug(66, 60)], [bug(69, 60)], offense_is_left=True) == (0, 0, 3)
+
+
+def test_points_right_after_a_play_belong_to_it():
+    start, soon, late, before = (ScorebugReading(clock_seconds=c) for c in (610.0, 571.0, 540.0, 640.0))
+    assert too_soon_to_score_again(start, soon, 7.3)
+    assert not too_soon_to_score_again(start, late, 7.3) and not too_soon_to_score_again(start, before, 7.3)
+    assert not too_soon_to_score_again(start, ScorebugReading(), 7.3)
 
 
 # ---- court lines -------------------------------------------------------------------------------

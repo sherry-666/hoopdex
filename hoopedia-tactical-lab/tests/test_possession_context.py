@@ -62,6 +62,17 @@ def test_ball_and_spacing_that_disagree_change_nothing():
     assert offense_evidence(tracks, sides, {}, "right") == 1.0
 
 
+def test_steady_spacing_outweighs_a_ball_that_seems_to_change_hands():
+    tracks, sides = _scene(ATTACK, DEFEND)
+    for i in range(len(TIMES)):  # a fast break: the ball looks closer to a defender more often than not
+        holder = tracks[0 if i % 3 == 0 else 5].points[i]
+        holder.action_tag, holder.action_score = "in_possession", 0.8
+    for tr in tracks[:5]:
+        for p in tr.points[:4]:
+            p.court_x = 88.0  # and first the attackers are ahead of the defenders
+    assert offense_evidence(tracks, sides, {}, "right") >= MIN_EVIDENCE
+
+
 def test_ball_between_opponents_is_not_evidence():
     tracks = [_track(1, (70, 25)), _track(2, (70, 25))]
     ball = {t: [Detection(bbox=(705, 280, 715, 290), score=0.9, class_id=32, label="basketball")] for t in TIMES}
