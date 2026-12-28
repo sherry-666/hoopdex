@@ -20,7 +20,7 @@ MAX_GAP_S = 0.35
 MAX_BOUNCE_S = 2.0
 STATIC_REACH_S = 1.0
 MAX_SPEED = 26.0           # rim widths per second
-HELD_S = 0.45              # who had the ball this long before the release
+HELD_S = 0.6               # who had the ball this long before the release
 SHOT_POSES = ("jump_shot", "layup_dunk")
 
 # (track_num, bbox, court_x, court_y, action_tag, action_score)
@@ -120,18 +120,27 @@ def _holder(ball: _Ball, players: list[Player], offense: set[int]) -> Player | N
 def _shooter(
     chain: list[_Ball], k: int, holder: Player, players_at_ts: dict[float, list[Player]], offense: set[int]
 ) -> Player:
-    """The holder at the release, unless he only stands behind the shooter: then someone else had the ball before."""
-    held: dict[int, int] = {}
+    """The holder at the release, unless he only stands behind the shooter: then a teammate had the ball before.
+
+    With both in the same place, only the frames count in which just one of them can have the ball.
+    """
+    alone: dict[int, int] = {}
+    holder_alone = 0
     for b in chain[k + 1:]:
         if chain[k].ts - b.ts > HELD_S:
             break
-        for p in players_at_ts.get(b.ts, []):
-            if _holder(b, [p], offense) is not None:
-                held[p[0]] = held.get(p[0], 0) + 1
-    num = max(held, key=lambda n: held[n], default=holder[0])
-    if held.get(num, 0) < 2 or held.get(holder[0], 0) * 3 > held[num]:
+        having = {p[0] for p in players_at_ts.get(b.ts, []) if _holder(b, [p], offense) is not None}
+        if holder[0] in having:
+            holder_alone += len(having) == 1
+        else:
+            for num in having:
+                alone[num] = alone.get(num, 0) + 1
+    num = max(alone, key=lambda n: alone[n], default=holder[0])
+    if alone.get(num, 0) < 2 or holder_alone * 3 > alone[num]:
         return holder
-    return next((p for p in players_at_ts[chain[k].ts] if p[0] == num and p[2] is not None and p[3] is not None), holder)
+    x1, y1, x2, y2 = holder[1]
+    return next((p for p in players_at_ts[chain[k].ts] if p[0] == num and p[2] is not None and p[3] is not None
+                 and min(p[1][2], x2) > max(p[1][0], x1) and min(p[1][3], y2) > max(p[1][1], y1)), holder)
 
 
 def _after_arrival(frames: list[list[_Ball]], i: int) -> tuple[float, bool]:

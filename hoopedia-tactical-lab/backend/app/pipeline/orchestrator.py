@@ -56,7 +56,8 @@ from app.pipeline.detector import Detection, get_detector
 from app.pipeline.exporter import render_board_keyframes_for_ai
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
-from app.pipeline.ocr_identity import propose_player_identity
+from app.pipeline.jersey_numbers import read_numbers, undo_swaps
+from app.pipeline.ocr_identity import _get_rapidocr, propose_player_identity
 from app.pipeline.possession_context import (
     CONTEXT_CORRECTION,
     MIN_EVIDENCE,
@@ -372,6 +373,9 @@ def run_possession_detection_and_tracking(
         tracker.update(ts, fidx, frame, detections_by_ts[ts], scale_to_orig=scale_to_orig)
 
     tracks = tracker.finalize(min_points=2 if total_f < 10 else 3)
+    if run_ocr:
+        read_numbers(tracks, _get_rapidocr())
+        tracks = undo_swaps(tracks, min_points=2 if total_f < 10 else 3)
     tracks = project_and_smooth_tracks(
         tracks,
         homographies_by_ts,

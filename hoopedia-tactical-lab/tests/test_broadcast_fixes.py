@@ -15,10 +15,11 @@ from app.pipeline.action_recognizer import recognize_layer2_actions  # noqa: E40
 from app.pipeline.ball_tracker import BallEvent  # noqa: E402
 from app.pipeline.court_alignment import _camera, _court, _project, align_homographies  # noqa: E402
 from app.pipeline.detector import Detection  # noqa: E402
+from app.pipeline.jersey_numbers import NUMBERS, NumberReader, clear_read, number_of, undo_swaps  # noqa: E402
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels  # noqa: E402
 from app.pipeline.scene_detector import parse_broadcast_scorebug  # noqa: E402
 from app.pipeline.shot_flight import ball_near_hands, drop_static_balls, find_rim_flights  # noqa: E402
-from app.pipeline.tracker import ByteTrackReID  # noqa: E402
+from app.pipeline.tracker import ActiveTrack, ByteTrackReID, TrackPoint  # noqa: E402
 
 WOOD, PAINT = (140, 185, 225), (60, 110, 40)          # BGR
 WHITE, NAVY, SKIN = (235, 235, 235), (120, 50, 30), (90, 120, 170)
@@ -88,9 +89,10 @@ def test_flight_leads_back_to_the_shooter():
     assert 0.4 <= flights[0].release_ts <= 0.7
 
 
-def test_shooter_hidden_at_the_release_is_found_by_who_held_the_ball():
-    # A teammate stands behind and is the closest box at the release only
-    flights = _shot([], {SHOOTER: list(range(5)) + [5, 6, 7], SCREENED: [5, 6, 7]})
+@pytest.mark.parametrize("behind_from", [5, 2])
+def test_shooter_hidden_at_the_release_is_found_by_who_held_the_ball(behind_from):
+    # A teammate stands behind, so that the ball is over both of them until the release
+    flights = _shot([], {SCREENED: list(range(behind_from, 8)), SHOOTER: list(range(8))})
     assert flights[0].shooter_num == SHOOTER
 
 
@@ -233,3 +235,75 @@ def test_calibration_stays_when_no_court_is_visible(panning_clip):
     blank = [(ts, i, np.full_like(img, 90), scale) for ts, i, img, scale in frames]
     aligned = align_homographies(blank, {ts: [] for ts, *_ in blank}, rough, [0.2, 0.7], "NBA")
     assert all(np.allclose(aligned[ts][0], rough[ts][0]) for ts in rough)
+
+
+# ---- jersey numbers ----------------------------------------------------------------------------
+def _read(text: str | None) -> np.ndarray | None:
+    return None if text is None else np.array([0.95 if n == text else 0.0 for n in NUMBERS])
+
+
+def _numbered(num: int, reads: list[tuple[float, float, str | None]], team: int = 1) -> ActiveTrack:
+    """A track from (time, x, number read) triples."""
+    points = [TrackPoint(t, round(t * 10), (x, 100.0, x + 40.0, 220.0), x + 20, 220.0, 0.9, "observed", team_vote=team,
+                         number_read=_read(text)) for t, x, text in reads]
+    return ActiveTrack(num, None, np.zeros(4), None, points[-1].timestamp, points=points)
+
+
+def _walk(start: float, end: float, x0: float, x1: float, text: str | None) -> list[tuple[float, float, str | None]]:
+    times = np.round(np.arange(start, end, 0.2), 1)
+    return [(float(t), float(x), text) for t, x in zip(times, np.linspace(x0, x1, len(times)))]
+
+
+def test_swapped_teammates_get_their_own_tracks_back():
+    # They meet at 2.0 s around x=300, and each track goes on with the other player
+    one = _numbered(1, _walk(0, 2, 100, 290, "25") + _walk(2, 4, 300, 100, "77"))
+    two = _numbered(2, _walk(0, 2, 500, 310, "77") + _walk(2, 4, 300, 500, "25"))
+    fixed = {number_of(t.points)[0]: t for t in undo_swaps([one, two])}
+    assert set(fixed) == {"25", "77"}
+    for number, t in fixed.items():
+        assert len(t.points) == 20
+        assert {clear_read(p) for p in t.points} == {number}
+
+
+def test_one_digit_of_two_does_not_make_another_player():
+    track = _numbered(1, _walk(0, 1, 100, 150, "77") + _walk(1, 1.6, 150, 180, "7") + _walk(1.6, 3, 180, 260, "77"))
+    assert len(undo_swaps([track])) == 1
+    assert number_of(track.points)[0] == "77"
+
+
+@pytest.mark.parametrize("turned, number", [("15", "45"), ("2", "26"), ("1", "11"), ("1", "7"), ("1", "4")])
+def test_a_number_seen_from_the_side_is_no_swap(turned, number):
+    track = _numbered(1, _walk(0, 0.8, 100, 150, turned) + _walk(0.8, 3, 150, 260, number))
+    assert len(undo_swaps([track])) == 1
+    assert number_of(track.points)[0] == number
+
+
+def test_a_single_misreading_changes_nothing():
+    track = _numbered(1, _walk(0, 1, 100, 150, "7") + [(1.0, 150.0, "1")] + _walk(1.2, 3, 150, 260, "7"))
+    assert len(undo_swaps([track])) == 1
+    assert number_of(track.points)[0] == "7"
+
+
+def test_the_same_number_on_the_other_team_stays_apart():
+    tracks = [_numbered(1, _walk(0, 1, 100, 150, "5"), team=0), _numbered(2, _walk(2, 3, 100, 150, "5"), team=1)]
+    assert len(undo_swaps(tracks)) == 2
+
+
+def test_the_roster_tells_apart_what_the_picture_cannot():
+    track = _numbered(1, _walk(0, 2, 100, 150, None))
+    for p in track.points:
+        p.number_read = np.array([{"25": 0.45, "26": 0.45}.get(n, 0.0) for n in NUMBERS])
+    assert number_of(track.points)[0] is None
+    assert number_of(track.points, roster={"26", "77", "35", "11", "7"})[0] == "26"
+
+
+def test_slanted_numbers_are_read():
+    ocr = pytest.importorskip("rapidocr_onnxruntime").RapidOCR()
+    for number in ("77", "25", "6"):
+        crop = np.full((60, 80, 3), (110, 50, 20), np.uint8)
+        width = cv2.getTextSize(number, cv2.FONT_HERSHEY_DUPLEX, 1.4, 4)[0][0]
+        cv2.putText(crop, number, (40 - width // 2, 45), cv2.FONT_HERSHEY_DUPLEX, 1.4, (245, 245, 245), 4, cv2.LINE_AA)
+        lean = np.array([[1, -0.3, 9], [0, 1, 0]], np.float32)
+        slanted = cv2.warpAffine(crop, lean, (80, 60), borderMode=cv2.BORDER_REPLICATE)
+        for picture in (crop, slanted):
+            assert NUMBERS[NumberReader(ocr).read([picture])[0].argmax()] == number

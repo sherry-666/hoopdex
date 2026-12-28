@@ -36,7 +36,7 @@ def _distance(px: np.ndarray, center: np.ndarray) -> np.ndarray:
     return np.sqrt((LIGHTNESS_WEIGHT * d[:, 0]) ** 2 + d[:, 1] ** 2 + d[:, 2] ** 2)
 
 
-def _lab_pixels(frame: np.ndarray, bbox: tuple[float, float, float, float], scale_to_orig: float,
+def _box_pixels(frame: np.ndarray, bbox: tuple[float, float, float, float], scale_to_orig: float,
                 across: tuple[float, float], down: tuple[float, float]) -> np.ndarray:
     """LAB pixels of a part of the box, as an (n, 3) array that may be empty."""
     h, w = frame.shape[:2]
@@ -44,21 +44,24 @@ def _lab_pixels(frame: np.ndarray, bbox: tuple[float, float, float, float], scal
     bw, bh = x2 - x1, y2 - y1
     rows = slice(max(0, int(y1 + down[0] * bh)), max(0, min(h, int(y1 + down[1] * bh))))
     cols = slice(max(0, int(x1 + across[0] * bw)), max(0, min(w, int(x1 + across[1] * bw))))
-    crop = frame[rows, cols]
+    return lab_pixels(frame[rows, cols])
+
+
+def lab_pixels(crop: np.ndarray) -> np.ndarray:
     if crop.size == 0:
         return np.empty((0, 3), np.float32)
     return cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
 
 
 def chest_pixels(frame: np.ndarray, bbox: tuple[float, float, float, float], scale_to_orig: float = 1.0) -> np.ndarray:
-    return _lab_pixels(frame, bbox, scale_to_orig, (0.27, 0.73), (0.18, 0.50))
+    return _box_pixels(frame, bbox, scale_to_orig, (0.27, 0.73), (0.18, 0.50))
 
 
 def ground_pixels(frame: np.ndarray, bbox: tuple[float, float, float, float], scale_to_orig: float = 1.0) -> np.ndarray:
     """What the player stands on: a strip just below the feet. Empty near the bottom, where the crowd starts."""
     if bbox[3] / scale_to_orig > 0.78 * frame.shape[0]:
         return np.empty((0, 3), np.float32)
-    return _lab_pixels(frame, bbox, scale_to_orig, (0.0, 1.0), (1.02, 1.12))
+    return _box_pixels(frame, bbox, scale_to_orig, (0.0, 1.0), (1.02, 1.12))
 
 
 def _thin(boxes: list[np.ndarray], each: int) -> np.ndarray:

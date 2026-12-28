@@ -23,7 +23,7 @@ from scipy.signal import savgol_filter
 
 from app.pipeline.court_calibration import project_point_to_court, standardize_offense_right
 from app.pipeline.detector import Detection
-from app.pipeline.jersey_color import JerseyColorModel, chest_pixels
+from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, lab_pixels
 
 
 def _extract_torso_features(
@@ -181,6 +181,8 @@ class TrackPoint:
     action_tag: str | None = None
     action_score: float = 0.0
     team_vote: int | None = None  # 0 or 1 from JerseyColorModel, None when the jersey is not clear
+    number_crop: np.ndarray | None = None          # picture of the jersey number, until it is read
+    number_read: np.ndarray | None = None          # how much each of jersey_numbers.NUMBERS is believed
 
 
 @dataclass
@@ -196,7 +198,6 @@ class ActiveTrack:
     clean_color_hits: int = 0
     torso_crops: list[np.ndarray] = field(default_factory=list)
     pants_crops: list[np.ndarray] = field(default_factory=list)
-    number_crops: list[np.ndarray] = field(default_factory=list)
     referee_votes: int = 0
     player_votes: int = 0
 
@@ -519,7 +520,7 @@ class ByteTrackReID:
         # Attach tight detector-localized jersey `number` crops strictly inside the player's CORE chest/back
         # (14%..86% width, 12%..62% height) AND closer to this player's chest than any overlapping opponent
         # to prevent cross-player jersey number bleeding (e.g., DEN #24 bleeding onto adjacent GSW white defender).
-        if number_dets and det.label != "referee" and len(tr.number_crops) < 12:
+        if number_dets and det.label != "referee":
             bx1, by1, bx2, by2 = det.bbox
             pbw, pbh = max(1.0, bx2 - bx1), max(1.0, by2 - by1)
             pcx, pcy = (bx1 + bx2) / 2.0, by1 + pbh * 0.36
@@ -559,8 +560,11 @@ class ByteTrackReID:
                 px2 = min(w_f, int(nx2 + nw * 0.35))
                 py2 = min(h_f, int(ny2 + nh * 0.25))
                 ncrop = frame[py1:py2, px1:px2]
+                # The number of an opponent who shows through has the opponent's jersey color around it
                 if ncrop.size > 0 and ncrop.shape[0] >= 8 and ncrop.shape[1] >= 6:
-                    tr.number_crops.append(ncrop.copy())
+                    worn = self.jersey_colors.vote(lab_pixels(ncrop)) if self.jersey_colors else None
+                    if not _other_team(worn, tr.team if team_vote is None else team_vote):
+                        tr.points[-1].number_crop = ncrop.copy()
 
         # Keep up to 12 representative torso+waist crops (14%..62%, captures full jersey even with white chest stripes)
         # & 8 lower-pants crops (54%..72%, for NBA/FIBA black-trouser referee detection)
@@ -632,7 +636,6 @@ class ByteTrackReID:
                 best_target.points.extend(cand.points)
                 best_target.torso_crops.extend(cand.torso_crops[: max(0, 12 - len(best_target.torso_crops))])
                 best_target.pants_crops.extend(cand.pants_crops[: max(0, 8 - len(best_target.pants_crops))])
-                best_target.number_crops.extend(cand.number_crops[: max(0, 12 - len(best_target.number_crops))])
                 best_target.referee_votes += cand.referee_votes
                 best_target.player_votes += cand.player_votes
                 best_target.hits += cand.hits
