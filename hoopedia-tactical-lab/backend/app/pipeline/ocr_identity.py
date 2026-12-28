@@ -18,10 +18,10 @@ import cv2
 import numpy as np
 
 from app.config import get_settings
+from app.pipeline.jersey_numbers import number_of
 from app.pipeline.tracker import ActiveTrack
 
 JERSEY_NUM_RE = re.compile(r"\b(\d{1,2})\b")
-STRICT_DIGIT_RE = re.compile(r"^\d{1,2}$")
 
 _OCR_ENGINE: Any = None
 _OCR_INIT_TRIED = False
@@ -53,53 +53,21 @@ class IdentityProposal:
     ocr_votes: dict[str, float]
 
 
-def read_jersey_number_votes(
-    crops: list[np.ndarray],
-    number_crops: list[np.ndarray] | None = None,
-) -> tuple[str | None, float, dict[str, float]]:
-    """Run RapidOCR across detector-localized `number` crops (direct recognition) and torso crops,
-    aggregating multi-frame weighted jersey number votes.
-    """
+def read_jersey_number_votes(crops: list[np.ndarray]) -> tuple[str | None, float, dict[str, float]]:
+    """Run RapidOCR across torso crops, for tracks on which the detector never found the number itself."""
     ocr = _get_rapidocr()
-    if ocr is None or (not crops and not number_crops):
+    if ocr is None or not crops:
         return (None, 0.0, {})
 
     votes: dict[str, float] = defaultdict(float)
     vote_counts: dict[str, int] = defaultdict(int)
     max_single_score: dict[str, float] = defaultdict(float)
 
-    # 1. Fast direct recognition on detector-localized `number` boxes (reads tiny 10x16px NBA jersey numbers!)
-    if number_crops:
-        ranked_num = sorted(
-            [c for c in number_crops if c is not None and c.size > 0 and c.shape[0] >= 8 and c.shape[1] >= 6],
-            key=lambda c: c.shape[0] * c.shape[1],
-            reverse=True,
-        )[:8]
-        for ncrop in ranked_num:
-            nh, nw = ncrop.shape[:2]
-            scale = min(4.0, max(2.0, 64.0 / float(max(1, nh))))
-            up = cv2.resize(ncrop, (int(nw * scale), int(nh * scale)), interpolation=cv2.INTER_CUBIC)
-            try:
-                res_rec, _ = ocr(up, use_det=False, use_cls=False, use_rec=True)
-            except Exception:
-                res_rec = None
-            if res_rec:
-                for item in res_rec:
-                    if len(item) < 2:
-                        continue
-                    text = str(item[0]).strip()
-                    score = float(item[1])
-                    if score >= 0.72 and STRICT_DIGIT_RE.match(text):
-                        votes[text] += score * 1.25
-                        vote_counts[text] += 1
-                        max_single_score[text] = max(max_single_score[text], score)
-
-    # 2. Full torso OCR (fallback / corroboration when `number` box wasn't detected, e.g. legacy COCO mode)
     ranked_crops = sorted(
         [c for c in crops if c is not None and c.size > 0 and c.shape[0] >= 24 and c.shape[1] >= 14],
         key=lambda c: c.shape[0] * c.shape[1],
         reverse=True,
-    )[: (2 if votes else 4)]
+    )[:4]
 
     for crop in ranked_crops:
         h, w = crop.shape[:2]
@@ -175,12 +143,6 @@ def propose_player_identity(
             ocr_votes={},
         )
 
-    num: str | None = None
-    ocr_conf = 0.0
-    votes: dict[str, float] = {}
-    if run_ocr:
-        num, ocr_conf, votes = read_jersey_number_votes(track.torso_crops, number_crops=track.number_crops)
-
     own_by_norm: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in (roster_entries or []):
         jn = r.get("jersey_number")
@@ -192,6 +154,14 @@ def propose_player_identity(
         for r in (opponent_roster_entries or [])
         if r.get("jersey_number") is not None and str(r.get("jersey_number")).strip()
     }
+
+    num: str | None = None
+    ocr_conf = 0.0
+    votes: dict[str, float] = {}
+    if run_ocr:
+        num, ocr_conf, votes = number_of(track.points, roster=set(own_by_norm) if len(own_by_norm) >= 5 else None)
+        if not any(p.number_read is not None for p in track.points):
+            num, ocr_conf, votes = read_jersey_number_votes(track.torso_crops)
 
     # Apply roster-whitelist matching & anti-bleeding filter when team roster is loaded
     if own_by_norm:

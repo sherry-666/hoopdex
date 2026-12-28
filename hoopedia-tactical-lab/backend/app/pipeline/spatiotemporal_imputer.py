@@ -26,6 +26,7 @@ from scipy.optimize import linear_sum_assignment
 
 from app.config import PROJECT_ROOT, get_settings
 from app.pipeline.court_calibration import COURT_SPECS, standardize_offense_right
+from app.pipeline.jersey_numbers import number_of
 from app.pipeline.tracker import ActiveTrack, TrackPoint, _lab_distance
 
 
@@ -341,7 +342,6 @@ def reconnect_and_impute_tracks(
                         host.points = sorted(merged_pts.values(), key=lambda p: p.timestamp)
                         host.torso_crops.extend(cand.torso_crops[: max(0, 12 - len(host.torso_crops))])
                         host.pants_crops.extend(cand.pants_crops[: max(0, 8 - len(host.pants_crops))])
-                        host.number_crops.extend(cand.number_crops[: max(0, 12 - len(host.number_crops))])
                         host.referee_votes += cand.referee_votes
                         host.player_votes += cand.player_votes
                         host.hits += cand.hits
@@ -385,6 +385,9 @@ def reconnect_and_impute_tracks(
                 pb_start = vb[0]
                 dt = pb_start.timestamp - pa_end.timestamp
                 if not (-0.45 <= dt <= max_reconnect_gap_s):
+                    continue
+                number_a, number_b = number_of(work[idx_a].points)[0], number_of(tb.points)[0]
+                if number_a and number_b and number_a != number_b:
                     continue
                 if va[0].timestamp >= pb_start.timestamp - 0.10 or pa_end.timestamp >= vb[-1].timestamp - 0.10:
                     continue
@@ -474,7 +477,6 @@ def reconnect_and_impute_tracks(
             ta.points = sorted(by_ts.values(), key=lambda p: p.timestamp)
             ta.torso_crops.extend(tb.torso_crops[: max(0, 12 - len(ta.torso_crops))])
             ta.pants_crops.extend(tb.pants_crops[: max(0, 8 - len(ta.pants_crops))])
-            ta.number_crops.extend(tb.number_crops[: max(0, 12 - len(ta.number_crops))])
             ta.referee_votes += tb.referee_votes
             ta.player_votes += tb.player_votes
             ta.hits += tb.hits
