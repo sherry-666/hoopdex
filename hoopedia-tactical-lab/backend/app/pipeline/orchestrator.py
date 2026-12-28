@@ -75,6 +75,8 @@ from app.pipeline.shot_flight import drop_static_balls
 from app.pipeline.spatiotemporal_imputer import reconnect_and_impute_tracks
 from app.pipeline.tactical_rules import analyze_possession_rules
 from app.pipeline.team_classifier import classify_tracks_by_team, hex_to_rgb
+from app.pipeline.play_breakdown import build_play_breakdowns
+from app.pipeline.track_continuity import match_previous_tracks
 from app.pipeline.tracker import ByteTrackReID, load_tracks_parquet, project_and_smooth_tracks, save_tracks_parquet
 from app.pipeline.video_ingest import (
     generate_browser_proxy,
@@ -467,16 +469,12 @@ def run_possession_detection_and_tracking(
                     }
                 )
 
-    # Clear prior automated tracks/identities/ball_tracks for this possession (preserve manual_corrections!)
-    db.query(PlayerIdentity).filter(PlayerIdentity.possession_id == possession.id).delete()
-    db.query(PlayerTrack).filter(PlayerTrack.possession_id == possession.id).delete()
-    db.query(BallTrack).filter(BallTrack.possession_id == possession.id).delete()
-    db.query(PossessionEvent).filter(PossessionEvent.possession_id == possession.id, PossessionEvent.source != "manual").delete()
-    db.query(ShotEvent).filter(ShotEvent.possession_id == possession.id, ShotEvent.source != "manual").delete()
-    db.commit()
-
-    # Stage: Jersey OCR & Identity Proposals
     update_job_progress(db, job_id, stage="ocr_identity", progress=81.0, message="Running multi-frame jersey OCR & roster matching...", stage_status="running")
+    previous = match_previous_tracks(db, possession, tracks)
+    confirmed = {row.track_id: row for row in db.query(PlayerIdentity).join(PlayerTrack).filter(
+        PlayerIdentity.possession_id == possession.id, PlayerIdentity.is_confirmed.is_(True),
+        PlayerTrack.is_deleted.is_(False)).order_by(PlayerIdentity.updated_at)}
+    reused = set()
     track_id_map: dict[int, str] = {}
     side_counters = {"offense": 0, "defense": 0, "referee": 0, "unknown": 0}
     team_side_by_num: dict[int, str] = {}
@@ -500,7 +498,10 @@ def run_possession_detection_and_tracking(
             side = "unknown"
             team_side_by_num[tr.track_num] = side
 
-        pt_row = PlayerTrack(
+        old = previous.get(tr.track_num)
+        if old and (old.team_id != team_id_for_track or (not old.team_id and old.team_side != side)):
+            old = None
+        values = dict(
             possession_id=possession.id,
             video_id=video.id,
             track_num=tr.track_num,
@@ -514,9 +515,20 @@ def run_possession_detection_and_tracking(
             avg_detection_confidence=round(float(np.mean([p.detection_confidence for p in tr.points])), 4),
             model_version=f"{detector.model_name}:{detector.model_version}",
         )
-        db.add(pt_row)
-        db.flush()
+        if old:
+            pt_row = old
+            reused.add(old.id)
+            for key, value in values.items():
+                setattr(pt_row, key, value)
+        else:
+            pt_row = PlayerTrack(**values)
+            db.add(pt_row)
+            db.flush()
         track_id_map[tr.track_num] = pt_row.id
+        if pt_row.id in confirmed:
+            ident = confirmed[pt_row.id]
+            pending_id_rows.append((ident, pt_row, pt_row.color_label, slot_num))
+            continue
 
         opp_team_id_for_track = possession.defensive_team_id if side == "offense" else (possession.offensive_team_id if side == "defense" else None)
         prop = propose_player_identity(
@@ -544,36 +556,35 @@ def run_possession_detection_and_tracking(
         )
         pending_id_rows.append((id_row, pt_row, assign.color_label if assign else "Blue", slot_num))
 
-    # Enforce single-possession same-team OCR identity uniqueness (both roster player_id AND raw jersey_number!)
-    claimed_players: dict[tuple[str, str], tuple[PlayerIdentity, PlayerTrack]] = {}
-    for id_row, pt_row, color_lbl, slot_num in sorted(
-        pending_id_rows,
-        key=lambda item: (item[0].identity_confidence or 0.0, item[1].frame_count),
-        reverse=True,
-    ):
-        identity_token = (
-            f"pid:{id_row.player_id}"
-            if id_row.player_id
-            else (f"num:{id_row.jersey_number}" if id_row.jersey_number else None)
-        )
-        if identity_token and pt_row.team_side in ("offense", "defense"):
-            key = (pt_row.team_side, identity_token)
-            prev = claimed_players.get(key)
-            if prev is not None:
-                prev_pt = prev[1]
-                overlaps = min(pt_row.end_time, prev_pt.end_time) - max(pt_row.start_time, prev_pt.start_time) > 0.3
-                if overlaps:
-                    prefix = "A" if pt_row.team_side == "offense" else "B"
-                    id_row.player_id = None
-                    id_row.jersey_number = None
-                    id_row.display_name = f"{color_lbl} #{prefix}{slot_num}"
-                    id_row.source = "anonymous_fallback"
-                    id_row.identity_confidence = 0.0
-            else:
-                claimed_players[key] = (id_row, pt_row)
-        db.add(id_row)
+    # Retain matching IDs so manual board edits still refer to the correct player.
+    unmatched_names = [ident.display_name for tid, ident in confirmed.items() if tid not in reused]
+    db.query(PlayerIdentity).filter(PlayerIdentity.possession_id == possession.id,
+        PlayerIdentity.id.notin_([confirmed[k].id for k in reused if k in confirmed])).delete()
+    db.query(PlayerTrack).filter(PlayerTrack.possession_id == possession.id,
+        PlayerTrack.id.notin_(list(track_id_map.values()))).delete()
+    db.query(BallTrack).filter_by(possession_id=possession.id).delete()
+    db.query(PossessionEvent).filter(PossessionEvent.possession_id == possession.id, PossessionEvent.source != "manual").delete()
+    db.query(ShotEvent).filter(ShotEvent.possession_id == possession.id, ShotEvent.source != "manual").delete()
 
-    db.commit()
+    # Check both player and jersey, including every earlier non-overlapping fragment.
+    claimed = {}
+    for ident, pt, color, slot in sorted(pending_id_rows, key=lambda item: (
+        bool(item[0].is_confirmed), item[0].identity_confidence or 0, item[1].frame_count), reverse=True):
+        team = pt.team_id or pt.team_side
+        keys = [(team, field, value) for field, value in (("player", ident.player_id), ("jersey", ident.jersey_number))
+                if value and team not in ("unknown", "referee")]
+        conflict = any(min(pt.end_time, prev.end_time) - max(pt.start_time, prev.start_time) > 0.3
+                       for key in keys for prev in claimed.get(key, []))
+        if conflict and not ident.is_confirmed:
+            prefix = "A" if pt.team_side == "offense" else "B"
+            ident.player_id = ident.jersey_number = None
+            ident.display_name = f"{color} #{prefix}{slot}"
+            ident.source, ident.identity_confidence = "anonymous_fallback", 0.0
+        else:
+            for key in keys:
+                claimed.setdefault(key, []).append(pt)
+        db.add(ident)
+
     kept_tracks = [t for t in tracks if t.track_num in track_id_map]
     parquet_path = settings.data_dir / "tracks" / f"{possession.id}.parquet"
     save_tracks_parquet(parquet_path, track_id_map, kept_tracks)
@@ -787,6 +798,8 @@ def run_possession_detection_and_tracking(
     return {
         "frames_sampled": len(frames),
         "tracks_count": len(kept_tracks),
+        "identities_preserved": len(confirmed.keys() & reused),
+        "identities_to_review": unmatched_names,
         "calibrated": bool(homographies_by_ts),
         "calibration_confidence": cal_conf,
     }
@@ -1168,11 +1181,16 @@ def get_effective_tracking(
         "court_width": spec["width"],
         "manual_corrections_count": len(corrections),
     }
-    action_steps = build_action_sequence_from_tracking_payload(payload_out, court_standard=standard)
+    _annotate_actions(payload_out)
+    return payload_out, df
+
+
+def _annotate_actions(payload_out: dict) -> None:
+    action_steps = build_action_sequence_from_tracking_payload(payload_out, court_standard=payload_out["court_standard"])
+    payload_out["play_breakdowns"] = build_play_breakdowns(payload_out, action_steps)
     payload_out["action_sequence"] = [s.to_dict() for s in action_steps]
     payload_out["action_lines_zh"] = format_action_sequence(action_steps, lang="zh")
     payload_out["action_lines_en"] = format_action_sequence(action_steps, lang="en")
-    return payload_out, df
 
 
 def _persist_tactical_result(
@@ -1315,6 +1333,20 @@ def _persist_tactical_result(
     return tc
 
 
+def refresh_geometry(db: Session, possession_id: str, target_type: str) -> None:
+    if target_type == "drawing":
+        return
+    db.flush()
+    poss = db.get(Possession, possession_id)
+    if not poss or not poss.tracking_parquet_path:
+        return
+    # Keep reviewed versions in history. A materially different input must
+    # be reviewed again before it can contribute to official efficiency.
+    if poss.review_status in ("confirmed", "corrected"):
+        poss.review_status = "unreviewed"
+    run_possession_tactical_analysis(db, possession_id, use_rules=True, use_gemini=False)
+
+
 def run_possession_tactical_analysis(
     db: Session,
     possession_id: str,
@@ -1339,7 +1371,8 @@ def run_possession_tactical_analysis(
     off_team = db.get(Team, poss.offensive_team_id) if poss.offensive_team_id else None
     def_team = db.get(Team, poss.defensive_team_id) if poss.defensive_team_id else None
 
-    rule_events = payload["events"]
+    observed_events = [e for e in payload["events"] if e["source"] not in ("rules", "gemini")]
+    rule_events = observed_events
     if poss.offensive_direction == "left":
         rule_events = [dict(e) for e in rule_events]
         for event in rule_events:
@@ -1364,6 +1397,11 @@ def run_possession_tactical_analysis(
         turnover=poss.turnover,
     )
 
+    # Use this run's screens immediately, including on the first analysis and after edits.
+    payload["events"] = observed_events + rule_result.get("_overlay_events", [])
+    payload["events"].sort(key=lambda e: e["start_time"])
+    _annotate_actions(payload)
+    rule_result["play_breakdowns"] = payload["play_breakdowns"]
     rule_result["action_sequence"] = payload.get("action_sequence", [])
     rule_result["action_lines_zh"] = payload.get("action_lines_zh", [])
     rule_result["action_lines_en"] = payload.get("action_lines_en", [])
@@ -1613,6 +1651,10 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
         job.progress = 100.0
         job.current_stage = "completed"
         job.message = f"Completed processing {len(results_summary)} possession(s)."
+        unmatched = [f"{row['code']} · {name}" for row in results_summary
+                     for name in row["tracking"].get("identities_to_review", [])]
+        if unmatched:
+            job.message += f" 有 {len(unmatched)} 个已确认身份未能匹配，请重新核对 " + "、".join(unmatched[:5])
         job.result_json = {"possessions": results_summary}
         job.finished_at = datetime.now(timezone.utc)
         db.commit()

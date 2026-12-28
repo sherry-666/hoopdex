@@ -11,7 +11,9 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Game, Player, PlayerIdentity, PlayerTacticalRole, PlayerTrack, Possession, Roster, Team
+from app.models import Game, Player, PlayerIdentity, PlayerTacticalRole, PlayerTrack, Possession, Roster, ShotEvent, Team
+from app.pipeline.orchestrator import refresh_geometry
+from app.pipeline.track_continuity import remap_references
 from app.pipeline.tracker import load_tracks_parquet
 from app.schemas import (
     PlayerCreate,
@@ -35,8 +37,11 @@ def update_track_identity(track_id: str, body: TrackIdentityUpdate, db: Session 
     if not track:
         raise HTTPException(status_code=404, detail="Track not found")
 
-    if body.team_side is not None:
+    side_changed = body.team_side is not None and body.team_side != track.team_side
+    if side_changed:
         track.team_side = body.team_side
+        poss = db.get(Possession, track.possession_id)
+        track.team_id = {"offense": poss.offensive_team_id, "defense": poss.defensive_team_id}.get(track.team_side)
     if body.team_id is not None:
         track.team_id = body.team_id
     if body.team_color_hex is not None:
@@ -49,6 +54,7 @@ def update_track_identity(track_id: str, body: TrackIdentityUpdate, db: Session 
         .first()
     )
 
+    old_number = ident.jersey_number if ident else None
     resolved_name = body.display_name
     resolved_jersey = body.jersey_number
     resolved_player_id = body.player_id
@@ -66,8 +72,7 @@ def update_track_identity(track_id: str, body: TrackIdentityUpdate, db: Session 
             ident.jersey_number = resolved_jersey
         if resolved_player_id is not None:
             ident.player_id = resolved_player_id
-        if body.team_id is not None:
-            ident.team_id = body.team_id
+        ident.team_id = track.team_id
         if body.start_time is not None:
             ident.start_time = body.start_time
         if body.end_time is not None:
@@ -91,12 +96,21 @@ def update_track_identity(track_id: str, body: TrackIdentityUpdate, db: Session 
         )
         db.add(ident)
 
+    if body.player_id is None and (side_changed or (
+        "jersey_number" in body.model_fields_set and old_number != body.jersey_number
+    )):
+        ident.player_id = None
+    if "jersey_number" in body.model_fields_set and not body.player_id:
+        ident.jersey_number = body.jersey_number
+    db.query(ShotEvent).filter_by(shooter_track_id=track.id).update({"shooter_player_id": ident.player_id})
     # Propagate updated player name/id directly into existing tactical role records for this track (no re-detection!)
     if resolved_name:
         db.query(PlayerTacticalRole).filter(PlayerTacticalRole.track_id == track.id).update(
-            {"player_name": resolved_name, "player_id": resolved_player_id}
+            {"player_name": resolved_name, "player_id": ident.player_id}
         )
 
+    if side_changed:
+        refresh_geometry(db, track.possession_id, "team")
     db.commit()
     db.refresh(ident)
     return {
@@ -119,6 +133,8 @@ def merge_tracks(body: TrackMergeRequest, db: Session = Depends(get_db)) -> dict
     if not src or not dst or src.possession_id != dst.possession_id:
         raise HTTPException(status_code=404, detail="Both tracks must exist in the same possession.")
 
+    if src.id == dst.id or src.is_deleted or dst.is_deleted:
+        raise HTTPException(status_code=422, detail="Select two distinct active tracks")
     poss = db.get(Possession, dst.possession_id)
     if poss and poss.tracking_parquet_path:
         pp = Path(poss.tracking_parquet_path)
@@ -134,6 +150,8 @@ def merge_tracks(body: TrackMergeRequest, db: Session = Depends(get_db)) -> dict
     dst.frame_count = dst.frame_count + src.frame_count
     src.is_deleted = True
     src.merged_into_track_id = dst.id
+    remap_references(db, dst.possession_id, {src.id: dst.id})
+    refresh_geometry(db, dst.possession_id, "merge")
     db.commit()
     return {"merged": True, "source_track_id": src.id, "target_track_id": dst.id}
 
@@ -191,6 +209,8 @@ def split_track(track_id: str, body: TrackSplitRequest, db: Session = Depends(ge
     df.loc[mask, "track_id"] = new_tr.id
     df.loc[mask, "track_num"] = new_tr.track_num
     df.to_parquet(pp, index=False)
+    remap_references(db, tr.possession_id, {tr.id: new_tr.id}, body.split_time)
+    refresh_geometry(db, tr.possession_id, "split")
     db.commit()
     return {"split": True, "original_track_id": tr.id, "new_track_id": new_tr.id}
 
@@ -210,10 +230,17 @@ def swap_tracks(track_id: str, body: TrackSwapRequest, db: Session = Depends(get
     df = load_tracks_parquet(pp)
     m1 = (df["track_id"] == t1.id) & (df["timestamp"] >= body.from_time)
     m2 = (df["track_id"] == t2.id) & (df["timestamp"] >= body.from_time)
-    df.loc[m1, "track_id"] = "__SWAP_TMP__"
-    df.loc[m2, "track_id"] = t1.id
-    df.loc[df["track_id"] == "__SWAP_TMP__", "track_id"] = t2.id
-    df.to_parquet(pp, index=False)
+    if t1.id == t2.id or t1.is_deleted or t2.is_deleted or not m1.any() or not m2.any():
+        raise HTTPException(status_code=422, detail="Select two active tracks with samples after the swap")
+    df.loc[m1, ["track_id", "track_num"]] = [t2.id, t2.track_num]
+    df.loc[m2, ["track_id", "track_num"]] = [t1.id, t1.track_num]
+    for track in (t1, t2):
+        times = df.loc[df["track_id"] == track.id, "timestamp"]
+        track.start_time, track.end_time, track.frame_count = float(times.min()), float(times.max()), len(times)
+    df.sort_values(["track_id", "timestamp"]).to_parquet(pp, index=False)
+    remap_references(db, t1.possession_id, {t1.id: t2.id, t2.id: t1.id}, body.from_time)
+    refresh_geometry(db, t1.possession_id, "swap")
+    db.commit()
     return {"swapped": True, "track_a": t1.id, "track_b": t2.id, "from_time": body.from_time}
 
 

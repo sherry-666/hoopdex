@@ -23,7 +23,7 @@ from app.models import (
 )
 from app.pipeline.gemini_service import estimate_possession_cost, get_gemini_status
 from app.pipeline.local_tactical_ml import get_local_ml_status
-from app.pipeline.orchestrator import get_possession_tracking_payload, run_possession_tactical_analysis
+from app.pipeline.orchestrator import get_possession_tracking_payload, refresh_geometry, run_possession_tactical_analysis
 from app.pipeline.possession_context import CONTEXT_CORRECTION, fields_set_by_person
 from app.schemas import (
     AnalyzePossessionRequest,
@@ -102,20 +102,6 @@ def get_possession(possession_id: str, db: Session = Depends(get_db)):
     return PossessionOut.model_validate(p)
 
 
-def _refresh_geometry(db: Session, possession_id: str, target_type: str) -> None:
-    if target_type == "drawing":
-        return
-    db.flush()
-    poss = db.get(Possession, possession_id)
-    if not poss or not poss.tracking_parquet_path:
-        return
-    # Keep reviewed versions in history. A materially different input must
-    # be reviewed again before it can contribute to official efficiency.
-    if poss.review_status in ("confirmed", "corrected"):
-        poss.review_status = "unreviewed"
-    run_possession_tactical_analysis(db, possession_id, use_rules=True, use_gemini=False)
-
-
 @router.patch("/{possession_id}", response_model=PossessionOut)
 def update_possession(possession_id: str, body: PossessionUpdate, db: Session = Depends(get_db)):
     p = db.get(Possession, possession_id)
@@ -156,7 +142,7 @@ def update_possession(possession_id: str, body: PossessionUpdate, db: Session = 
                 track.team_id = p.offensive_team_id if track.team_side == "offense" else p.defensive_team_id
                 db.query(PlayerIdentity).filter_by(track_id=track.id).update({"team_id": track.team_id})
     if changed.intersection({"offensive_team_id", "defensive_team_id", "offensive_direction"}):
-        _refresh_geometry(db, p.id, "context")
+        refresh_geometry(db, p.id, "context")
     db.commit()
     db.refresh(p)
     return PossessionOut.model_validate(p)
@@ -247,6 +233,7 @@ def get_possession_actions(possession_id: str, db: Session = Depends(get_db)) ->
         "end_time": poss.end_time,
         "offensive_direction": poss.offensive_direction,
         "action_count": len(seq),
+        "play_breakdowns": payload.get("play_breakdowns", []),
         "action_sequence": seq,
         "action_lines_zh": payload.get("action_lines_zh", []),
         "action_lines_en": payload.get("action_lines_en", []),
@@ -285,7 +272,7 @@ def add_manual_edit(possession_id: str, body: ManualPositionEdit, db: Session = 
     ):
         raise HTTPException(status_code=422, detail="Court coordinates required")
     db.add(corr)
-    _refresh_geometry(db, possession_id, corr.target_type)
+    refresh_geometry(db, possession_id, corr.target_type)
     db.commit()
     db.refresh(corr)
     return {"id": corr.id, "version": corr.version, "target_type": corr.target_type, "timestamp": corr.timestamp, "payload": payload}
@@ -306,7 +293,7 @@ def undo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[
     if not last:
         return {"undone": False}
     last.is_active = False
-    _refresh_geometry(db, possession_id, last.target_type)
+    refresh_geometry(db, possession_id, last.target_type)
     db.commit()
     return {"undone": True, "id": last.id, "version": last.version}
 
@@ -326,7 +313,7 @@ def redo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[
     if not next_inactive:
         return {"redone": False}
     next_inactive.is_active = True
-    _refresh_geometry(db, possession_id, next_inactive.target_type)
+    refresh_geometry(db, possession_id, next_inactive.target_type)
     db.commit()
     return {"redone": True, "id": next_inactive.id, "version": next_inactive.version}
 

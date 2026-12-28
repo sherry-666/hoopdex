@@ -156,7 +156,29 @@ export interface ActionStep {
   evidence: string;
 }
 
+export interface PlayBreakdown {
+  kind: 'screen_pass' | 'screen_return' | 'screen_shot' | 'catch_shoot' | 'drive_kick' | 'handoff' | 'extra_pass';
+  start_time: number;
+  end_time: number;
+  step_ids: number[];
+  roles: {
+    role: 'screener' | 'handler' | 'first_pass' | 'handoff' | 'passer' | 'shooter' | 'screen_defender' | 'pass_defender' | 'shot_defender';
+    display_name: string;
+    other_display_name: string | null;
+    identity_confirmed: boolean;
+    track_id: string;
+    other_track_id: string | null;
+    timestamp: number;
+    distance_ft?: number;
+    frames?: number;
+  }[];
+  catch_to_shot_s: number | null;
+  shot_zone: string | null;
+  shot_made: boolean | null;
+}
+
 export interface TrackingPayload {
+  play_breakdowns?: PlayBreakdown[];
   action_sequence?: ActionStep[];
   court_length?: number;
   court_width?: number;
