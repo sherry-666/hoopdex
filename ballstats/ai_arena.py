@@ -29,7 +29,7 @@ PROMPT_VERSION = "v13"        # v13: everyone who can play, each with how he sco
                               # v10: the players' own tracked matchups, in place of the averages of their player types,
                               # which the models quoted as what one player had done to the other; who has changed
                               # since the teams' earlier meetings
-MONTHLY_CAP_USD = min(75.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "75")))
+MONTHLY_CAP_USD = min(100.0, float(os.getenv("AI_ARENA_MONTHLY_CAP_USD", "100")))
 CLOSE_MINUTES = 5           # a game this close to tipoff is left alone (the insert would race the trigger)
 TEMPERATURE = 0.2
 MAX_TOKENS = 4000           # room for the reasoning models' thinking; the answer itself is ~60 tokens

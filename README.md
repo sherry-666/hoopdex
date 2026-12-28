@@ -317,7 +317,7 @@ A reply that names a winner but gives that team under 50% is inconsistent: it is
 logged, asked once more, and stored as an abstention if it happens again.
 Only game pages compare both rounds. Legacy single-round records stay intact.
 
-Production uses AI_ARENA_MONTHLY_CAP_USD (default and ceiling USD 75 per UTC
+Production uses AI_ARENA_MONTHLY_CAP_USD (default and ceiling USD 100 per UTC
 calendar month) and honors a lower OpenRouter key balance. Check provider usage
 and the local ledger before paid jobs. A session advisory lock serializes runs.
 AI_ARENA_DAILY_CAP_USD still applies to manual backtests. Test runs on finished
