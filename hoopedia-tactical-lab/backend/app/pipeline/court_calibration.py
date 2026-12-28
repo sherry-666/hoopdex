@@ -1102,7 +1102,8 @@ def _attempt_painted_key_calibration(
         h_lines = cv2.HoughLinesP(wl_in_paint, 1, np.pi / 180.0, threshold=35, minLineLength=60, maxLineGap=35)
         if h_lines is not None:
             bl_cands: list[tuple[float, tuple[int, int, int, int], float]] = []
-            for x1, y1, x2, y2 in h_lines[:, 0]:
+            # OpenCV 4 returns (N, 1, 4), OpenCV 5 returns (N, 4)
+            for x1, y1, x2, y2 in h_lines.reshape(-1, 4):
                 dx_l, dy_l = float(x2 - x1), float(y2 - y1)
                 ln = math.hypot(dx_l, dy_l)
                 if ln < 60.0:

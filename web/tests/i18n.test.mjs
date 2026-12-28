@@ -34,6 +34,7 @@ test("Polymarket is only for the game page: the server and the AI models never g
   for (const f of files) assert.doesNotMatch(read(f), may.has(f) ? /sportsbook|kalshi/i : /polymarket\.com|sportsbook|kalshi|"\/api\/odds/i, f);
   const server = new URL("../../ballstats/", import.meta.url);
   for (const f of readdirSync(server, { recursive: true }).filter((f) => /\.(py|sql|md|txt|json)$/.test(f)))
-    assert.doesNotMatch(readFileSync(new URL(f, server), "utf8"), /polymarket|kalshi/i, f);
+    // the privacy policy has to name Polymarket, as visitors' browsers contact it; it may not link to it
+    assert.doesNotMatch(readFileSync(new URL(f, server), "utf8"), f === "privacy.py" ? /polymarket\.com|kalshi/i : /polymarket|kalshi/i, f);
   assert.doesNotMatch(read("market.ts"), /POST|\/api\//);      // read from Polymarket, sent nowhere
 });
