@@ -55,6 +55,16 @@ from app.pipeline.detector import Detection, get_detector
 from app.pipeline.exporter import render_board_keyframes_for_ai
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.ocr_identity import propose_player_identity
+from app.pipeline.possession_context import (
+    CONTEXT_CORRECTION,
+    MIN_EVIDENCE,
+    OTHER_SIDE,
+    direction_from_parquet,
+    direction_from_tracks,
+    fields_set_by_person,
+    offense_evidence,
+    restandardize,
+)
 from app.pipeline.scene_detector import detect_scenes_and_possessions, parse_broadcast_scorebug
 from app.pipeline.spatiotemporal_imputer import reconnect_and_impute_tracks
 from app.pipeline.tactical_rules import analyze_possession_rules
@@ -331,6 +341,25 @@ def run_possession_detection_and_tracking(
         court_width=spec["width"],
         has_native_basketball_classes=detector.has_native_basketball_classes,
     )
+    # New possessions carry a default (home team, attacking right): replace it with what the court shows
+    set_by_person = fields_set_by_person(db, possession.id)
+    sides = {tnum: a.team_side for tnum, a in team_map.items()}
+    if "offensive_direction" not in set_by_person:
+        direction = direction_from_tracks(tracks, sides, court_standard)
+        if direction and direction != possession.offensive_direction:
+            possession.offensive_direction = direction
+            restandardize(tracks, direction, court_standard)
+    if "offensive_team_id" not in set_by_person:
+        evidence = offense_evidence(tracks, sides, detections_by_ts, possession.offensive_direction, court_standard)
+        if evidence <= -MIN_EVIDENCE:
+            for a in team_map.values():
+                a.team_side = OTHER_SIDE.get(a.team_side, a.team_side)
+            away_is_offense = not away_is_offense
+        # Only the jersey colors tie a cluster of players to the home or away team
+        if game and off_color_hex and def_color_hex:
+            teams = (game.away_team_id, game.home_team_id) if away_is_offense else (game.home_team_id, game.away_team_id)
+            possession.offensive_team_id, possession.defensive_team_id = teams
+    db.commit()
     update_job_progress(db, job_id, stage="team_classification", progress=79.0, message="Team clustering complete.", stage_status="completed")
 
     # Stage 1B: Bidirectional Spatio-Temporal Occlusion Recovery & Track Reconnection (court-space 5v5)
@@ -714,7 +743,7 @@ def reproject_possession_coordinates(db: Session, possession_id: str) -> dict[st
         return {"reprojected": False, "reason": "No valid court calibration found."}
 
     avail_ts = sorted(homographies_by_ts.keys())
-    new_cx, new_cy, new_scx, new_scy = [], [], [], []
+    new_cx, new_cy = [], []
     for _, row in df.iterrows():
         ts = float(row["timestamp"])
         nearest_t = min(avail_ts, key=lambda t: abs(t - ts))
@@ -723,19 +752,25 @@ def reproject_possession_coordinates(db: Session, possession_id: str) -> dict[st
         if proj is None:
             new_cx.append(None)
             new_cy.append(None)
-            new_scx.append(None)
-            new_scy.append(None)
         else:
-            scx, scy = standardize_offense_right(proj[0], proj[1], poss.offensive_direction, court_standard)
             new_cx.append(proj[0])
             new_cy.append(proj[1])
-            new_scx.append(scx)
-            new_scy.append(scy)
 
     df["court_x"] = new_cx
     df["court_y"] = new_cy
-    df["std_court_x"] = new_scx
-    df["std_court_y"] = new_scy
+    if "offensive_direction" not in fields_set_by_person(db, poss.id):
+        player_ids = {
+            tid for (tid,) in db.query(PlayerTrack.id).filter(
+                PlayerTrack.possession_id == poss.id, PlayerTrack.is_deleted.is_(False), PlayerTrack.team_side.in_(list(OTHER_SIDE))
+            )
+        }
+        poss.offensive_direction = direction_from_parquet(df, player_ids, court_standard) or poss.offensive_direction
+    std = [
+        standardize_offense_right(x, y, poss.offensive_direction, court_standard) if x is not None else (None, None)
+        for x, y in zip(new_cx, new_cy)
+    ]
+    df["std_court_x"] = [s[0] for s in std]
+    df["std_court_y"] = [s[1] for s in std]
 
     # Recompute velocities per track
     df["velocity_x"] = 0.0
@@ -826,7 +861,11 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
     # Load active manual corrections (stored separately from raw AI detections)
     corrections = (
         db.query(ManualCorrection)
-        .filter(ManualCorrection.possession_id == possession_id, ManualCorrection.is_active == True)  # noqa: E712
+        .filter(
+            ManualCorrection.possession_id == possession_id,
+            ManualCorrection.is_active == True,  # noqa: E712
+            ManualCorrection.target_type != CONTEXT_CORRECTION,
+        )
         .order_by(ManualCorrection.created_at.asc())
         .all()
     )

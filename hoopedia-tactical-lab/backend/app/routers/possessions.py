@@ -21,6 +21,7 @@ from app.models import (
 from app.pipeline.gemini_service import estimate_possession_cost, get_gemini_status
 from app.pipeline.local_tactical_ml import get_local_ml_status
 from app.pipeline.orchestrator import get_possession_tracking_payload, run_possession_tactical_analysis
+from app.pipeline.possession_context import CONTEXT_CORRECTION, fields_set_by_person
 from app.schemas import (
     AnalyzePossessionRequest,
     ManualPositionEdit,
@@ -33,6 +34,13 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/possessions", tags=["possessions"])
+
+
+def _remember_sides_set_by_person(db: Session, possession_id: str, changes: dict[str, Any]) -> None:
+    """Keep the pipeline from inferring over the attacking team or direction that a person has set."""
+    kept = {k: v for k, v in changes.items() if k in ("offensive_team_id", "offensive_direction") and v not in (None, "unknown")}
+    if kept:
+        db.add(ManualCorrection(possession_id=possession_id, target_type=CONTEXT_CORRECTION, version=0, payload_json=kept))
 
 
 @router.post("", response_model=PossessionOut)
@@ -65,6 +73,10 @@ def create_possession(body: PossessionCreate, db: Session = Depends(get_db)):
         status="pending",
     )
     db.add(p)
+    db.flush()
+    # The workspace always sends the home team, so only an explicit direction counts as a person's choice
+    if "offensive_direction" in body.model_fields_set:
+        _remember_sides_set_by_person(db, p.id, {"offensive_direction": body.offensive_direction})
     db.commit()
     db.refresh(p)
     return PossessionOut.model_validate(p)
@@ -83,8 +95,10 @@ def update_possession(possession_id: str, body: PossessionUpdate, db: Session = 
     p = db.get(Possession, possession_id)
     if not p:
         raise HTTPException(status_code=404, detail="Possession not found")
-    for field, val in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    for field, val in changes.items():
         setattr(p, field, val)
+    _remember_sides_set_by_person(db, p.id, changes)
     db.commit()
     db.refresh(p)
     return PossessionOut.model_validate(p)
@@ -127,6 +141,9 @@ def split_possession(possession_id: str, body: PossessionSplitRequest, db: Sessi
         status="pending",
     )
     db.add(p2)
+    db.flush()
+    inherited = {f: getattr(p, f) for f in fields_set_by_person(db, p.id)}
+    _remember_sides_set_by_person(db, p2.id, inherited)
     db.commit()
     db.refresh(p)
     db.refresh(p2)
@@ -215,7 +232,11 @@ def add_manual_edit(possession_id: str, body: ManualPositionEdit, db: Session = 
 def undo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     last = (
         db.query(ManualCorrection)
-        .filter(ManualCorrection.possession_id == possession_id, ManualCorrection.is_active == True)  # noqa: E712
+        .filter(
+            ManualCorrection.possession_id == possession_id,
+            ManualCorrection.is_active == True,  # noqa: E712
+            ManualCorrection.target_type != CONTEXT_CORRECTION,
+        )
         .order_by(ManualCorrection.version.desc())
         .first()
     )
@@ -230,7 +251,11 @@ def undo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[
 def redo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     next_inactive = (
         db.query(ManualCorrection)
-        .filter(ManualCorrection.possession_id == possession_id, ManualCorrection.is_active == False)  # noqa: E712
+        .filter(
+            ManualCorrection.possession_id == possession_id,
+            ManualCorrection.is_active == False,  # noqa: E712
+            ManualCorrection.target_type != CONTEXT_CORRECTION,
+        )
         .order_by(ManualCorrection.version.asc())
         .first()
     )
