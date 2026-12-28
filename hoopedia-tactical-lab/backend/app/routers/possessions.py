@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import (
     AIAnalysis,
+    Game,
+    PlayerTrack,
+    PlayerIdentity,
     ManualCorrection,
     Possession,
     ReviewHistory,
@@ -38,7 +41,16 @@ router = APIRouter(prefix="/api/possessions", tags=["possessions"])
 
 def _remember_sides_set_by_person(db: Session, possession_id: str, changes: dict[str, Any]) -> None:
     """Keep the pipeline from inferring over the attacking team or direction that a person has set."""
-    kept = {k: v for k, v in changes.items() if k in ("offensive_team_id", "offensive_direction") and v not in (None, "unknown")}
+    keys = {"offensive_team_id", "offensive_direction"} & changes.keys()
+    if not keys:
+        return
+    # One current override per field. Clearing one must not clear the other.
+    rows = db.query(ManualCorrection).filter_by(
+        possession_id=possession_id, target_type=CONTEXT_CORRECTION, is_active=True,
+    )
+    kept = {key: value for row in rows for key, value in (row.payload_json or {}).items() if key not in keys}
+    rows.update({"is_active": False})
+    kept.update({k: changes[k] for k in keys if changes[k] not in (None, "unknown")})
     if kept:
         db.add(ManualCorrection(possession_id=possession_id, target_type=CONTEXT_CORRECTION, version=0, payload_json=kept))
 
@@ -90,15 +102,61 @@ def get_possession(possession_id: str, db: Session = Depends(get_db)):
     return PossessionOut.model_validate(p)
 
 
+def _refresh_geometry(db: Session, possession_id: str, target_type: str) -> None:
+    if target_type == "drawing":
+        return
+    db.flush()
+    poss = db.get(Possession, possession_id)
+    if not poss or not poss.tracking_parquet_path:
+        return
+    # Keep reviewed versions in history. A materially different input must
+    # be reviewed again before it can contribute to official efficiency.
+    if poss.review_status in ("confirmed", "corrected"):
+        poss.review_status = "unreviewed"
+    run_possession_tactical_analysis(db, possession_id, use_rules=True, use_gemini=False)
+
+
 @router.patch("/{possession_id}", response_model=PossessionOut)
 def update_possession(possession_id: str, body: PossessionUpdate, db: Session = Depends(get_db)):
     p = db.get(Possession, possession_id)
     if not p:
         raise HTTPException(status_code=404, detail="Possession not found")
     changes = body.model_dump(exclude_unset=True)
+    game = db.get(Game, p.game_id) if p.game_id else None
+    if changes.get("offensive_direction", "unknown") is None:
+        changes["offensive_direction"] = "unknown"
+    if game and ("offensive_team_id" in changes or "defensive_team_id" in changes):
+        teams = (game.home_team_id, game.away_team_id)
+        for key, other in (("offensive_team_id", "defensive_team_id"), ("defensive_team_id", "offensive_team_id")):
+            if key not in changes:
+                continue
+            team = changes[key]
+            if team and team not in teams:
+                raise HTTPException(status_code=422, detail="Team is not in this game")
+            opposite = (teams[1] if team == teams[0] else teams[0]) if team else None
+            if other in changes and changes[other] != opposite:
+                raise HTTPException(status_code=422, detail="Offense and defense must be opposing teams")
+            changes[other] = opposite
+            break
+    changed = {field for field, val in changes.items() if getattr(p, field) != val}
     for field, val in changes.items():
         setattr(p, field, val)
     _remember_sides_set_by_person(db, p.id, changes)
+    if "offensive_team_id" in changed:
+        tracks = db.query(PlayerTrack).filter_by(possession_id=p.id).all()
+        for track in tracks:
+            if track.team_side == "referee" or (track.team_side == "unknown" and not track.team_id):
+                continue
+            if track.team_id:
+                if not p.offensive_team_id:
+                    track.team_side = "unknown"
+                else:
+                    track.team_side = "offense" if track.team_id == p.offensive_team_id else "defense"
+            else:
+                track.team_id = p.offensive_team_id if track.team_side == "offense" else p.defensive_team_id
+                db.query(PlayerIdentity).filter_by(track_id=track.id).update({"team_id": track.team_id})
+    if changed.intersection({"offensive_team_id", "defensive_team_id", "offensive_direction"}):
+        _refresh_geometry(db, p.id, "context")
     db.commit()
     db.refresh(p)
     return PossessionOut.model_validate(p)
@@ -222,7 +280,12 @@ def add_manual_edit(possession_id: str, body: ManualPositionEdit, db: Session = 
         payload_json=payload,
         is_active=True,
     )
+    if body.target_type in ("player_position", "ball_position", "player_add") and (
+        payload.get("court_x") is None or payload.get("court_y") is None
+    ):
+        raise HTTPException(status_code=422, detail="Court coordinates required")
     db.add(corr)
+    _refresh_geometry(db, possession_id, corr.target_type)
     db.commit()
     db.refresh(corr)
     return {"id": corr.id, "version": corr.version, "target_type": corr.target_type, "timestamp": corr.timestamp, "payload": payload}
@@ -243,6 +306,7 @@ def undo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[
     if not last:
         return {"undone": False}
     last.is_active = False
+    _refresh_geometry(db, possession_id, last.target_type)
     db.commit()
     return {"undone": True, "id": last.id, "version": last.version}
 
@@ -262,6 +326,7 @@ def redo_manual_edit(possession_id: str, db: Session = Depends(get_db)) -> dict[
     if not next_inactive:
         return {"redone": False}
     next_inactive.is_active = True
+    _refresh_geometry(db, possession_id, next_inactive.target_type)
     db.commit()
     return {"redone": True, "id": next_inactive.id, "version": next_inactive.version}
 

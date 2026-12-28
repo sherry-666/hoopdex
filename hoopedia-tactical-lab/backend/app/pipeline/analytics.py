@@ -38,17 +38,20 @@ HIGHLIGHTS_WARNING_ZH = "当前数据来自比赛集锦或非连续样本，存�
 HIGHLIGHTS_WARNING_EN = "Current sample includes highlights or non-continuous clips with selection bias. Metrics reflect uploaded clips only and must NOT be interpreted as true team usage or PPP."
 
 
-def _classify_sample_eligibility(possessions: list[Possession]) -> dict[str, Any]:
-    source_counts = Counter(p.source_type for p in possessions)
-    total = len(possessions)
-    eligible_official = [
-        p for p in possessions
-        if p.source_type in OFFICIAL_SOURCE_TYPES
+def _eligible_for_ppp(p: Possession) -> bool:
+    return (
+        p.source_type in OFFICIAL_SOURCE_TYPES
         and not p.is_replay
         and p.possession_complete is True
         and p.review_status in ("confirmed", "corrected")
         and p.points_scored is not None
-    ]
+    )
+
+
+def _classify_sample_eligibility(possessions: list[Possession]) -> dict[str, Any]:
+    source_counts = Counter(p.source_type for p in possessions)
+    total = len(possessions)
+    eligible_official = [p for p in possessions if _eligible_for_ppp(p)]
     has_highlights_or_biased = any(s not in OFFICIAL_SOURCE_TYPES for s in source_counts.keys())
     official_ppp_allowed = len(eligible_official) > 0 and not has_highlights_or_biased
 
@@ -142,8 +145,7 @@ def compute_team_tactical_dna(db: Session, team_id: str) -> dict[str, Any]:
                 for tc in off_tactics
                 if (tc.finishing_play_type or "Unknown") == ftype
                 and tc.possession_id in poss_by_id
-                and poss_by_id[tc.possession_id].points_scored is not None
-                and poss_by_id[tc.possession_id].possession_complete is True
+                and _eligible_for_ppp(poss_by_id[tc.possession_id])
             ]
             if matched_p:
                 ppp_val = round(sum(int(p.points_scored or 0) for p in matched_p) / len(matched_p), 3)
@@ -168,7 +170,7 @@ def compute_team_tactical_dna(db: Session, team_id: str) -> dict[str, Any]:
 
     def_ppp_allowed = None
     if def_sample["official_efficiency_eligible"]:
-        scored_list = [int(p.points_scored) for p in def_poss if p.points_scored is not None and p.possession_complete is True]
+        scored_list = [int(p.points_scored) for p in def_poss if _eligible_for_ppp(p)]
         if scored_list:
             def_ppp_allowed = round(sum(scored_list) / len(scored_list), 3)
 

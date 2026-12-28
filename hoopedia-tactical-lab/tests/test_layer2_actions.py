@@ -289,3 +289,61 @@ def test_layer2_scorebug_3pt_reconciles_corner_three_and_rejects_halfcourt_pass(
     assert res.primary_shot.shot_made is True
     assert res.primary_shot.points == 3
 
+
+
+def test_paint_touch_followed_by_occlusion_is_not_a_shot():
+    times = [round(i * 0.1, 1) for i in range(16)]
+    player = _mk_player(41, times, (270, 80, 350, 280), (87., 25.))
+    image = np.full((360, 640, 3), (25, 100, 220), np.uint8)
+    detections = {t: [Detection((303, 157, 317, 171), 0.9, 0, "basketball")] for t in times[:4]}
+    frames, events = track_basketball_and_events(
+        [(t, i, image, 1.) for i, t in enumerate(times)], detections, [player], {},
+        team_side_by_num={41: "offense"}, has_native_basketball_detector=True,
+    )
+    assert any(b.ball_handler_track_num == 41 for b in frames)
+    assert not any(event.event_type == "shot" for event in events)
+
+
+def test_crossing_screen_kickout_and_unmarked_rim():
+    """A teammate crosses the handler, then a false detector box follows the real pass.
+
+    The corner shooter has no native shot pose. A different teammate raises
+    his arms under the arc. Only the observed ball motion supports a release.
+    """
+    import cv2
+
+    times = [k / 10 for k in range(28)]
+    handler = _mk_player(4, times, (90, 80, 134, 200), (69., 23.))
+    screen = _mk_player(11, times, (240, 90, 284, 210), (76., 26.))
+    shooter = _mk_player(16, times, (380, 46, 420, 146), (89., 3.))
+    late_pose = _mk_player(18, times, (392, 194, 436, 294), (86., 34.),
+                           action_by_k={26: ("jump_shot", 0.9), 27: ("jump_shot", 0.9)})
+    coords = ([(127, 139 + k % 3 * 4) for k in range(11)]
+              + [(163, 121), (196, 110), (230, 100), (262, 92), (294, 86),
+                 (329, 83), (360, 87), (382, 97), (400, 88)]
+              + [(402, 73), (404, 63), (406, 60), (408, 68),
+                 (410, 84), (412, 111), (414, 149), (416, 192)])
+    frames, detections = [], {}
+    for k, (ts, (x, y)) in enumerate(zip(times, coords, strict=True)):
+        im = np.zeros((360, 640, 3), np.uint8)
+        cv2.circle(im, (x, y), 6, (18, 120, 245), -1)
+        frames.append((ts, k, im, 1.0))
+        if 3 <= k <= 7:
+            screen.points[k].bbox = (105, 90, 149, 210)
+        if 15 <= k <= 24:
+            detections[ts] = [Detection((256, 138, 268, 150), 0.45, 0, "basketball")]
+            im[138:150, 256:268] = (25, 100, 220)
+        else:
+            detections[ts] = [Detection((x-6, y-6, x+6, y+6), 0.7, 0, "basketball")]
+    # The floor point under the basket projects to (418, 262).
+    H = np.array([[0.1, 0, 46.95], [0, 0.1, -1.2], [0, 0, 1]])
+    ball, events = track_basketball_and_events(
+        frames, detections, [handler, screen, shooter, late_pose], {0.: (H, 1.0)},
+        team_side_by_num={n: "offense" for n in (4, 11, 16, 18)}, has_native_basketball_detector=True,
+    )
+    assert [(e.event_type, e.actor_track_num, e.target_track_num) for e in events] == [
+        ("pass", 4, 16), ("shot", 16, None),
+    ]
+    assert events[-1].start_time == 1.9
+    assert (events[-1].court_x, events[-1].court_y) == (89., 3.)
+    assert all(b.ball_handler_track_num is None for b in ball if b.timestamp > 1.9)

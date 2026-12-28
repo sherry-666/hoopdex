@@ -37,10 +37,11 @@ from app.models import (
 )
 from app.pipeline.action_recognizer import (
     build_action_sequence_from_tracking_payload,
+    classify_shot_zone,
     format_action_sequence,
     recognize_layer2_actions,
 )
-from app.pipeline.ball_tracker import track_basketball_and_events
+from app.pipeline.ball_tracker import moving_ball_candidates, track_basketball_and_events
 from app.pipeline.base import PipelineCancelledError, register_model_version, update_job_progress
 from app.pipeline.court_alignment import align_homographies
 from app.pipeline.court_calibration import (
@@ -53,6 +54,7 @@ from app.pipeline.court_calibration import (
     standardize_offense_right,
 )
 from app.pipeline.detector import Detection, get_detector
+from app.pipeline.effective_tracks import effective_tracks, nearest_sample
 from app.pipeline.exporter import render_board_keyframes_for_ai
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
@@ -72,7 +74,7 @@ from app.pipeline.scene_detector import detect_scenes_and_possessions, parse_bro
 from app.pipeline.shot_flight import drop_static_balls
 from app.pipeline.spatiotemporal_imputer import reconnect_and_impute_tracks
 from app.pipeline.tactical_rules import analyze_possession_rules
-from app.pipeline.team_classifier import classify_tracks_by_team
+from app.pipeline.team_classifier import classify_tracks_by_team, hex_to_rgb
 from app.pipeline.tracker import ByteTrackReID, load_tracks_parquet, project_and_smooth_tracks, save_tracks_parquet
 from app.pipeline.video_ingest import (
     generate_browser_proxy,
@@ -395,7 +397,11 @@ def run_possession_detection_and_tracking(
         court_width=spec["width"],
         has_native_basketball_classes=detector.has_native_basketball_classes,
     )
-    # New possessions carry a default (home team, attacking right): replace it with what the court shows
+    # Keep the jersey cluster separate from who has the ball. A manual
+    # choice takes priority over either automatic estimate.
+    colors_known = (hex_to_rgb(off_color_hex) is not None and hex_to_rgb(def_color_hex) is not None
+                    and hex_to_rgb(off_color_hex) != hex_to_rgb(def_color_hex))
+    possession_known = bool(possession.offensive_team_id)
     set_by_person = fields_set_by_person(db, possession.id)
     sides = {tnum: a.team_side for tnum, a in team_map.items()}
     if "offensive_direction" not in set_by_person:
@@ -405,12 +411,17 @@ def run_possession_detection_and_tracking(
             restandardize(tracks, direction, court_standard)
     if "offensive_team_id" not in set_by_person:
         evidence = offense_evidence(tracks, sides, detections_by_ts, possession.offensive_direction, court_standard)
+        if abs(evidence) < MIN_EVIDENCE and not detector.has_native_basketball_classes:
+            # Generic COCO often misses the ball. Require a moving candidate.
+            evidence = offense_evidence(tracks, sides, moving_ball_candidates(frames),
+                                        possession.offensive_direction, court_standard)
+        possession_known = possession_known or abs(evidence) >= MIN_EVIDENCE
         if evidence <= -MIN_EVIDENCE:
             for a in team_map.values():
                 a.team_side = OTHER_SIDE.get(a.team_side, a.team_side)
             away_is_offense = not away_is_offense
         # Only the jersey colors tie a cluster of players to the home or away team
-        if game and off_color_hex and def_color_hex:
+        if game and colors_known and possession_known:
             teams = (game.away_team_id, game.home_team_id) if away_is_offense else (game.home_team_id, game.away_team_id)
             possession.offensive_team_id, possession.defensive_team_id = teams
     db.commit()
@@ -481,6 +492,13 @@ def run_possession_detection_and_tracking(
         side_counters[side] = side_counters.get(side, 0) + 1
         slot_num = side_counters[side]
         team_id_for_track = possession.offensive_team_id if side == "offense" else (possession.defensive_team_id if side == "defense" else None)
+
+        if not possession_known and side in OTHER_SIDE:
+            # A known uniform does not tell us who has possession.
+            if game and colors_known:
+                team_id_for_track = game.home_team_id if side == "offense" else game.away_team_id
+            side = "unknown"
+            team_side_by_num[tr.track_num] = side
 
         pt_row = PlayerTrack(
             possession_id=possession.id,
@@ -582,7 +600,7 @@ def run_possession_detection_and_tracking(
         # 1. Check in-clip start vs end scorebug OCR (catches makes updated inside clip, e.g. P002 0-0 -> 0-3!)
         # 2. Fallback to next chronological possession in the same quarter (catches delayed TV scorebug updates!)
         offensive_score_delta: int | None = None
-        if game and len(frames) >= 4:
+        if game and possession.offensive_team_id and len(frames) >= 4:
             # Sample up to 3 frames near start and 3 frames near end so a single mid-cut/fade frame
             # never drops a genuine in-clip scorebug update (e.g. PHI 72-75 -> 72-77)!
             start_idxs = sorted({0, min(3, len(frames) - 1), min(6, len(frames) - 1)})
@@ -642,7 +660,7 @@ def run_possession_detection_and_tracking(
                         if d_off in (2, 3) and d_opp == 0:
                             offensive_score_delta = d_off
                             break
-        if offensive_score_delta is None and game and possession.quarter is not None and possession.score_home is not None and possession.score_away is not None:
+        if offensive_score_delta is None and game and possession.offensive_team_id and possession.quarter is not None and possession.score_home is not None and possession.score_away is not None:
             next_poss = (
                 db.query(Possession)
                 .filter(
@@ -751,7 +769,7 @@ def run_possession_detection_and_tracking(
                 )
             )
         # Update auto possession result only when not already human-confirmed
-        if possession.review_status != "confirmed":
+        if possession.review_status not in ("confirmed", "corrected"):
             if l2.primary_shot is not None and l2.primary_shot.points is not None:
                 possession.points_scored = l2.primary_shot.points
             if l2.turnovers and not l2.shots:
@@ -853,7 +871,7 @@ def reproject_possession_coordinates(db: Session, possession_id: str) -> dict[st
         if br.ball_handler_track_id:
             sub = df[(df["track_id"] == br.ball_handler_track_id) & (df["timestamp"] == br.timestamp)]
             if not sub.empty and pd.notna(sub.iloc[0]["court_x"]):
-                br.estimated_court_x = round(float(sub.iloc[0]["court_x"]) + 0.6, 3)
+                br.estimated_court_x = round(float(sub.iloc[0]["court_x"]), 3)
                 br.estimated_court_y = round(float(sub.iloc[0]["court_y"]), 3)
         elif br.pixel_x is not None and br.pixel_y is not None:
             nearest_t = min(avail_ts, key=lambda t: abs(t - br.timestamp))
@@ -868,7 +886,13 @@ def reproject_possession_coordinates(db: Session, possession_id: str) -> dict[st
 
 
 def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str, Any]:
-    """Assemble full tracking payload (raw Parquet + active manual corrections kept separately)."""
+    return get_effective_tracking(db, possession_id)[0]
+
+
+def get_effective_tracking(
+    db: Session, possession_id: str, *, apply_edits: bool = True,
+) -> tuple[dict[str, Any], pd.DataFrame]:
+    """Build the API payload and analysis table from the same corrected samples."""
     poss = db.get(Possession, possession_id)
     if not poss:
         raise ValueError(f"Possession not found: {possession_id}")
@@ -920,12 +944,12 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
             ManualCorrection.is_active == True,  # noqa: E712
             ManualCorrection.target_type != CONTEXT_CORRECTION,
         )
-        .order_by(ManualCorrection.created_at.asc())
+        .order_by(ManualCorrection.version.asc())
         .all()
-    )
+    ) if apply_edits else []
 
-    pos_overrides: dict[tuple[str, float], tuple[float, float]] = {}
-    ball_overrides: dict[float, tuple[float, float]] = {}
+    pos_overrides = []
+    ball_overrides = []
     drawings: list[dict[str, Any]] = []
     added_players: list[dict[str, Any]] = []
     deleted_track_ids: set[str] = set()
@@ -933,17 +957,22 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
     for corr in corrections:
         p = corr.payload_json or {}
         if corr.target_type == "player_position" and p.get("track_id") and corr.timestamp is not None:
-            pos_overrides[(str(p["track_id"]), round(float(corr.timestamp), 2))] = (float(p["court_x"]), float(p["court_y"]))
+            pos_overrides.append((str(p["track_id"]), float(corr.timestamp), (float(p["court_x"]), float(p["court_y"]))))
         elif corr.target_type == "ball_position" and corr.timestamp is not None:
-            ball_overrides[round(float(corr.timestamp), 2)] = (float(p["court_x"]), float(p["court_y"]))
+            ball_overrides.append((float(corr.timestamp), (float(p["court_x"]), float(p["court_y"]))))
         elif corr.target_type == "drawing":
             drawings.append({"id": corr.id, "timestamp": corr.timestamp, **p})
         elif corr.target_type == "player_add":
-            added_players.append({"id": corr.id, "timestamp": corr.timestamp, **p})
+            added_players.append({**p, "id": corr.id, "timestamp": corr.timestamp})
         elif corr.target_type == "player_delete" and p.get("track_id"):
             deleted_track_ids.add(str(p["track_id"]))
 
-    # Serialize points grouped by track_id
+    game = db.get(Game, poss.game_id) if poss.game_id else None
+    standard = game.court_standard if game else "NBA"
+    spec = COURT_SPECS.get(standard.upper(), COURT_SPECS["NBA"])
+    df = effective_tracks(df, track_meta, added_players, deleted_track_ids, pos_overrides,
+                          poss.offensive_direction, standard, poss.start_time, poss.end_time)
+
     series_by_track: dict[str, list[dict[str, Any]]] = {}
     if not df.empty:
         for tid, grp in df.groupby("track_id"):
@@ -957,12 +986,6 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
                 cy = None if pd.isna(row["court_y"]) else float(row["court_y"])
                 scx = None if pd.isna(row["std_court_x"]) else float(row["std_court_x"])
                 scy = None if pd.isna(row["std_court_y"]) else float(row["std_court_y"])
-                is_manual_override = False
-                ov = pos_overrides.get((tid_s, round(ts, 2)))
-                if ov is not None:
-                    cx, cy = ov
-                    scx, scy = standardize_offense_right(cx, cy, poss.offensive_direction)
-                    is_manual_override = True
                 pts.append(
                     {
                         "timestamp": ts,
@@ -977,21 +1000,44 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
                         "speed_fps": float(row["speed_fps"]) if pd.notna(row["speed_fps"]) else 0.0,
                         "direction_deg": float(row["direction_deg"]) if pd.notna(row["direction_deg"]) else None,
                         "confidence": float(row["detection_confidence"]),
-                        "observation_state": "manual" if is_manual_override else str(row["observation_state"]),
+                        "observation_state": str(row["observation_state"]),
                     }
                 )
             series_by_track[tid_s] = pts
 
+    edited_times = {
+        tid: [pt["timestamp"] for pt in points]
+        for tid, points in series_by_track.items() if any(pt["observation_state"] == "manual" for pt in points)
+    }
+
+    def corrected_point(tid, ts):
+        points = series_by_track.get(tid, [])
+        if tid not in edited_times or ts is None:
+            return None
+        index = nearest_sample(edited_times[tid], ts)
+        if index is not None and points[index]["observation_state"] == "manual":
+            return points[index]
+        return None
+
+    def rejected_actor(tid):
+        return tid in deleted_track_ids or (
+            apply_edits and poss.offensive_team_id is not None and track_meta.get(tid, {}).get("team_side") == "defense"
+        )
+
     ball_rows = db.query(BallTrack).filter(BallTrack.possession_id == possession_id).order_by(BallTrack.timestamp.asc()).all()
     ball_frames = []
-    for br in ball_rows:
-        ts_r = round(float(br.timestamp), 2)
-        cx, cy = br.estimated_court_x, br.estimated_court_y
-        src = br.source
-        if ts_r in ball_overrides:
-            cx, cy = ball_overrides[ts_r]
-            src = "manual"
-        scx, scy = (standardize_offense_right(cx, cy, poss.offensive_direction) if (cx is not None and cy is not None) else (None, None))
+    times = [br.timestamp for br in ball_rows]
+    ball_edits = {nearest_sample(times, ts): xy for ts, xy in ball_overrides}
+    for index, br in enumerate(ball_rows):
+        handler = br.ball_handler_track_id
+        if handler not in track_meta or (br.ball_state in ("dribbling", "held", "shooting") and rejected_actor(handler)):
+            handler = None
+        location = corrected_point(handler, br.timestamp)
+        xy = (location["court_x"], location["court_y"]) if location else (br.estimated_court_x, br.estimated_court_y)
+        cx, cy = ball_edits.get(index, xy)
+        src = "manual" if index in ball_edits else br.source
+        scx, scy = (standardize_offense_right(cx, cy, poss.offensive_direction, standard)
+                    if cx is not None and cy is not None else (None, None))
         ball_frames.append(
             {
                 "timestamp": br.timestamp,
@@ -1001,10 +1047,10 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
                 "estimated_court_y": cy,
                 "std_court_x": scx,
                 "std_court_y": scy,
-                "ball_handler_track_id": br.ball_handler_track_id,
+                "ball_handler_track_id": handler,
                 "ball_state": br.ball_state,
                 "is_airborne_estimated": br.is_airborne_estimated,
-                "observation_state": br.observation_state,
+                "observation_state": "manual" if src == "manual" else br.observation_state,
                 "confidence": br.confidence,
                 "source": src,
             }
@@ -1029,8 +1075,30 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
         }
         for sr in shot_rows
     ]
+
+    shot_list = [shot for shot in shot_list if not rejected_actor(shot["shooter_track_id"])]
+    for shot in shot_list:
+        if shot["source"] in ("manual", "human"):
+            continue
+        point = corrected_point(shot["shooter_track_id"], shot["timestamp"])
+        if point:
+            shot.update(court_x=point["court_x"], court_y=point["court_y"])
+        changed_hoop = any(
+            e.event_type == "shot" and abs(e.start_time - shot["timestamp"]) < 0.4
+            and e.end_court_x is not None and poss.offensive_direction in ("left", "right")
+            and (e.end_court_x < spec["length"] / 2) != (poss.offensive_direction == "left")
+            for e in events
+        )
+        if point or (apply_edits and changed_hoop):
+            shot["shot_zone"] = classify_shot_zone(
+                shot["court_x"], shot["court_y"], offensive_direction=poss.offensive_direction,
+                court_standard=standard,
+            )[0]
+
     event_list = []
     for e in events:
+        if e.actor_track_id in deleted_track_ids or e.target_track_id in deleted_track_ids:
+            continue
         item = {
             "id": e.id,
             "event_type": e.event_type,
@@ -1047,13 +1115,25 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
             "evidence": e.evidence,
             "source": e.source,
         }
-        if e.event_type == "shot" and shot_rows:
-            matched_sr = min(shot_rows, key=lambda s: abs(float(s.timestamp) - float(e.start_time)))
-            if abs(float(matched_sr.timestamp) - float(e.start_time)) <= 0.4:
-                item["shot_type"] = matched_sr.shot_type
-                item["shot_zone"] = matched_sr.shot_zone
-                item["shot_made"] = matched_sr.shot_made
-                item["points"] = matched_sr.points
+        if apply_edits and e.event_type in ("shot", "pass") and e.source != "manual":
+            if rejected_actor(e.actor_track_id) or (e.event_type == "pass" and rejected_actor(e.target_track_id)):
+                continue
+            point = corrected_point(e.actor_track_id, e.start_time)
+            if point:
+                item.update(court_x=point["court_x"], court_y=point["court_y"])
+            if e.event_type == "pass":
+                target = corrected_point(e.target_track_id, e.end_time)
+                if target:
+                    item.update(end_court_x=target["court_x"], end_court_y=target["court_y"])
+            elif poss.offensive_direction in ("left", "right"):
+                offset = spec["hoop_offset"]
+                item["end_court_x"] = offset if poss.offensive_direction == "left" else spec["length"] - offset
+                item["end_court_y"] = spec["width"] / 2
+        if e.event_type == "shot" and shot_list:
+            match = min(shot_list, key=lambda shot: abs(shot["timestamp"] - e.start_time))
+            if abs(match["timestamp"] - e.start_time) <= 0.4:
+                for key in ("shot_type", "shot_zone", "shot_made", "points"):
+                    item[key] = match[key]
         event_list.append(item)
 
     calibrations = (
@@ -1082,14 +1162,17 @@ def get_possession_tracking_payload(db: Session, possession_id: str) -> dict[str
         "events": event_list,
         "shots": shot_list,
         "manual_drawings": drawings,
-        "manual_added_players": added_players,
+        "manual_added_players": [p for p in added_players if p["id"] not in deleted_track_ids],
+        "court_standard": standard,
+        "court_length": spec["length"],
+        "court_width": spec["width"],
         "manual_corrections_count": len(corrections),
     }
-    action_steps = build_action_sequence_from_tracking_payload(payload_out)
+    action_steps = build_action_sequence_from_tracking_payload(payload_out, court_standard=standard)
     payload_out["action_sequence"] = [s.to_dict() for s in action_steps]
     payload_out["action_lines_zh"] = format_action_sequence(action_steps, lang="zh")
     payload_out["action_lines_en"] = format_action_sequence(action_steps, lang="en")
-    return payload_out
+    return payload_out, df
 
 
 def _persist_tactical_result(
@@ -1100,7 +1183,7 @@ def _persist_tactical_result(
     source: str,
     model_version: str,
 ) -> TacticalClassification:
-    # Deactivate prior classifications of same/lower priority unless human override
+    # Preserve prior classifications in the version history.
     existing_max_ver = (
         db.query(TacticalClassification)
         .filter(TacticalClassification.possession_id == poss.id)
@@ -1133,7 +1216,9 @@ def _persist_tactical_result(
     db.query(OffensiveAction).filter(OffensiveAction.possession_id == poss.id, OffensiveAction.source != "human").delete()
     db.query(DefensiveAction).filter(DefensiveAction.possession_id == poss.id, DefensiveAction.source != "human").delete()
     db.query(PlayerTacticalRole).filter(PlayerTacticalRole.possession_id == poss.id, PlayerTacticalRole.source != "human").delete()
-    db.query(PossessionEvent).filter(PossessionEvent.possession_id == poss.id, PossessionEvent.source == source).delete()
+    db.query(PossessionEvent).filter(
+        PossessionEvent.possession_id == poss.id, PossessionEvent.source.in_(("rules", "gemini"))
+    ).delete()
 
     for act in off.get("actions", []):
         db.add(
@@ -1248,13 +1333,20 @@ def run_possession_tactical_analysis(
     if not video:
         raise ValueError("Parent video not found")
 
-    payload = get_possession_tracking_payload(db, possession_id)
-    df = load_tracks_parquet(Path(poss.tracking_parquet_path)) if poss.tracking_parquet_path else pd.DataFrame()
+    payload, df = get_effective_tracking(db, possession_id)
     track_meta = {t["track_id"]: t for t in payload["tracks"]}
 
     off_team = db.get(Team, poss.offensive_team_id) if poss.offensive_team_id else None
     def_team = db.get(Team, poss.defensive_team_id) if poss.defensive_team_id else None
 
+    rule_events = payload["events"]
+    if poss.offensive_direction == "left":
+        rule_events = [dict(e) for e in rule_events]
+        for event in rule_events:
+            for prefix in ("court_", "end_court_"):
+                x, y = prefix + "x", prefix + "y"
+                if event.get(x) is not None and event.get(y) is not None:
+                    event[x], event[y] = payload["court_length"] - event[x], payload["court_width"] - event[y]
     rule_result = analyze_possession_rules(
         possession_id=poss.code or poss.id,
         source_type=poss.source_type,
@@ -1266,7 +1358,7 @@ def run_possession_tactical_analysis(
         tracks_df=df,
         track_meta=track_meta,
         ball_frames=payload["ball"],
-        ball_events=payload["events"],
+        ball_events=rule_events,
         calibration_confidence=payload["calibration_confidence"],
         points_scored=poss.points_scored,
         turnover=poss.turnover,
@@ -1297,6 +1389,7 @@ def run_possession_tactical_analysis(
             poss.start_time,
             poss.end_time,
             count=6,
+            court_standard=payload["court_standard"],
         )
         # Compact sampled trajectory summary for Gemini prompt
         sampled_traj = {}
@@ -1304,8 +1397,8 @@ def run_possession_tactical_analysis(
             step = max(1, len(pts) // 10)
             sampled_traj[track_meta.get(tid, {}).get("display_name", tid)] = [
                 {"t": p["timestamp"], "x": p["std_court_x"], "y": p["std_court_y"], "spd": p["speed_fps"], "state": p["observation_state"]}
-                for p in pts[::step]
-                if p["std_court_x"] is not None
+                for i, p in enumerate(pts)
+                if p["std_court_x"] is not None and (i % step == 0 or p["observation_state"] == "manual")
             ]
         tracking_summary = {
             "start_time": poss.start_time,
@@ -1325,6 +1418,8 @@ def run_possession_tactical_analysis(
                 for t in payload["tracks"]
             ],
             "sampled_trajectories_ft": sampled_traj,
+            "offensive_direction": poss.offensive_direction,
+            "manual_ball_positions": [b for b in payload["ball"] if b["source"] == "manual"],
             "ball_events": payload["events"],
             "calibration_confidence": payload["calibration_confidence"],
             "visible_polygon_court": payload["visible_polygon_court"],
@@ -1423,7 +1518,6 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
                     )
                     db.add(clip)
                     db.flush()
-                    game = db.get(Game, video.game_id) if video.game_id else None
                     p = Possession(
                         code="P001",
                         video_id=video.id,
@@ -1432,8 +1526,6 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
                         source_type=video.source_type,
                         start_time=round(start_t, 3),
                         end_time=round(end_t, 3),
-                        offensive_team_id=game.home_team_id if game else None,
-                        defensive_team_id=game.away_team_id if game else None,
                     )
                     db.add(p)
                     db.commit()
@@ -1441,7 +1533,6 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
                 else:
                     clip_id_by_idx: dict[int, str] = {}
                     poss_id_by_idx: dict[int, str] = {}
-                    game = db.get(Game, video.game_id) if video.game_id else None
                     p_counter = 1
                     for seg in segs:
                         clip = VideoClip(
@@ -1472,8 +1563,6 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
                                 game_clock=seg.game_clock,
                                 score_away=seg.score_away,
                                 score_home=seg.score_home,
-                                offensive_team_id=game.home_team_id if game else None,
-                                defensive_team_id=game.away_team_id if game else None,
                                 possession_complete=seg.possession_complete,
                                 is_replay=seg.is_replay,
                                 replay_of=poss_id_by_idx.get(seg.replay_of_index) if seg.replay_of_index is not None else None,

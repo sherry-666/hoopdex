@@ -1,3 +1,4 @@
+import { type Box, placeName } from './labelPlacement';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BallPoint,
@@ -146,7 +147,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     const dir = normalizeRight ? 'right' : tracking?.offensive_direction || 'right';
     let xMin = 0;
     let xMax = COURT_L;
-    if (halfCourt) {
+    if (halfCourt && tracking?.offensive_direction !== 'unknown') {
       if (dir === 'left') {
         xMin = 0;
         xMax = 47.0;
@@ -171,6 +172,13 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     viewBounds.ox + (cx - viewBounds.xMin) * viewBounds.scale,
     viewBounds.oy + cy * viewBounds.scale,
   ];
+
+  // The same 180-degree rotation converts raw coordinates to the normalized view and back.
+  const rotate = (x: number, y: number): [number, number] =>
+    normalizeRight && tracking?.offensive_direction === 'left'
+      ? [(tracking.court_length ?? COURT_L) - x, (tracking.court_width ?? COURT_W) - y]
+      : [x, y];
+  const rawToCanvas = (x: number, y: number) => toCanvas(...rotate(x, y));
 
   const toCourt = (px: number, py: number): [number, number] => [
     Math.max(0, Math.min(COURT_L, viewBounds.xMin + (px - viewBounds.ox) / viewBounds.scale)),
@@ -272,7 +280,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
         }
       }
       if (minDt <= 0.45) {
-        bHandler = nearest.ball_handler_track_id;
+        bHandler = nearest.source === 'manual' ? null : nearest.ball_handler_track_id;
         bEst = nearest.is_airborne_estimated;
         const bx = normalizeRight ? (nearest.std_court_x ?? nearest.estimated_court_x) : nearest.estimated_court_x;
         const by = normalizeRight ? (nearest.std_court_y ?? nearest.estimated_court_y) : nearest.estimated_court_y;
@@ -281,6 +289,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     }
     if (draggingBall && dragPos) {
       bPos = dragPos;
+      bHandler = null;
     }
 
     return { players: activePlayers, ballPos: bPos, ballHandlerId: bHandler, ballIsEstimated: bEst };
@@ -427,7 +436,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       tracking.visible_polygon_court.forEach(([x, y], i) => {
-        const [px, py] = toCanvas(x, y);
+        const [px, py] = rawToCanvas(x, y);
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       });
@@ -465,7 +474,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     if (overlays.showDefCoverageEstimate && defPlayers.length > 0) {
       ctx.save();
       for (const d of defPlayers) {
-        const [px, py] = toCanvas(d.x, d.y);
+        const [px, py] = rawToCanvas(d.x, d.y);
         const grad = ctx.createRadialGradient(px, py, 4, px, py, 6.5 * s);
         grad.addColorStop(0, 'rgba(239, 68, 68, 0.22)');
         grad.addColorStop(1, 'rgba(239, 68, 68, 0.0)');
@@ -556,7 +565,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       ctx.lineWidth = isHi ? 3.0 : 1.8;
       ctx.beginPath();
       p.trail.forEach(([x, y], i) => {
-        const [px, py] = toCanvas(x, y);
+        const [px, py] = rawToCanvas(x, y);
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       });
@@ -618,15 +627,15 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
         const active = currentTime >= ev.start_time - 0.4 && currentTime <= (ev.end_time ?? ev.start_time) + 1.8;
         if (!active) continue;
         if (ev.event_type === 'pass' && overlays.showPassPaths && ev.court_x != null && ev.end_court_x != null && ev.court_y != null && ev.end_court_y != null) {
-          const [x0, y0] = toCanvas(ev.court_x, ev.court_y);
-          const [x1, y1] = toCanvas(ev.end_court_x, ev.end_court_y);
+          const [x0, y0] = rawToCanvas(ev.court_x, ev.court_y);
+          const [x1, y1] = rawToCanvas(ev.end_court_x, ev.end_court_y);
           drawArrow(x0, y0, x1, y1, '#f59e0b', true);
         } else if (ev.event_type === 'shot' && overlays.showShotPaths && ev.court_x != null && ev.end_court_x != null && ev.court_y != null && ev.end_court_y != null) {
-          const [x0, y0] = toCanvas(ev.court_x, ev.court_y);
-          const [x1, y1] = toCanvas(ev.end_court_x, ev.end_court_y);
+          const [x0, y0] = rawToCanvas(ev.court_x, ev.court_y);
+          const [x1, y1] = rawToCanvas(ev.end_court_x, ev.end_court_y);
           drawArrow(x0, y0, x1, y1, '#fb7185', true);
         } else if (ev.event_type === 'screen' && overlays.showScreens && ev.court_x != null && ev.court_y != null) {
-          const [sx, sy] = toCanvas(ev.court_x, ev.court_y);
+          const [sx, sy] = rawToCanvas(ev.court_x, ev.court_y);
           ctx.save();
           ctx.strokeStyle = '#38bdf8';
           ctx.lineWidth = 3;
@@ -638,8 +647,8 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
           ctx.stroke();
           ctx.restore();
         } else if ((ev.event_type === 'drive' || ev.event_type === 'cut') && overlays.showHelpVectors && ev.court_x != null && ev.end_court_x != null && ev.court_y != null && ev.end_court_y != null) {
-          const [x0, y0] = toCanvas(ev.court_x, ev.court_y);
-          const [x1, y1] = toCanvas(ev.end_court_x, ev.end_court_y);
+          const [x0, y0] = rawToCanvas(ev.court_x, ev.court_y);
+          const [x1, y1] = rawToCanvas(ev.end_court_x, ev.end_court_y);
           drawArrow(x0, y0, x1, y1, '#34d399', false);
         }
       }
@@ -648,8 +657,8 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     // Manual drawings (arrows, screens, circles, notes saved separately)
     if (tracking?.manual_drawings) {
       for (const d of tracking.manual_drawings) {
-        const [x1, y1] = toCanvas(d.x1, d.y1);
-        const [x2, y2] = d.x2 != null && d.y2 != null ? toCanvas(d.x2, d.y2) : [x1, y1];
+        const [x1, y1] = rawToCanvas(d.x1, d.y1);
+        const [x2, y2] = d.x2 != null && d.y2 != null ? rawToCanvas(d.x2, d.y2) : [x1, y1];
         if (d.tool === 'draw_move') drawArrow(x1, y1, x2, y2, d.color || '#60a5fa', false);
         else if (d.tool === 'draw_pass') drawArrow(x1, y1, x2, y2, d.color || '#fbbf24', true);
         else if (d.tool === 'mark_screen') {
@@ -704,33 +713,15 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       }
     }
 
-    // Manual added players
-    if (tracking?.manual_added_players) {
-      for (const mp of tracking.manual_added_players) {
-        const [px, py] = toCanvas(mp.court_x, mp.court_y);
-        ctx.save();
-        ctx.fillStyle = mp.team_color_hex || (mp.team_side === 'offense' ? '#2563eb' : '#dc2626');
-        ctx.beginPath();
-        ctx.arc(px, py, 13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(mp.jersey_number || '+', px, py);
-        if (overlays.showNames) {
-          ctx.fillStyle = pal.text;
-          ctx.fillText(mp.display_name, px, py + 22);
-        }
-        ctx.restore();
-      }
-    }
-
     // Draw Tracked Players with automatic label collision avoidance
-    const placedLabels: Array<[number, number, number, number]> = [];
+    const placedLabels: Box[] = players.map(p => {
+      const [x, y] = toCanvas(p.x, p.y);
+      return [x - 16, y - 16, x + 16, y + 16];
+    });
+    if (ballPos) {
+      const [x, y] = toCanvas(...ballPos);
+      placedLabels.push([x - 10, y - 10, x + 10, y + 10]);
+    }
     for (const p of players) {
       const [px, py] = toCanvas(p.x, p.y);
       const isOff = p.meta.team_side === 'offense';
@@ -806,22 +797,27 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
         const label = p.meta.display_name;
         ctx.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
         const tw = ctx.measureText(label).width;
-        const pad = 3;
-        let lx = Math.max(4, Math.min(size.w - tw - 8, px - tw / 2));
-        let ly = py + radius + 13;
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const box: [number, number, number, number] = [lx - pad, ly - 10, lx + tw + pad, ly + 3];
-          const overlap = placedLabels.some(
-            (b) => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3])
-          );
-          if (!overlap) {
-            placedLabels.push(box);
-            break;
-          }
-          ly += 13;
+        const box = placeName(px, py, tw, size.w, size.h, placedLabels);
+        if (!box) {
+          ctx.restore();
+          continue;
+        }
+        placedLabels.push(box);
+        const lx = box[0] + 3;
+        const ly = box[1] + 11;
+        if (Math.abs(lx + tw / 2 - px) > 16 || Math.abs(ly - py) > 32) {
+          ctx.strokeStyle = pal.muted;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          const endX = Math.max(box[0], Math.min(box[2], px));
+          const endY = Math.max(box[1], Math.min(box[3], py));
+          const angle = Math.atan2(endY - py, endX - px);
+          ctx.moveTo(px + Math.cos(angle) * 16, py + Math.sin(angle) * 16);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
         }
         ctx.fillStyle = theme === 'whiteboard' ? 'rgba(255,255,255,0.82)' : 'rgba(9, 13, 22, 0.78)';
-        ctx.fillRect(lx - 3, ly - 10, tw + 6, 13);
+        ctx.fillRect(box[0], box[1], box[2] - box[0], 14);
         ctx.fillStyle = theme === 'whiteboard' ? '#0f172a' : '#f1f5f9';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
@@ -869,7 +865,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     if (onSyncReport) {
       onSyncReport(Math.max(0, performance.now() - t0));
     }
-  }, [size, theme, viewBounds, players, ballPos, ballHandlerId, ballIsEstimated, overlays, selectedTrackId, highlightedTrackIds, tracking, currentTime, drawStart, hoverPos, editorTool]);
+  }, [size, theme, viewBounds, normalizeRight, players, ballPos, ballHandlerId, ballIsEstimated, overlays, selectedTrackId, highlightedTrackIds, tracking, currentTime, drawStart, hoverPos, editorTool]);
 
   const getPointerCourtPos = (e: React.MouseEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -881,6 +877,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     const [cx, cy] = toCourt(px, py);
+    const [rawX, rawY] = rotate(cx, cy);
 
     // Check hit on ball first in move_ball mode
     if (editorTool === 'move_ball' && ballPos) {
@@ -915,8 +912,8 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       onManualEdit({
         timestamp: currentTime,
         target_type: 'player_add',
-        court_x: cx,
-        court_y: cy,
+        court_x: rawX,
+        court_y: rawY,
         payload: { display_name: name, jersey_number: num, team_side: side },
       });
       return;
@@ -926,7 +923,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       onManualEdit({
         timestamp: currentTime,
         target_type: 'drawing',
-        payload: { tool: 'mark_screen', x1: cx, y1: cy },
+        payload: { tool: 'mark_screen', x1: rawX, y1: rawY },
       });
       return;
     }
@@ -937,7 +934,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       onManualEdit({
         timestamp: currentTime,
         target_type: 'drawing',
-        payload: { tool: 'text_note', x1: cx, y1: cy, text },
+        payload: { tool: 'text_note', x1: rawX, y1: rawY, text },
       });
       return;
     }
@@ -969,7 +966,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const pos = getPointerCourtPos(e);
+    const pos = rotate(...getPointerCourtPos(e));
     if (draggingTrackId) {
       onManualEdit({
         timestamp: currentTime,
@@ -993,7 +990,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       onManualEdit({
         timestamp: currentTime,
         target_type: 'drawing',
-        payload: { tool: editorTool, x1: drawStart[0], y1: drawStart[1], x2: pos[0], y2: pos[1] },
+        payload: { tool: editorTool, x1: rotate(...drawStart)[0], y1: rotate(...drawStart)[1], x2: pos[0], y2: pos[1] },
       });
       setDrawStart(null);
       setHoverPos(null);

@@ -298,7 +298,7 @@ def render_court_board_frame(
             ),
             None,
         )
-        if handler_p is not None and ball.get("ball_state") in ("held", "dribbling"):
+        if handler_p is not None and ball.get("source") != "manual" and ball.get("ball_state") in ("held", "dribbling"):
             hpx, hpy = pt(max(0.4, min(L - 0.4, float(handler_p["court_x"]))), max(0.4, min(W - 0.4, float(handler_p["court_y"]))))
             bx, by = hpx + 13, hpy - 11
         else:
@@ -426,6 +426,34 @@ def _interpolate_players_at_ts(
     return kept_players, trails
 
 
+def board_frame_data(
+    df: pd.DataFrame, meta: dict, ball_frames: list[dict], events: list[dict], ts: float,
+) -> dict[str, Any]:
+    """One time slice for PNG, video export and AI. All positions are in raw court feet."""
+    nearest = min(ball_frames, key=lambda b: abs(b["timestamp"] - ts), default=None)
+    ball = handler = None
+    if nearest and abs(nearest["timestamp"] - ts) <= 0.45:
+        handler = nearest.get("ball_handler_track_id")
+        if nearest.get("estimated_court_x") is not None and nearest.get("estimated_court_y") is not None:
+            ball = {
+                "court_x": nearest["estimated_court_x"], "court_y": nearest["estimated_court_y"],
+                "ball_state": nearest.get("ball_state"), "source": nearest.get("source"),
+            }
+
+    players, trails = _interpolate_players_at_ts(df, meta, ts, handler_track_id=handler)
+
+    def active(event: dict, duration: float, linger: float) -> bool:
+        start = float(event["start_time"])
+        end = min(float(event.get("end_time") or start), start + duration)
+        return start - 0.15 <= ts <= end + linger
+
+    return {
+        "players": players, "trails": trails, "ball": ball,
+        "pass_arrows": [e for e in events if e["event_type"] in ("pass", "shot") and active(e, 1.8, 1.2)],
+        "screens": [e for e in events if e["event_type"] == "screen" and active(e, 2.0, 1.0)],
+    }
+
+
 def export_tactical_board_video(
     *,
     output_path: Path,
@@ -464,46 +492,12 @@ def export_tactical_board_video(
         try:
             for fi in range(n_frames):
                 ts = start_time + fi / fps
-                # Find nearest ball frame
-                b_obj = None
-                handler_id = None
-                if ball_frames:
-                    nearest_b = min(ball_frames, key=lambda b: abs(float(b["timestamp"]) - ts))
-                    if abs(float(nearest_b["timestamp"]) - ts) <= 0.45:
-                        handler_id = nearest_b.get("ball_handler_track_id")
-                        if nearest_b.get("estimated_court_x") is not None:
-                            b_obj = {
-                                "court_x": nearest_b["estimated_court_x"],
-                                "court_y": nearest_b["estimated_court_y"],
-                                "ball_state": nearest_b.get("ball_state"),
-                            }
-
-                players, trails = _interpolate_players_at_ts(
-                    tracks_df, track_meta, ts, trail_window_s=3.0, handler_track_id=handler_id
-                )
-                active_passes = [
-                    e
-                    for e in overlay_events
-                    if e.get("event_type") in ("pass", "shot")
-                    and float(e["start_time"]) - 0.15 <= ts <= min(float(e.get("end_time") or e["start_time"]), float(e["start_time"]) + 1.8) + 1.2
-                ]
-                active_screens = [
-                    e
-                    for e in overlay_events
-                    if e.get("event_type") == "screen"
-                    and float(e["start_time"]) - 0.15 <= ts <= min(float(e.get("end_time") or e["start_time"]), float(e["start_time"]) + 2.0) + 1.0
-                ]
-
                 board_img = render_court_board_frame(
                     width=board_w,
                     height=board_h,
                     theme=theme,
                     court_standard=court_standard,
-                    players=players,
-                    trails=trails,
-                    ball=b_obj,
-                    pass_arrows=active_passes,
-                    screens=active_screens,
+                    **board_frame_data(tracks_df, track_meta, ball_frames, overlay_events, ts),
                     timestamp=ts,
                     header_title=header_title,
                     tactical_tag=tactical_tag,
@@ -562,14 +556,12 @@ def render_board_keyframes_for_ai(
     times = [start_time + (span * i / max(1, count - 1)) for i in range(count)]
     out: list[tuple[float, bytes]] = []
     for ts in times:
-        players, trails = _interpolate_players_at_ts(tracks_df, track_meta, ts)
         img = render_court_board_frame(
             width=768,
             height=460,
             theme="dark",
             court_standard=court_standard,
-            players=players,
-            trails=trails,
+            **board_frame_data(tracks_df, track_meta, ball_frames, overlay_events, ts),
             timestamp=ts,
             header_title="2D Tactical Board (Real Tracking Coordinates)",
         )

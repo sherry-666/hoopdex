@@ -161,7 +161,7 @@ class Possession(Base):
     score_away: Mapped[int | None] = mapped_column(Integer, nullable=True)
     offensive_team_id: Mapped[str | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True)
     defensive_team_id: Mapped[str | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True)
-    offensive_direction: Mapped[str] = mapped_column(String(16), default="right")  # right | left | unknown
+    offensive_direction: Mapped[str] = mapped_column(String(16), default="unknown")  # right | left | unknown
     possession_complete: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     is_replay: Mapped[bool] = mapped_column(Boolean, default=False)
     replay_of: Mapped[str | None] = mapped_column(String(64), nullable=True)

@@ -26,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
+import { ActionTimeline } from '../components/ActionTimeline';
 import { CalibrationModal } from '../components/CalibrationModal';
 import { TacticalBoardCanvas } from '../components/TacticalBoardCanvas';
 import { formatBilingualLabel, t } from '../i18n';
@@ -132,9 +133,28 @@ export const WorkspacePage: React.FC = () => {
     }
   }, [videoId, activePossId, searchParams]);
 
+  // A slow refresh (including one after a manual edit) must never replace a
+  // different possession's timeline, board or review form.
+  const currentPossession = useRef<string | undefined>(undefined);
+  const requestNumber = useRef(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadPossessionData = useCallback(async (possId: string) => {
-    const [tr, tac] = await Promise.all([api.getTracking(possId), api.getTactics(possId)]);
+    if (possId !== currentPossession.current) return;
+    const request = ++requestNumber.current;
+    setLoadFailed(false);
+    const data = await Promise.all([api.getTracking(possId), api.getTactics(possId)]).catch(() => null);
+    if (request !== requestNumber.current || possId !== currentPossession.current) return;
+    if (!data) {
+      setTracking(null);
+      setTacticsResp(null);
+      setLoadFailed(true);
+      return;
+    }
+    const [tr, tac] = data;
     setTracking(tr);
+    setPossessions(items => items.map(item =>
+      item.id === possId ? { ...item, review_status: tac.review_status } : item
+    ));
     setTacticsResp(tac);
     const s: TacticalStructured | null = tac?.active?.structured || null;
     setRevStatus(tac?.review_status || 'unreviewed');
@@ -154,7 +174,15 @@ export const WorkspacePage: React.FC = () => {
   }, [loadVideoDetail]);
 
   useEffect(() => {
+    currentPossession.current = activePoss?.id;
+    setTracking(null);
+    setTacticsResp(null);
+    setMergeTargetId('');
+    setSwapTargetId('');
     if (activePoss?.id) {
+      setHighlightedTrackIds([]);
+      setSelectedTrackId(null);
+      setLoopAB({ a: null, b: null, enabled: false });
       setSearchParams({ possession: activePoss.id }, { replace: true });
       loadPossessionData(activePoss.id);
       setRevPoints(activePoss.points_scored != null ? String(activePoss.points_scored) : '');
@@ -232,7 +260,7 @@ export const WorkspacePage: React.FC = () => {
       videoRef.current.currentTime = clamped;
     }
     setCurrentTime(clamped);
-    if (highlightIds) setHighlightedTrackIds(highlightIds);
+    setHighlightedTrackIds(highlightIds ?? []);
   };
 
   const togglePlay = () => {
@@ -330,11 +358,25 @@ export const WorkspacePage: React.FC = () => {
       video_id: videoId,
       start_time: st,
       end_time: Math.max(st + 1.0, et),
-      offensive_team_id: videoDetail?.game?.home_team?.id || null,
-      defensive_team_id: videoDetail?.game?.away_team?.id || null,
+      offensive_direction: 'unknown',
     });
     await loadVideoDetail();
     setActivePossId(created.id);
+  };
+
+  const [savingContext, setSavingContext] = useState(false);
+  const updateContext = async (changes: Partial<PossessionItem>) => {
+    if (!activePoss || savingContext) return;
+    setSavingContext(true);
+    try {
+      await api.updatePossession(activePoss.id, changes);
+      await loadVideoDetail();
+      await loadPossessionData(activePoss.id);
+    } catch (error) {
+      window.alert(String(error));
+    } finally {
+      setSavingContext(false);
+    }
   };
 
   const handleToggleReplay = async (p: PossessionItem) => {
@@ -387,6 +429,7 @@ export const WorkspacePage: React.FC = () => {
   }
 
   const possIdx = possessions.findIndex((p) => p.id === activePoss?.id);
+  const contextBusy = savingContext || !!(activeJob && ['queued', 'running'].includes(activeJob.status));
   const homeTeam = videoDetail?.game?.home_team;
   const awayTeam = videoDetail?.game?.away_team;
 
@@ -405,6 +448,32 @@ export const WorkspacePage: React.FC = () => {
             <span className="rounded bg-blue-500/20 px-2 py-0.5 font-mono text-xs font-semibold text-blue-300">
               {activePoss.code} ({activePoss.start_time.toFixed(1)}s–{activePoss.end_time.toFixed(1)}s)
             </span>
+          )}
+          {activePoss && (
+            <>
+              {homeTeam && awayTeam && (
+                <label className="flex items-center gap-1 text-xs text-slate-300">
+                  进攻方
+                  <select aria-label="进攻方" className="rounded border border-slate-700 bg-slate-900 p-1"
+                    disabled={contextBusy} value={activePoss.offensive_team_id ?? ''}
+                    onChange={e => updateContext({ offensive_team_id: e.target.value || null })}>
+                    <option value="">待确认</option>
+                    <option value={homeTeam.id}>{homeTeam.abbreviation} · 主队</option>
+                    <option value={awayTeam.id}>{awayTeam.abbreviation} · 客队</option>
+                  </select>
+                </label>
+              )}
+              <label className="flex items-center gap-1 text-xs text-slate-300">
+                进攻方向
+                <select aria-label="进攻方向" className="rounded border border-slate-700 bg-slate-900 p-1"
+                  disabled={contextBusy} value={activePoss.offensive_direction}
+                  onChange={e => updateContext({ offensive_direction: e.target.value as PossessionItem['offensive_direction'] })}>
+                  <option value="unknown">待确认</option>
+                  <option value="left">← 左篮</option>
+                  <option value="right">右篮 →</option>
+                </select>
+              </label>
+            </>
           )}
           {videoDetail?.video?.source_type && (
             <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${videoDetail.video.source_type === 'HIGHLIGHTS' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
@@ -477,7 +546,8 @@ export const WorkspacePage: React.FC = () => {
                   ['game_json', '整场比赛完整 JSON'],
                   ['coords_csv', '球员二维坐标 CSV'],
                   ['stats_csv', '战术统计汇总 CSV'],
-                  ['parquet', '球员轨迹 Parquet'],
+                  ['parquet', '修正后轨迹 Parquet'],
+                  ['raw_parquet', '原始轨迹 Parquet'],
                   ['report_md', '战术分析报告 Markdown'],
                 ].map(([fmt, label]) => (
                   <a
@@ -519,8 +589,8 @@ export const WorkspacePage: React.FC = () => {
       {/* MAIN DUAL VIEWPORT: Left Original Video | Right 2D Animated Tactical Board */}
       <div className={`grid gap-3 ${layoutMode === 'split' ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
         {/* LEFT: Original Video Player */}
-        {layoutMode !== 'board' && (
-          <div className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0d1424]">
+        {/* Keep the video mounted as the playback clock in board-only mode. */}
+        <div className={layoutMode === 'board' ? 'hidden' : 'flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0d1424]'}>
             <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-xs">
               <span className="font-semibold text-slate-200">{t(lang, 'original_video')}</span>
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -550,8 +620,7 @@ export const WorkspacePage: React.FC = () => {
                 className="h-full w-full cursor-pointer object-contain"
               />
             </div>
-          </div>
-        )}
+        </div>
 
         {/* RIGHT: 2D Animated Tactical Board */}
         {layoutMode !== 'video' && (
@@ -643,7 +712,16 @@ export const WorkspacePage: React.FC = () => {
             </div>
 
             <div className="aspect-video w-full p-2">
-              <TacticalBoardCanvas
+              {!tracking ? (
+                <div className="flex h-full items-center justify-center gap-3 text-sm text-slate-400" role="status">
+                  {!activePoss ? '请选择回合' : loadFailed ? (
+                    <>
+                      无法读取本回合数据
+                      <button className="text-cyan-300 underline" onClick={() => loadPossessionData(activePoss.id)}>重试</button>
+                    </>
+                  ) : '正在加载回合数据…'}
+                </div>
+              ) : <TacticalBoardCanvas
                 tracking={tracking}
                 currentTime={currentTime}
                 theme={courtTheme}
@@ -656,7 +734,7 @@ export const WorkspacePage: React.FC = () => {
                 onSelectTrack={setSelectedTrackId}
                 onManualEdit={handleManualEdit}
                 onSyncReport={setSyncRenderMs}
-              />
+              />}
             </div>
 
             {/* Manual Tactical Editor Mini-Bar */}
@@ -815,6 +893,14 @@ export const WorkspacePage: React.FC = () => {
             </button>
           </div>
         </div>
+        <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang}
+          onJump={(time, ids) => {
+            videoRef.current?.pause();
+            setLoopAB(s => ({ ...s, enabled: false }));
+            setSelectedTrackId(null);
+            seekTo(time, ids);
+          }}
+        />
       </div>
 
       {/* 3-COLUMN ANALYTICAL WORKSPACE: Possessions+Tracks | Offense+Roles | Defense */}
@@ -912,7 +998,7 @@ export const WorkspacePage: React.FC = () => {
             </div>
 
             {/* Selected Player Quick Editor + Track Merge/Split/Swap */}
-            {selectedTrack && (
+            {selectedTrack && selectedTrack.track_num > 0 && (
               <div className="mt-3 space-y-2 rounded-lg border border-cyan-500/30 bg-slate-950/80 p-2.5 text-xs">
                 <div className="flex items-center justify-between font-semibold text-cyan-300">
                   <span>编辑球员身份（直接更新，不重跑检测）</span>
@@ -977,7 +1063,7 @@ export const WorkspacePage: React.FC = () => {
                   </button>
                   <select value={mergeTargetId} onChange={(e) => setMergeTargetId(e.target.value)} className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
                     <option value="">合并到轨迹...</option>
-                    {(tracking?.tracks || []).filter((x) => x.track_id !== selectedTrack.track_id).map((x) => (
+                    {(tracking?.tracks || []).filter((x) => x.track_num > 0 && x.track_id !== selectedTrack.track_id).map((x) => (
                       <option key={x.track_id} value={x.track_id}>{x.display_name}</option>
                     ))}
                   </select>
@@ -996,7 +1082,7 @@ export const WorkspacePage: React.FC = () => {
                   )}
                   <select value={swapTargetId} onChange={(e) => setSwapTargetId(e.target.value)} className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
                     <option value="">修复 ID 交换...</option>
-                    {(tracking?.tracks || []).filter((x) => x.track_id !== selectedTrack.track_id).map((x) => (
+                    {(tracking?.tracks || []).filter((x) => x.track_num > 0 && x.track_id !== selectedTrack.track_id).map((x) => (
                       <option key={x.track_id} value={x.track_id}>{x.display_name}</option>
                     ))}
                   </select>
@@ -1363,7 +1449,7 @@ export const WorkspacePage: React.FC = () => {
           </div>
           <div className="flex gap-2">
             <input value={revNotes} onChange={(e) => setRevNotes(e.target.value)} placeholder="人工战术备注 / 教练点评..." className="flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-white" />
-            <button onClick={handleSaveReview} className="rounded-md bg-emerald-600 px-4 py-1 font-semibold text-white hover:bg-emerald-500">
+            <button disabled={!tacticsResp || contextBusy} onClick={handleSaveReview} className="disabled:opacity-50 rounded-md bg-emerald-600 px-4 py-1 font-semibold text-white hover:bg-emerald-500">
               保存审核版本
             </button>
           </div>

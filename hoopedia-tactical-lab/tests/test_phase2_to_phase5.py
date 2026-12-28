@@ -97,7 +97,7 @@ def test_full_game_ppp_and_track_operations(tmp_path):
     client = TestClient(app)
 
     mp4 = tmp_path / "demo_full.mp4"
-    gt = generate_demo_video(mp4, None, duration=4.0, fps=15.0)
+    gt = generate_demo_video(mp4, None, duration=6.0, fps=20.0)
 
     with open(mp4, "rb") as f:
         up = client.post(
@@ -151,7 +151,7 @@ def test_full_game_ppp_and_track_operations(tmp_path):
         db,
         vid,
         {
-            "mode": "fast",
+            "mode": "balanced",
             "possession_id": poss_id,
             "auto_segment": False,
             "auto_calibrate": False,
@@ -159,7 +159,7 @@ def test_full_game_ppp_and_track_operations(tmp_path):
             "run_ball_tracking": True,
             "run_tactical_rules": True,
             "run_gemini": False,
-            "sample_fps": 6.0,
+            "sample_fps": 10.0,
             "max_width": 960,
         },
         run_sync=True,

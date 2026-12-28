@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import cv2
-import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
@@ -17,12 +16,11 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Possession, TacticalClassification, Video
 from app.pipeline.exporter import (
-    _interpolate_players_at_ts,
+    board_frame_data,
     export_tactical_board_video,
     render_court_board_frame,
 )
-from app.pipeline.orchestrator import get_possession_tracking_payload
-from app.pipeline.tracker import load_tracks_parquet
+from app.pipeline.orchestrator import get_effective_tracking
 
 router = APIRouter(prefix="/api/export", tags=["export"])
 
@@ -44,7 +42,8 @@ def export_possession(
     - `game_json`: Full video/game all-possessions JSON bundle
     - `coords_csv`: Frame-level player 2D coordinates CSV
     - `stats_csv`: Tactical summary CSV for all possessions in this video
-    - `parquet`: Raw trajectory Parquet file
+    - `parquet`: Corrected trajectory Parquet file
+    - `raw_parquet`: Raw trajectory Parquet file
     - `report_md`: Bilingual Markdown tactical report
     """
     poss = db.get(Possession, possession_id)
@@ -55,9 +54,8 @@ def export_possession(
         raise HTTPException(status_code=404, detail="Video not found")
 
     settings = get_settings()
-    payload = get_possession_tracking_payload(db, possession_id)
+    payload, df = get_effective_tracking(db, possession_id)
     track_meta = {t["track_id"]: t for t in payload["tracks"]}
-    df = load_tracks_parquet(Path(poss.tracking_parquet_path)) if poss.tracking_parquet_path else pd.DataFrame()
     tc = (
         db.query(TacticalClassification)
         .filter(TacticalClassification.possession_id == possession_id, TacticalClassification.is_active == True)  # noqa: E712
@@ -186,6 +184,12 @@ def export_possession(
         )
 
     if fmt == "parquet":
+        if df.empty:
+            raise HTTPException(status_code=404, detail="No corrected trajectory samples available")
+        return Response(content=df.to_parquet(index=False), media_type="application/octet-stream",
+                        headers={"Content-Disposition": f'attachment; filename="{poss.code}_{poss.id}.parquet"'})
+
+    if fmt == "raw_parquet":
         if not poss.tracking_parquet_path or not Path(poss.tracking_parquet_path).exists():
             raise HTTPException(status_code=404, detail="Parquet trajectory file not found")
         return FileResponse(
@@ -196,17 +200,10 @@ def export_possession(
 
     if fmt == "png":
         ts = timestamp if timestamp is not None else (poss.start_time + poss.end_time) / 2.0
-        players, trails = _interpolate_players_at_ts(df, track_meta, ts)
-        b_obj = None
-        if payload["ball"]:
-            nb = min(payload["ball"], key=lambda b: abs(float(b["timestamp"]) - ts))
-            if nb.get("estimated_court_x") is not None:
-                b_obj = {"court_x": nb["estimated_court_x"], "court_y": nb["estimated_court_y"]}
         img = render_court_board_frame(
             theme=theme,
-            players=players,
-            trails=trails,
-            ball=b_obj,
+            court_standard=payload["court_standard"],
+            **board_frame_data(df, track_meta, payload["ball"], payload["events"], ts),
             timestamp=ts,
             header_title=f"{video.title} - {poss.code}",
             tactical_tag=tactic_tag,
@@ -229,6 +226,7 @@ def export_possession(
         inc_tag = " [Incomplete]" if poss.possession_complete is False else ""
         export_tactical_board_video(
             output_path=out_path,
+            court_standard=payload["court_standard"],
             tracks_df=df,
             track_meta=track_meta,
             ball_frames=payload["ball"],

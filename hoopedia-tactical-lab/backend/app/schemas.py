@@ -111,7 +111,7 @@ class PossessionCreate(BaseModel):
     score_away: int | None = None
     offensive_team_id: str | None = None
     defensive_team_id: str | None = None
-    offensive_direction: Literal["right", "left", "unknown"] = "right"
+    offensive_direction: Literal["right", "left", "unknown"] = "unknown"
     possession_complete: bool | None = None
     category: str = "possession"
     is_replay: bool = False
