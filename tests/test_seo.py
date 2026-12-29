@@ -67,6 +67,12 @@ def test_game_page_answers_first_and_is_indexable():
     assert {"SportsEvent", "FAQPage", "BreadcrumbList"} <= kinds
     ev = next(b for b in jsonld(out) if b["@type"] == "SportsEvent")
     assert ev["homeTeam"]["name"] == "Oklahoma City Thunder" and ev["dateModified"].startswith("2026-12-23")
+    # The fields Google's Event results require, and the ones it recommends.
+    assert ev["startDate"] == "2026-12-24T00:00:00+00:00" and ev["endDate"] == "2026-12-24T02:30:00+00:00"
+    assert ev["location"]["name"] == "Paycom Center"
+    assert ev["location"]["address"]["addressLocality"] == "Oklahoma City"
+    assert ev["eventStatus"] == "https://schema.org/EventScheduled" and len(ev["performer"]) == 2
+    assert ev["organizer"]["url"] == "https://www.nba.com" and "superEvent" not in ev
     assert '<link rel="canonical" href="https://hoopedia.xyz/predict/0022600450" />' in out
 
 
@@ -89,6 +95,15 @@ def test_predict_index_lists_every_game_with_its_probability():
     assert 'href="/ai-ranking"' in out
     lst = next(b for b in jsonld(out) if b["@type"] == "ItemList")
     assert lst["itemListElement"][0]["item"]["@type"] == "SportsEvent"
+    item = lst["itemListElement"][0]["item"]
+    assert item["location"]["name"] == "Paycom Center" and item["startDate"].startswith("2026-12-24T00:00")
+
+
+def test_event_start_date_from_a_string_tipoff_or_only_the_day():
+    ev = seo._event_ld({**GAME, "tipoff": "2026-12-24T00:00:00Z"}, "/predict/1", "en")
+    assert ev["startDate"] == "2026-12-24T00:00:00+00:00"
+    ev = seo._event_ld({**GAME, "tipoff": None, "home_team": "TOR"}, "/predict/1", "en")
+    assert ev["startDate"] == "2026-12-23" and ev["location"]["address"]["addressCountry"] == "CA"
 
 
 def test_record_page_has_the_numbers_and_points_to_the_leaderboard():

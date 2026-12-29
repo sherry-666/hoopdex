@@ -537,14 +537,64 @@ def _game_line(g: dict, lang: str) -> str:
     return parts[0] + html.escape(("：" if zh else ": ") + ("，" if zh else "; ").join(text)) if text else parts[0]
 
 
+# Each team's home arena: the place of a game for its structured data (Google's Event results require a location).
+# Games at neutral sites (the Europe games, the NBA Cup final) still show the home team's arena.
+ARENAS = {
+    "ATL": ("State Farm Arena", "Atlanta", "GA", "US"), "BOS": ("TD Garden", "Boston", "MA", "US"),
+    "BKN": ("Barclays Center", "Brooklyn", "NY", "US"), "CHA": ("Spectrum Center", "Charlotte", "NC", "US"),
+    "CHI": ("United Center", "Chicago", "IL", "US"), "CLE": ("Rocket Arena", "Cleveland", "OH", "US"),
+    "DAL": ("American Airlines Center", "Dallas", "TX", "US"), "DEN": ("Ball Arena", "Denver", "CO", "US"),
+    "DET": ("Little Caesars Arena", "Detroit", "MI", "US"), "GSW": ("Chase Center", "San Francisco", "CA", "US"),
+    "HOU": ("Toyota Center", "Houston", "TX", "US"), "IND": ("Gainbridge Fieldhouse", "Indianapolis", "IN", "US"),
+    "LAC": ("Intuit Dome", "Inglewood", "CA", "US"), "LAL": ("Crypto.com Arena", "Los Angeles", "CA", "US"),
+    "MEM": ("FedExForum", "Memphis", "TN", "US"), "MIA": ("Kaseya Center", "Miami", "FL", "US"),
+    "MIL": ("Fiserv Forum", "Milwaukee", "WI", "US"), "MIN": ("Target Center", "Minneapolis", "MN", "US"),
+    "NOP": ("Smoothie King Center", "New Orleans", "LA", "US"), "NYK": ("Madison Square Garden", "New York", "NY", "US"),
+    "OKC": ("Paycom Center", "Oklahoma City", "OK", "US"), "ORL": ("Kia Center", "Orlando", "FL", "US"),
+    "PHI": ("Xfinity Mobile Arena", "Philadelphia", "PA", "US"), "PHX": ("Mortgage Matchup Center", "Phoenix", "AZ", "US"),
+    "POR": ("Moda Center", "Portland", "OR", "US"), "SAC": ("Golden 1 Center", "Sacramento", "CA", "US"),
+    "SAS": ("Frost Bank Center", "San Antonio", "TX", "US"), "TOR": ("Scotiabank Arena", "Toronto", "ON", "CA"),
+    "UTA": ("Delta Center", "Salt Lake City", "UT", "US"), "WAS": ("Capital One Arena", "Washington", "DC", "US"),
+}
+GAME_LENGTH = dt.timedelta(hours=2, minutes=30)   # an NBA game's usual length, tipoff to final buzzer
+
+
+def _place(team: str) -> dict | None:
+    if team not in ARENAS:
+        return None
+    name, city, region, country = ARENAS[team]
+    return {"@type": "Place", "name": name, "address": {"@type": "PostalAddress", "addressLocality": city,
+                                                        "addressRegion": region, "addressCountry": country}}
+
+
+def _tip_dt(ts) -> dt.datetime | None:
+    """The tipoff as a datetime with its UTC offset; None when it is missing or has no time zone."""
+    if isinstance(ts, str):
+        try:
+            ts = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return ts if isinstance(ts, dt.datetime) and ts.tzinfo else None
+
+
 def _event_ld(g: dict, base_path: str, lang: str, description: str | None = None) -> dict:
+    """A game as schema.org SportsEvent, with the fields Google's Event results require (name, startDate, location)
+    and those it recommends: endDate, eventStatus, performer, organizer."""
     home, away = g["home_team"], g["away_team"]
-    ev = {"@type": "SportsEvent", "name": f"{TEAMS.get(away, (away, away))[1]} at {TEAMS.get(home, (home, home))[1]}",
-          "sport": "Basketball", "startDate": _iso(g.get("tipoff")) or str(g["game_date"]),
+    home_team = {"@type": "SportsTeam", "name": TEAMS.get(home, (home, home))[1]}
+    away_team = {"@type": "SportsTeam", "name": TEAMS.get(away, (away, away))[1]}
+    tip = _tip_dt(g.get("tipoff"))
+    ev = {"@type": "SportsEvent", "name": f"{away_team['name']} at {home_team['name']}",
+          "sport": "Basketball",
+          "startDate": tip.isoformat() if tip else str(g["game_date"]),
+          "endDate": (tip + GAME_LENGTH).isoformat() if tip else str(g["game_date"]),
+          "eventStatus": "https://schema.org/EventScheduled",
+          "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
           "url": base_path,
-          "homeTeam": {"@type": "SportsTeam", "name": TEAMS.get(home, (home, home))[1]},
-          "awayTeam": {"@type": "SportsTeam", "name": TEAMS.get(away, (away, away))[1]},
-          "superEvent": {"@type": "SportsEvent", "name": "NBA season"}}
+          "homeTeam": home_team, "awayTeam": away_team, "performer": [home_team, away_team],
+          "organizer": {"@type": "Organization", "name": "NBA", "url": "https://www.nba.com"}}
+    if place := _place(home):
+        ev["location"] = place
     if description:
         ev["description"] = description
     return ev
