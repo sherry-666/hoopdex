@@ -246,6 +246,23 @@ class LengthRetry(unittest.TestCase):
         self.assertEqual(calls[0], (dict(model.reasoning), arena.MAX_TOKENS))
         self.assertEqual(calls[1], ({"enabled": False}, arena.RETRY_MAX_TOKENS))
 
+    def test_a_model_that_cannot_stop_thinking_only_gets_more_tokens(self):
+        model = next(m for m in arena.MODELS if not m.can_stop_thinking)
+        self.assertEqual(model.id, "mistralai/mistral-5-flash")
+        calls = []
+
+        def fake(m, prompt, key, **kw):
+            calls.append((dict(m.reasoning), kw.get("max_tokens")))
+            if len(calls) == 1:
+                raise ValueError("empty reply (finish_reason length)", {"cost": 0.001}, m.id)
+            return '{"winner":"CHA","home_win_prob":0.6,"reason":"x"}', {"cost": 0.001}, m.id
+
+        with patch.object(arena, "_call", side_effect=fake):
+            r = arena.ask(model, {"home": "CHA", "away": "POR"}, "brief", "key", arena.Budget(0, 1))
+        self.assertFalse(r["abstained"])
+        self.assertFalse(r["unavailable"])
+        self.assertEqual(calls, [(dict(model.reasoning), arena.MAX_TOKENS), (dict(model.reasoning), arena.RETRY_MAX_TOKENS)])
+
     def test_other_failures_retry_unchanged(self):
         model = arena.MODELS[0]
         calls = []

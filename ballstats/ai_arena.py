@@ -47,6 +47,7 @@ class Model:
     price_out: float        # when a response carries no cost, and to reserve budget before a call
     reasoning: tuple = (("effort", REASONING_EFFORT),)   # OpenRouter reasoning settings for this model
     supports_temperature: bool = True
+    can_stop_thinking: bool = True   # False: the provider refuses a call with thinking off
 
 
 MODELS = (
@@ -63,7 +64,9 @@ MODELS = (
     Model("meta-llama/llama-4-maverick", "Llama 4 Maverick", 0.35, 1.00),
     Model("openai/gpt-6.2-sol", "GPT-6.2 Sol", 2.00, 10.00, supports_temperature=False),
     Model("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", 2.00, 10.00, supports_temperature=False),
-    Model("mistralai/mistral-5-flash", "Mistral 5 Flash", 0.084, 0.24, supports_temperature=False),
+    # Refuses thinking off with HTTP 400 "Reasoning is mandatory for this endpoint and cannot be disabled" (Dec 28).
+    Model("mistralai/mistral-5-flash", "Mistral 5 Flash", 0.084, 0.24, supports_temperature=False,
+          can_stop_thinking=False),
     Model("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash", 0.034, 0.60),
     Model("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50),
     Model("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 0.02475, 0.099),
@@ -103,6 +106,7 @@ def reserve_usd(model: "Model", prompt: str, max_tokens: int | None = None) -> f
 
 # A model whose thinking used up MAX_TOKENS without an answer (finish_reason length) gets its retry with thinking off and
 # RETRY_MAX_TOKENS of room (Dec 22: Hy4 Flash, Nemotron 3.5 Lightning and DeepSeek V4 Pro ran out this way every try).
+# A model that cannot stop thinking keeps its own setting and gets the room alone.
 RETRY_MAX_TOKENS = 8000
 
 FULL_NAME = {t["abbreviation"]: t["full_name"] for t in nba_teams.get_teams()}
@@ -510,7 +514,9 @@ def ask(model: Model, game: dict, prompt: str, key: str, budget: Budget) -> dict
     call_model, max_tokens = model, MAX_TOKENS
     for attempt in (1, 2):
         if attempt == 2 and errors and "finish_reason length" in errors[-1]:
-            call_model, max_tokens = replace(model, reasoning=(("enabled", False),)), RETRY_MAX_TOKENS
+            max_tokens = RETRY_MAX_TOKENS
+            if model.can_stop_thinking:
+                call_model = replace(model, reasoning=(("enabled", False),))
             reserve = reserve_usd(model, prompt, max_tokens)
         if game.get("aliases") and game["tipoff"] <= dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=CLOSE_MINUTES):
             if attempt == 1:
