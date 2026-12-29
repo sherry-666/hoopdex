@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.models import Game, Player, Possession, Roster, Team, Video
+from app.pipeline import nba_game
 from app.pipeline.orchestrator import launch_video_processing_job
 from app.pipeline.video_ingest import (
     extract_frame_at_timestamp,
@@ -91,6 +92,8 @@ async def upload_video(
     court_standard: str = Form(default="NBA"),
     coverage_notes: str | None = Form(default=None),
     roster_json: str | None = Form(default=None),
+    nba_bundle: UploadFile | None = File(default=None),
+    segment_highlights: bool = Form(default=False),
     db: Session = Depends(get_db),
 ):
     """Upload a basketball video, validate format/size/stream, probe metadata, and create game/roster records."""
@@ -100,6 +103,21 @@ async def upload_video(
         ext = validate_video_extension(orig_name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    nba = None
+    if nba_bundle is not None:
+        if roster_json or court_standard.upper() != "NBA":
+            raise HTTPException(422, "NBA bundle supplies its own roster and requires an NBA court")
+        try:
+            raw = await nba_bundle.read(4_000_001)
+            if len(raw) > 4_000_000:
+                raise ValueError("Bundle exceeds 4 MB")
+            nba = nba_game.normalize(json.loads(raw))
+        except (KeyError, ValueError, TypeError, AttributeError, OverflowError) as exc:
+            raise HTTPException(422, f"Invalid NBA bundle: {exc}") from exc
+        home_team_abbr = home_team_name = nba["teams"]["home"]
+        away_team_abbr = away_team_name = nba["teams"]["away"]
+        roster_json = json.dumps(nba["roster"])
 
     video_id = uuid.uuid4().hex[:16]
     dest_path = settings.data_dir / "videos" / f"{video_id}{ext}"
@@ -153,6 +171,7 @@ async def upload_video(
 
     game_title = title or Path(orig_name).stem
     game = Game(
+        nba_game_id=nba["game_id"] if nba else None,
         title=game_title,
         game_date=game_date,
         season=season,
@@ -196,7 +215,8 @@ async def upload_video(
                         )
                     )
         except Exception:
-            pass
+            if nba:
+                raise
 
     allowed_sources = {"FULL_GAME", "CONTINUOUS_PARTIAL_GAME", "HIGHLIGHTS", "SINGLE_POSSESSION", "REPLAY", "UNKNOWN"}
     clean_source = source_type.upper() if source_type.upper() in allowed_sources else "UNKNOWN"
@@ -222,20 +242,22 @@ async def upload_video(
         pts_timebase=meta.pts_timebase,
         processing_mode=processing_mode,
         status="uploaded",
+        metadata_json={"nba": nba} if nba else None,
     )
     db.add(video)
     db.flush()
-    # Create an initial full-clip default possession so Phase 1 manual calibration & workspace work immediately!
-    init_poss = Possession(
-        code="P001",
-        video_id=video.id,
-        game_id=game.id,
-        source_type=clean_source,
-        start_time=0.0,
-        end_time=round(max(0.5, meta.duration_seconds or 10.0), 3),
-        status="pending",
-    )
-    db.add(init_poss)
+    # Manual workflows need an immediately editable timeline. Only a fresh,
+    # opted-in upload starts empty so segmentation never discards user edits.
+    if not (segment_highlights and clean_source == "HIGHLIGHTS"):
+        db.add(Possession(
+            code="P001",
+            video_id=video.id,
+            game_id=game.id,
+            source_type=clean_source,
+            start_time=0.0,
+            end_time=round(max(0.5, meta.duration_seconds or 10.0), 3),
+            status="pending",
+        ))
     db.commit()
     db.refresh(video)
     return _video_to_out(video)
@@ -275,10 +297,13 @@ def get_video_detail(video_id: str, db: Session = Depends(get_db)) -> dict[str, 
                     }
                 )
     possessions = db.query(Possession).filter(Possession.video_id == video.id).order_by(Possession.start_time.asc()).all()
+    nba = (video.metadata_json or {}).get("nba")
     return {
+        "nba_matches": {p.id: nba_game.match(nba, p) for p in possessions} if nba else {},
         "video": _video_to_out(video).model_dump(),
         "game": {
             "id": game.id,
+            "nba_game_id": game.nba_game_id,
             "title": game.title,
             "game_date": game.game_date,
             "season": game.season,
@@ -291,6 +316,19 @@ def get_video_detail(video_id: str, db: Session = Depends(get_db)) -> dict[str, 
         "roster": rosters,
         "possessions": [PossessionOut.model_validate(p).model_dump() for p in possessions],
     }
+
+
+@router.get("/{video_id}/lineup")
+def lineup(video_id: str, period: int, clock: str, action_number: int | None = None, db: Session = Depends(get_db)):
+    video = db.get(Video, video_id)
+    nba = (video.metadata_json or {}).get("nba") if video else None
+    if not nba:
+        raise HTTPException(404, "No NBA data for video")
+    try:
+        floor = nba_game.lineup_at(nba, period, clock, action_number)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"game_id": nba["game_id"], "teams": nba["teams"], "lineup": floor}
 
 
 @router.post("/{video_id}/process", response_model=JobOut)
