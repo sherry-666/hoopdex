@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "note": "All distance (feet), speed (ft/s), and duration (seconds) thresholds below are configurable heuristics for initial rule-based candidate detection. They are NOT claimed to be official NBA or industry-standard definitions and should be tuned against an annotated evaluation dataset.",
   "court_nba": {
     "length_ft": 94.0,
@@ -68,6 +68,8 @@
     "zone_anchor_variance_max_ft": 6.5,
     "zone_ball_shift_correlation_min": 0.45,
     "box_and_one_chaser_max_dist_ft": 6.0,
+    "screen_max_gap_s": 0.32,
+    "coverage_hold_s": 0.29,
     "drop_rim_bias_ft": 4.0,
     "deep_drop_rim_dist_max_ft": 12.0,
     "blitz_both_defenders_dist_ft": 5.5,

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from app.config import get_settings
+from app.pipeline.screen_reads import read_screens
 from app.pipeline.local_tactical_ml import extract_possession_features, predict_local_tactical_ml
 
 
@@ -177,7 +179,6 @@ def analyze_possession_rules(
 
     # Map timestamp -> handler track_id
     handler_by_ts: dict[float, str] = {}
-    ball_pos_by_ts: dict[float, tuple[float, float]] = {}
     supported = set()
     for bf in ball_frames:
         ts = float(bf["timestamp"])
@@ -186,10 +187,6 @@ def analyze_possession_rules(
             supported.add(ts)
         if bf.get("ball_handler_track_id"):
             handler_by_ts[ts] = str(bf["ball_handler_track_id"])
-        if bf.get("std_court_x") is not None and bf.get("std_court_y") is not None:
-            ball_pos_by_ts[ts] = (float(bf["std_court_x"]), float(bf["std_court_y"]))
-        elif bf.get("estimated_court_x") is not None and bf.get("estimated_court_y") is not None:
-            ball_pos_by_ts[ts] = (float(bf["estimated_court_x"]), float(bf["estimated_court_y"]))
 
     # Helper to find active players at timestamp
     def _frame_players(df: pd.DataFrame, ts: float) -> list[dict[str, Any]]:
@@ -220,10 +217,15 @@ def analyze_possession_rules(
     align_t0 = hc_timestamps[0] if hc_timestamps else start_time
     align_t1 = hc_timestamps[min(len(hc_timestamps) - 1, 4)] if hc_timestamps else end_time
 
+    elbow_ids = set()
     if hc_timestamps:
         # Median positions across first ~1.5s in half court
         init_ts = [t for t in hc_timestamps if t <= hc_timestamps[0] + 1.5][:6]
-        init_rows = off_df[off_df["timestamp"].isin(init_ts)].groupby("track_id")[["std_court_x", "std_court_y"]].median()
+        initial = off_df[off_df["timestamp"].isin(init_ts)]
+        if "observation_state" in initial:
+            initial = initial[initial["observation_state"].isin(["observed", "manual"])]
+        stable = initial.groupby("track_id")["timestamp"].transform("nunique") >= max(2, len(init_ts) // 2)
+        init_rows = initial[stable].groupby("track_id")[["std_court_x", "std_court_y"]].median()
         pts = [(tid, float(row["std_court_x"]), float(row["std_court_y"])) for tid, row in init_rows.iterrows()]
         if len(pts) >= 4:
             elbow_l = tuple(std_cfg["elbow_left"])
@@ -250,7 +252,14 @@ def analyze_possession_rules(
                 and al_cfg["double_high_y_range"][0] <= p[2] <= al_cfg["double_high_y_range"][1]
             ]
 
-            if at_el_l and at_el_r and at_top and len(in_corners) >= 1:
+            # Require simultaneous occupancy by four different attackers. A union
+            # of unrelated track fragments can otherwise resemble a Horns setup.
+            visible_at = [set(g["track_id"]) for _, g in initial.groupby("timestamp")]
+            for quartet in product(at_el_l, at_el_r, at_top, in_corners):
+                ids = {p[0] for p in quartet}
+                if len(ids) == 4 and sum(ids <= visible for visible in visible_at) >= 2:
+                    elbow_ids.update(p[0] for p in quartet[:2])
+            if elbow_ids:
                 align_label = "Horns"
                 align_conf = 0.78 if len(in_corners) >= 2 else 0.68
                 align_ev = (
@@ -306,79 +315,44 @@ def analyze_possession_rules(
             )
 
     # Detect ball screens (P&R / Side P&R / Empty Side P&R / Pick & Pop / Short Roll)
-    screen_windows: dict[tuple[str, str], list[tuple[float, tuple[float, float], str | None]]] = {}
-    for ts in hc_timestamps:
-        offs = _frame_players(off_df, ts)
-        defs = _frame_players(def_df, ts)
-        if len(offs) < 2 or not defs:
-            continue
-        handler_id = handler_by_ts.get(ts)
-        # If ball handler unknown, approximate perimeter initiator closest to ball or highest x near top
-        if not handler_id and ts in ball_pos_by_ts:
-            bx, by = ball_pos_by_ts[ts]
-            nearest_off = min(offs, key=lambda p: _dist((p["x"], p["y"]), (bx, by)))
-            if _dist((nearest_off["x"], nearest_off["y"]), (bx, by)) < 6.0:
-                handler_id = nearest_off["track_id"]
-
-        for o in offs:
-            if o["speed"] > act_cfg["screen_screener_max_speed_fps"]:
-                continue
-            # Is `o` near an opposing defender while a teammate (handler or cutter) passes closely?
-            near_defs = [d for d in defs if _dist((o["x"], o["y"]), (d["x"], d["y"])) <= act_cfg["screen_defender_dist_ft"]]
-            if not near_defs:
-                continue
-            for mate in offs:
-                if mate["track_id"] == o["track_id"]:
-                    continue
-                if _dist((o["x"], o["y"]), (mate["x"], mate["y"])) <= act_cfg["screen_handler_pass_dist_ft"]:
-                    is_ball_screen = (handler_id is None) or (mate["track_id"] == handler_id)
-                    if is_ball_screen and mate["speed"] >= 2.5:
-                        key = (o["track_id"], mate["track_id"])
-                        screen_windows.setdefault(key, []).append((ts, (o["x"], o["y"]), near_defs[0]["track_id"]))
-
-    for (screener_id, handler_id), hits in screen_windows.items():
-        if len(hits) < 2:
-            continue
-        t0, t1 = hits[0][0], hits[-1][0]
-        if t1 - t0 < act_cfg["screen_min_duration_s"] * 0.7:
-            continue
-        sx = float(np.mean([h[1][0] for h in hits]))
-        sy = float(np.mean([h[1][1] for h in hits]))
-        screened_def_id = hits[0][2]
+    screen_handlers = {t: h for t, h in handler_by_ts.items() if t in supported}
+    breaks = [e["start_time"] for e in ball_events if e.get("event_type") in ("shot", "turnover", "pass")]
+    screen_diagnostics = {}
+    reads = read_screens(valid_df, screen_handlers, rules, stops=breaks, diagnostics=screen_diagnostics)
+    if not screen_handlers:
+        missing_evidence.append("No observed ball handler for on-ball screen analysis.")
+    for read in reads:
+        screener_id, handler_id = read["screener"], read["handler"]
+        t0, t1 = read["start_time"], read["end_time"]
+        sx, sy = read["x"], read["y"]
 
         # Side vs High vs Empty Side P&R
         is_side = sy < 16.0 or sy > 34.0
         if is_side:
             # Check whether strong-side corner is empty
-            at_mid = _frame_players(off_df, hits[len(hits) // 2][0])
+            at_mid = _frame_players(off_df, read["contact_time"])
             corner_y_check = (lambda y: y < 9.0) if sy < 25.0 else (lambda y: y > 41.0)
             strong_corner_occupied = any(p["x"] > 80.0 and corner_y_check(p["y"]) and p["track_id"] not in (screener_id, handler_id) for p in at_mid)
-            act_type = "Side Pick and Roll" if strong_corner_occupied else "Empty Side Pick and Roll"
+            act_type = "Side Pick and Roll" if strong_corner_occupied or len(at_mid) != 5 else "Empty Side Pick and Roll"
         else:
             act_type = "High Pick and Roll"
 
-        # Check screener post-screen movement (Pop vs Roll vs Short Roll)
-        post_screener = off_df[(off_df["track_id"] == screener_id) & (off_df["timestamp"] > t1) & (off_df["timestamp"] <= t1 + 2.2)]
         post_note = ""
-        if not post_screener.empty:
-            end_x = float(post_screener.iloc[-1]["std_court_x"])
-            end_y = float(post_screener.iloc[-1]["std_court_y"])
-            if _is_outside_three(end_x, end_y, rules) and end_x < sx - 1.5:
-                act_type = "Pick and Pop"
-                post_note = " Screener popped behind the 3PT arc."
-            elif end_x > sx + 4.5 and 16.0 <= end_y <= 34.0:
-                if end_x < 82.0:
-                    post_note = " Screener executed a short roll into the mid-paint/nail area."
-                else:
-                    post_note = " Screener rolled hard toward the rim."
-
+        if read["movement"] == "Pop":
+            act_type = "Pick and Pop"
+            post_note = " Screener moved away from the basket beyond the arc."
+        elif read["movement"] == "Roll":
+            post_note = " Screener moved toward the rim."
+        else:
+            act_type = "Ball Screen"
+        read["action"] = act_type
         ev = {
             "type": act_type,
             "start_time": round(t0, 2),
             "end_time": round(t1, 2),
             "participants": [handler_id, screener_id],
             "outcome": None,
-            "confidence": round(min(0.84, 0.58 + 0.04 * len(hits)), 4),
+            "confidence": 0.74 if read["on_ball_defender"] else 0.6,
             "evidence": (
                 f"{track_meta.get(screener_id, {}).get('display_name', screener_id)} set a screen at "
                 f"({sx:.1f}, {sy:.1f}) ft for {track_meta.get(handler_id, {}).get('display_name', handler_id)} "
@@ -387,7 +361,8 @@ def analyze_possession_rules(
             "_screen_xy": (sx, sy),
             "_screener_id": screener_id,
             "_handler_id": handler_id,
-            "_screened_def_id": screened_def_id,
+            "_screened_def_id": read["on_ball_defender"],
+            "_screen_def_id": read["screen_defender"],
         }
         screen_events.append(ev)
         actions.append({k: v for k, v in ev.items() if not k.startswith("_")})
@@ -416,7 +391,9 @@ def analyze_possession_rules(
         defs = _frame_players(def_df, ts)
         if len(offs) < 3 or not defs:
             continue
-        handler_id = handler_by_ts.get(ts)
+        handler_id = screen_handlers.get(ts)
+        if not handler_id:
+            continue
         for scr in offs:
             if scr["track_id"] == handler_id or scr["speed"] > act_cfg["screen_screener_max_speed_fps"]:
                 continue
@@ -626,16 +603,12 @@ def analyze_possession_rules(
     # Check Spain Pick and Roll strictly: ball screen + 3rd player sets back-screen specifically on the
     # screener's defender (NOT just any weak-side player standing near their own matchup!)
     spain_detected = False
-    for se in screen_events:
+    for se, read in zip(screen_events, reads):
+        if read["movement"] != "Roll":
+            continue
         sx, sy = se["_screen_xy"]
         st0, st1 = se["start_time"], se["end_time"]
-        # Identify the screener's defender at screen time
-        defs_scr = _frame_players(def_df, min(hc_timestamps, key=lambda t: abs(t - st0)))
-        offs_scr = _frame_players(off_df, min(hc_timestamps, key=lambda t: abs(t - st0)))
-        s_obj_sp = next((o for o in offs_scr if o["track_id"] == se["_screener_id"]), None)
-        scr_def_id = None
-        if s_obj_sp and defs_scr:
-            scr_def_id = min(defs_scr, key=lambda d: _dist((d["x"], d["y"]), (s_obj_sp["x"], s_obj_sp["y"])))["track_id"]
+        scr_def_id = se["_screen_def_id"]
         if not scr_def_id:
             continue
         for ts in [t for t in hc_timestamps if st1 <= t <= st1 + act_cfg["spain_window_after_pnr_s"]]:
@@ -746,6 +719,11 @@ def analyze_possession_rules(
                     triangle_candidate = True
                     break
 
+    # Horns is a setup. Require an early action involving an actual elbow player.
+    horns_entry = any(align_t0 <= e["start_time"] <= align_t0 + 3.5
+                      and (e["_screener_id"] in elbow_ids if "_screener_id" in e
+                           else len(e["participants"]) == 2 and elbow_ids.intersection(e["participants"]))
+                      for e in screen_events + dho_events)
     if spain_detected:
         sys_label = "Spain Pick and Roll"
         sys_candidate = False
@@ -781,9 +759,9 @@ def analyze_possession_rules(
         sys_candidate = False
         sys_conf = 0.69
         sys_ev = "Post/elbow hub touch paired with off-ball split screen interaction."
-    elif align_label == "Horns" and (screen_events or dho_events):
+    elif align_label == "Horns" and horns_entry:
         sys_label = "Horns Action"
-        sys_candidate = False
+        sys_candidate = True
         sys_conf = 0.74
         sys_ev = "Horns initial alignment followed by elbow screen/handoff engagement."
     elif elbow_hub_player and any(a["type"] in ("Dribble Handoff", "Basket Cut", "High-Low") for a in actions):
@@ -796,7 +774,7 @@ def analyze_possession_rules(
         sys_candidate = True
         sys_conf = 0.56
         sys_ev = "Strong-side sideline triangle (wing/corner/post) + weak-side two-man game with pass/cut read (candidate only; confirm across multiple possessions)."
-    elif len(screen_events) >= 2:
+    elif len({se["_screener_id"] for se in screen_events}) >= 2:
         sys_label = "Double Drag" if any(a["type"] == "Transition" for a in actions) else "Motion Offense"
         sys_candidate = True
         sys_conf = 0.58
@@ -830,13 +808,30 @@ def analyze_possession_rules(
             points_scored = int(se_last["points"])
 
     action_types = [a["type"] for a in actions]
+    finish_screen = None
+    if shooter_id:
+        shot_time = float(se_last["start_time"])
+        pick = next((r for r in reversed(reads) if 0 <= shot_time - r["contact_time"] <= 3.0), None)
+        if pick:
+            # A kick-out and re-entry is a new action, even for the same shooter.
+            intervening = [e for e in ball_events if e.get("event_type") in ("shot", "turnover", "pass")
+                           and pick["contact_time"] < float(e["start_time"]) < shot_time]
+            if not intervening or (
+                len(intervening) == 1 and intervening[0]["event_type"] == "pass"
+                and intervening[0].get("actor_track_id") == pick["handler"]
+                and intervening[0].get("target_track_id") == shooter_id == pick["screener"]
+            ):
+                finish_screen = pick
     if "Transition" in action_types:
         finish_label, finish_conf = "Transition", 0.72
         finish_ev = "Fast transition advancement from backcourt."
+    elif finish_screen and shooter_id == finish_screen["screener"] and finish_screen["movement"]:
+        finish_label, finish_conf = "PRRollman", 0.68
+        finish_ev = "The observed screener rolled or popped and took the shot."
     elif shot_type == "Catch and Shoot":
         finish_label, finish_conf = "Spotup", 0.64
         finish_ev = "Catch-and-shoot perimeter release."
-    elif any("Pick" in t for t in action_types):
+    elif finish_screen and shooter_id == finish_screen["handler"]:
         finish_label, finish_conf = "PRBallHandler", 0.68
         finish_ev = "Possession centered on ball-screen action (inferred PRBallHandler)."
     elif "Dribble Handoff" in action_types:
@@ -972,74 +967,23 @@ def analyze_possession_rules(
     scr_cov_conf = 0.0
     scr_cov_ev = ""
 
-    if screen_events and not def_df.empty:
-        se = screen_events[0]
-        sx, sy = se["_screen_xy"]
-        st0, st1 = se["start_time"], se["end_time"]
-        # Find on-ball defender & screener's defender at screen moment
-        defs_at_scr = _frame_players(def_df, min(hc_timestamps, key=lambda t: abs(t - st0)))
-        offs_at_scr = _frame_players(off_df, min(hc_timestamps, key=lambda t: abs(t - st0)))
-        h_obj = next((o for o in offs_at_scr if o["track_id"] == se["_handler_id"]), None)
-        s_obj = next((o for o in offs_at_scr if o["track_id"] == se["_screener_id"]), None)
-
-        if h_obj and s_obj and len(defs_at_scr) >= 2:
-            on_ball_def = min(defs_at_scr, key=lambda d: _dist((d["x"], d["y"]), (h_obj["x"], h_obj["y"])))
-            others = [d for d in defs_at_scr if d["track_id"] != on_ball_def["track_id"]]
-            scr_def = min(others, key=lambda d: _dist((d["x"], d["y"]), (s_obj["x"], s_obj["y"])))
-
-            # Screen Navigation (Over vs Under): check on-ball defender's x relative to screen x during [st0, st1+0.6]
-            ob_path = def_df[(def_df["track_id"] == on_ball_def["track_id"]) & (def_df["timestamp"].between(st0, st1 + 0.7))]
-            if not ob_path.empty:
-                mean_ob_x = float(ob_path["std_court_x"].mean())
-                if mean_ob_x <= sx + 1.0:
-                    scr_nav_label, scr_nav_conf = "Over", 0.64
-                    scr_nav_ev = f"On-ball defender ({on_ball_def['name']}) fought above/at screen level (mean x={mean_ob_x:.1f} vs screen x={sx:.1f} ft)."
-                else:
-                    scr_nav_label, scr_nav_conf = "Under", 0.64
-                    scr_nav_ev = f"On-ball defender ({on_ball_def['name']}) went below screen toward basket (mean x={mean_ob_x:.1f} vs screen x={sx:.1f} ft)."
-
-            # Screen Coverage (Drop / Deep Drop / Blitz / Hedge / Switch / At The Level)
-            sd_path = def_df[(def_df["track_id"] == scr_def["track_id"]) & (def_df["timestamp"].between(st0, st1 + 1.2))]
-            h_post = off_df[(off_df["track_id"] == se["_handler_id"]) & (off_df["timestamp"].between(st1, st1 + 1.5))]
-            s_post = off_df[(off_df["track_id"] == se["_screener_id"]) & (off_df["timestamp"].between(st1, st1 + 1.5))]
-
-            if not sd_path.empty:
-                sd_x = float(sd_path["std_court_x"].mean())
-                sd_dist_rim = _dist((sd_x, float(sd_path["std_court_y"].mean())), right_hoop)
-                both_near_handler = (
-                    _dist((on_ball_def["x"], on_ball_def["y"]), (h_obj["x"], h_obj["y"])) <= def_cfg["blitz_both_defenders_dist_ft"]
-                    and _dist((scr_def["x"], scr_def["y"]), (h_obj["x"], h_obj["y"])) <= def_cfg["blitz_both_defenders_dist_ft"]
-                )
-                switched = False
-                if not h_post.empty and not s_post.empty:
-                    sd_end = (float(sd_path.iloc[-1]["std_court_x"]), float(sd_path.iloc[-1]["std_court_y"]))
-                    ob_end_df = def_df[(def_df["track_id"] == on_ball_def["track_id"]) & (def_df["timestamp"] >= st1)]
-                    if not ob_end_df.empty:
-                        ob_end = (float(ob_end_df.iloc[-1]["std_court_x"]), float(ob_end_df.iloc[-1]["std_court_y"]))
-                        h_end = (float(h_post.iloc[-1]["std_court_x"]), float(h_post.iloc[-1]["std_court_y"]))
-                        s_end = (float(s_post.iloc[-1]["std_court_x"]), float(s_post.iloc[-1]["std_court_y"]))
-                        if _dist(sd_end, h_end) < _dist(ob_end, h_end) and _dist(ob_end, s_end) < def_cfg["switch_post_screen_swap_dist_ft"] + 3.0:
-                            switched = True
-
-                if switched:
-                    scr_cov_label, scr_cov_conf = "Switch", 0.72
-                    scr_cov_ev = f"Screener's defender ({scr_def['name']}) took the ball handler while {on_ball_def['name']} stayed with the screener after t={st1:.2f}s."
-                    scr_nav_label = "Switch"
-                elif both_near_handler:
-                    scr_cov_label, scr_cov_conf = "Blitz", 0.68
-                    scr_cov_ev = f"Both {on_ball_def['name']} and {scr_def['name']} converged within {def_cfg['blitz_both_defenders_dist_ft']:.1f} ft of the ball handler at t={st0:.2f}s."
-                elif sd_x >= sx + def_cfg["drop_rim_bias_ft"] and sd_dist_rim <= def_cfg["deep_drop_rim_dist_max_ft"]:
-                    scr_cov_label, scr_cov_conf = "Deep Drop", 0.72
-                    scr_cov_ev = f"Screen defender ({scr_def['name']}) sank deep near the rim ({sd_dist_rim:.1f} ft from hoop, below screen x={sx:.1f} ft)."
-                elif sd_x >= sx + def_cfg["drop_rim_bias_ft"]:
-                    scr_cov_label, scr_cov_conf = "Drop Coverage", 0.71
-                    scr_cov_ev = f"Screen defender ({scr_def['name']}) remained below screen level (mean x={sd_x:.1f} vs screen x={sx:.1f} ft) to protect paint."
-                elif sd_x <= sx - def_cfg["hedge_above_screen_ft"]:
-                    scr_cov_label, scr_cov_conf = "Hedge", 0.64
-                    scr_cov_ev = f"Screen defender ({scr_def['name']}) stepped above screen level (x={sd_x:.1f} vs {sx:.1f} ft) to delay handler."
-                else:
-                    scr_cov_label, scr_cov_conf = "At The Level", 0.61
-                    scr_cov_ev = f"Screen defender ({scr_def['name']}) defended level with the screen (x={sd_x:.1f} vs {sx:.1f} ft)."
+    # The existing single-label fields cannot represent conflicting responses.
+    # Keep each episode available for review, even when the summary abstains.
+    resolved = [r for r in reads if r["coverage"]]
+    summary = resolved[0] if resolved and len({r["coverage"] for r in resolved}) == 1 else None
+    if summary:
+        scr_cov_label = summary["coverage"]
+        scr_cov_conf = .7
+        scr_cov_ev = (f'{summary["sample_count"]} synchronized observations over {summary["duration"]:.2f}s; '
+                      f'screen defender depth {summary["depth_ft"]:+.1f} ft relative to the screen.')
+        if len({r["navigation"] for r in resolved}) == 1 and summary["navigation"]:
+            scr_nav_label = summary["navigation"]
+            scr_nav_conf = .65
+            scr_nav_ev = ("Both defenders exchanged assignments." if scr_nav_label == "Switch"
+                          else "On-ball defender path relative to the screener during contact.")
+    elif reads:
+        scr_cov_ev = "Multiple defensive responses." if resolved else "Insufficient continuous matchup evidence."
+        missing_evidence.append(scr_cov_ev)
 
     # ------------------------------------------------------------------
     # DEFENSE LAYER 4 & 5: Help Defense & Candidate Breakdowns (strictly non-outcome-biased!)
@@ -1072,8 +1016,8 @@ def analyze_possession_rules(
                 )
 
         # Detect Tag the Roller when a weak-side defender intersects the roller's path after a ball screen
-        if screen_events:
-            se0 = screen_events[0]
+        if any(r["movement"] == "Roll" and r["screen_defender"] for r in reads):
+            se0 = next(se for se, r in zip(screen_events, reads) if r["movement"] == "Roll" and r["screen_defender"])
             roller_id = se0["_screener_id"]
             roll_post = off_df[(off_df["track_id"] == roller_id) & (off_df["timestamp"] >= se0["end_time"]) & (off_df["timestamp"] <= se0["end_time"] + 2.2)]
             if not roll_post.empty:
@@ -1081,10 +1025,10 @@ def analyze_possession_rules(
                 r_xy = (float(r_mid["std_court_x"]), float(r_mid["std_court_y"]))
                 r_ts = float(r_mid["timestamp"])
                 if r_xy[0] >= 78.0 and 15.0 <= r_xy[1] <= 35.0:
-                    defs_roll = _frame_players(def_df, min(hc_timestamps, key=lambda t: abs(t - r_ts)))
+                    defs_roll = _frame_players(def_df, r_ts)
                     tag_r = float(def_cfg.get("tag_roller_dist_ft", 5.2))
                     for d_cand in defs_roll:
-                        if d_cand["track_id"] != se0.get("_screened_def_id") and _dist((d_cand["x"], d_cand["y"]), r_xy) <= tag_r and d_cand["x"] >= r_xy[0] - 1.5:
+                        if d_cand["track_id"] not in (se0["_screened_def_id"], se0["_screen_def_id"]) and _dist((d_cand["x"], d_cand["y"]), r_xy) <= tag_r and d_cand["x"] >= r_xy[0] - 1.5:
                             help_defense.append(
                                 {
                                     "label": "Tag the Roller",
@@ -1231,9 +1175,9 @@ def analyze_possession_rules(
             if any(se["_screener_id"] == tid for se in screen_events):
                 roles_for_player.append("Screener")
                 ev_parts.append("Set on-ball screen.")
-                if any(a["type"] == "Pick and Pop" and tid in a["participants"] for a in actions):
+                if any(r["screener"] == tid and r["movement"] == "Pop" for r in reads):
                     roles_for_player.append("Popper")
-                else:
+                if any(r["screener"] == tid and r["movement"] == "Roll" for r in reads):
                     roles_for_player.append("Roller")
             if any(a["type"] == "Basket Cut" and tid in a["participants"] for a in actions):
                 roles_for_player.append("Cutter")
@@ -1254,6 +1198,15 @@ def analyze_possession_rules(
                     roles_for_player.append("Decoy")
                     ev_parts.append(f"Operated off-ball near ({mean_x:.1f}, {mean_y:.1f}) ft.")
         else:
+            if any(r["on_ball_defender"] == tid for r in reads):
+                roles_for_player.append("On-Ball Defender")
+                ev_parts.append("Matched the ball handler before a screen.")
+            if any(r["screen_defender"] == tid for r in reads):
+                roles_for_player.append("Screen Defender")
+                ev_parts.append("Matched the screener before contact.")
+            if any(r["coverage"] == "Switch" and tid in (r["on_ball_defender"], r["screen_defender"]) for r in reads):
+                roles_for_player.append("Switch Defender")
+                ev_parts.append("Exchanged assignments after the screen.")
             if any(h["label"] == "Low Man Help" and tid in h.get("participants", []) for h in help_defense):
                 roles_for_player.extend(["Low Man", "Help Defender"])
                 ev_parts.append("Provided low-man paint help.")
@@ -1330,15 +1283,15 @@ def analyze_possession_rules(
             }
         )
 
-    if scr_cov_label:
-        scr_t = screen_events[0]["start_time"] if screen_events else start_time
+    for read in resolved:
+        scr_t = read["contact_time"]
         event_narrative.append(
             {
-                "time": round(float(scr_t), 2),
+                "time": round(scr_t, 2),
                 "phase": "defense_pnr",
-                "participants": screen_events[0]["participants"] if screen_events else [],
-                "zh": f"[{scr_t:.1f}s] 挡拆防守应对：领防采取 {scr_nav_label or '未知'}，掩护防守采取 {scr_cov_label}。{scr_cov_ev}",
-                "en": f"[{scr_t:.1f}s] P&R Defense: {scr_nav_label or 'Unknown'} navigation + {scr_cov_label} coverage. {scr_cov_ev}",
+                "participants": [read["handler"], read["screener"], read["on_ball_defender"], read["screen_defender"]],
+                "zh": f"[{scr_t:.1f}s] 挡拆防守候选 {read['coverage']}，持续 {read['duration']:.2f} 秒。",
+                "en": f"[{scr_t:.1f}s] Possible {read['coverage']} over {read['duration']:.2f}s.",
             }
         )
 
@@ -1357,9 +1310,9 @@ def analyze_possession_rules(
     event_narrative.sort(key=lambda item: float(item["time"]))
 
     # Evidence-driven Key Advantage, Defensive Response & Targeted Coaching Adjustment (zero generic fluff)
-    if screen_events and scr_cov_label in ("Deep Drop", "Drop Coverage"):
+    if summary and scr_cov_label in ("Deep Drop", "Drop Coverage"):
         key_advantage = (
-            f"通过 {screen_events[0]['type']} 配合面对防守 {scr_cov_label}，持球人获得了中路/罚球线操作空间"
+            f"{summary['action']} 遇到 {scr_cov_label}，可复核持球人能否利用中路空间"
             f"（最大向篮筐推进 {rim_approach:.1f} ft，初始进攻空间面积 {hull_sqft:.0f} ft²）。"
         )
         possible_adjustment = (
@@ -1370,7 +1323,7 @@ def analyze_possession_rules(
         key_advantage = f"挡拆迫使防守执行换防（Switch），可进一步观察是否制造出内外线错位单打机会。"
         possible_adjustment = "防守调整：换防后需及时评估是否需要弱侧 Scram Switch 解救内线错位；进攻反制：优先通过低位背打或外线后卫军训大个子惩罚换防。"
     elif screen_events and scr_cov_label in ("Blitz", "Trap", "Hedge"):
-        key_advantage = f"防守上提夹击/延误（{scr_cov_label}）导致强侧形成 4 打 3 短顺下窗口。"
+        key_advantage = f"防守上提夹击或延误（{scr_cov_label}），可复核掩护人能否短顺下接球。"
         possible_adjustment = "进攻反制：掩护人迅速 Short Roll 到罚球线钉子位接球作为二传中转点，寻找弱侧底角空位射手；防守调整：弱侧 Low Man 需果断轮转并执行 X-Out 补位。"
     elif interior_feed:
         key_advantage = "持球人突破后传给篮下队友。"
@@ -1442,11 +1395,13 @@ def analyze_possession_rules(
         "defense": {
             "base_defense": {"label": base_def_label, "start_time": round(start_time, 2), "end_time": round(end_time, 2), "confidence": base_def_conf, "evidence": base_def_ev},
             "formation": {"label": def_form_label, "start_time": round(start_time, 2), "end_time": round(end_time, 2), "confidence": def_form_conf, "evidence": def_form_ev},
-            "screen_navigation": {"label": scr_nav_label, "start_time": screen_events[0]["start_time"] if screen_events else None, "end_time": screen_events[0]["end_time"] if screen_events else None, "confidence": scr_nav_conf, "evidence": scr_nav_ev},
-            "screen_coverage": {"label": scr_cov_label, "start_time": screen_events[0]["start_time"] if screen_events else None, "end_time": screen_events[0]["end_time"] if screen_events else None, "confidence": scr_cov_conf, "evidence": scr_cov_ev},
+            "screen_navigation": {"label": scr_nav_label, "start_time": summary["contact_time"] if summary else None, "end_time": summary["after_time"] if summary else None, "confidence": scr_nav_conf, "evidence": scr_nav_ev},
+            "screen_coverage": {"label": scr_cov_label, "start_time": summary["contact_time"] if summary else None, "end_time": summary["after_time"] if summary else None, "confidence": scr_cov_conf, "evidence": scr_cov_ev},
             "help_defense": help_defense,
             "breakdown": breakdowns,
         },
+        "screen_reads": reads,
+        "screen_diagnostics": screen_diagnostics,
         "player_roles": player_roles,
         "result": {
             "shot_type": shot_type,
@@ -1543,6 +1498,8 @@ def _empty_analysis(
             "help_defense": [],
             "breakdown": [],
         },
+        "screen_reads": [],
+        "screen_diagnostics": {"handler_frames": 0, "frontcourt_frames": 0, "proximity_frames": 0},
         "player_roles": [],
         "result": {
             "shot_type": None,

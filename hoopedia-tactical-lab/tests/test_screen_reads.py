@@ -1,0 +1,144 @@
+"""Controlled movement counterexamples for the ball-screen rules."""
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from app.pipeline.screen_reads import read_screens
+from app.pipeline.tactical_rules import analyze_possession_rules, load_tactical_rules
+
+
+def sequence(response="drop", movement="roll", offset=0):
+    rows, handlers = [], {}
+    for k in range(30):
+        t = k / 10
+        ts = round(t + offset, 2)
+        h = (65, 25 + 10 * (t - 1.2))
+        dx = {"roll": 8, "pop": -8, "hold": 0}[movement] * max(t - 1.6, 0)
+        s = (67 + dx, 25)
+        a, b = (67, h[1]), (73, 25)
+        if t >= 1.5:
+            if response == "switch":
+                a, b = (s[0] + 1, s[1]), (h[0] + 1, h[1])
+            if response == "blitz":
+                b = (66, h[1] - 1)
+            if response == "deep":
+                b = (78, 25)
+            if response == "hedge":
+                b = (64, h[1]) if t <= 2.1 else (s[0] + 1, s[1])
+        handlers[ts] = "h"
+        for tid, (x, y) in zip("hsab", [h, s, a, b]):
+            rows.append(dict(timestamp=ts, track_id=tid, team_side="offense" if tid in "hs" else "defense",
+                             std_court_x=x, std_court_y=y, court_x=x, court_y=y, observation_state="observed",
+                             speed_fps=10 if tid == "h" else 0, velocity_x=0, velocity_y=0))
+    return pd.DataFrame(rows), handlers
+
+
+def analyze(df, handlers, events=()):
+    meta = {p.track_id: {"team_side": p.team_side, "display_name": p.track_id} for p in df.itertuples()}
+    return analyze_possession_rules(
+        possession_id="p", source_type="HIGHLIGHTS", start_time=0, end_time=df.timestamp.max(),
+        possession_complete=None, offensive_team=None, defensive_team=None, tracks_df=df, track_meta=meta,
+        ball_frames=[dict(timestamp=t, ball_handler_track_id=h, observation_state="observed")
+                     for t, h in handlers.items()], ball_events=list(events))
+
+
+@pytest.mark.parametrize(("response", "label"), [
+    ("drop", "Drop Coverage"), ("deep", "Deep Drop"), ("switch", "Switch"),
+    ("blitz", "Blitz"), ("hedge", "Hedge")
+])
+def test_simultaneous_matchups(response, label):
+    df, handlers = sequence(response)
+    read, = read_screens(df.sample(frac=1, random_state=4), handlers, load_tactical_rules())
+    assert read["coverage"] == label and read["duration"] >= .29
+    assert read["on_ball_defender"] == "a" and read["screen_defender"] == "b"
+    assert read["handler"] == "h" and read["screener"] == "s"
+
+
+def test_no_ball_handler_no_screen_and_no_stitching():
+    df, handlers = sequence()
+    assert not read_screens(df, {}, load_tactical_rules())
+    df.loc[(df.track_id == "h") & df.timestamp.between(1, 1.4), "observation_state"] = "interpolated"
+    assert not read_screens(df, handlers, load_tactical_rules())
+
+
+def test_cannot_call_switch_from_missing_or_late_defender():
+    df, handlers = sequence("switch")
+    df.loc[(df.track_id == "a") & df.timestamp.between(1.5, 2.2), "observation_state"] = "predicted"
+    read, = read_screens(df, handlers, load_tactical_rules())
+    assert read["coverage"] is None and read["reason"] == "incomplete_after"
+    df, handlers = sequence("switch")
+    read, = read_screens(df, handlers, load_tactical_rules(), stops=[1.55])
+    assert read["coverage"] is None
+
+
+def test_contact_without_the_lead_in_is_not_proof_of_assignments():
+    df, handlers = sequence("switch")
+    read, = read_screens(df[df.timestamp >= .9], handlers, load_tactical_rules())
+    assert read["coverage"] is None and read["reason"] == "unclear_before"
+
+
+def test_repeated_screens_get_individual_reads_and_no_single_verdict():
+    df1, h1 = sequence("switch")
+    df2, h2 = sequence("drop", offset=4)
+    result = analyze(pd.concat([df1, df2]), h1 | h2)
+    assert [r["coverage"] for r in result["screen_reads"]] == ["Switch", "Drop Coverage"]
+    assert result["defense"]["screen_coverage"]["label"] is None
+    roles = {r["track_id"]: r["roles"] for r in result["player_roles"]}
+    assert "On-Ball Defender" in roles["a"] and "Screen Defender" in roles["b"]
+    assert all("Switch Defender" in roles[k] for k in "ab")
+    assert result["offense"]["system"]["label"] != "Double Drag"
+
+
+@pytest.mark.parametrize(("move", "expected"), [("pop", "Popper"), ("roll", "Roller"), ("hold", None)])
+def test_screener_needs_actual_movement_for_a_role(move, expected):
+    df, handlers = sequence(movement=move)
+    result = analyze(df, handlers, [dict(event_type="shot", start_time=2.8, actor_track_id="s")])
+    roles = next(r["roles"] for r in result["player_roles"] if r["track_id"] == "s")
+    assert "Screener" in roles
+    assert (set(roles) & {"Roller", "Popper"}) == ({expected} if expected else set())
+    finish = result["offense"]["finishing_play_type"]["label"]
+    assert (finish == "PRRollman") == bool(expected)
+    assert finish != "PRBallHandler"
+
+
+def test_loss_of_control_blocks_late_switch():
+    df, handlers = sequence("switch")
+    # Enough time for the pick, too little to verify the exchange afterwards.
+    read, = read_screens(df, {t: h for t, h in handlers.items() if t <= 1.5}, load_tactical_rules())
+    assert read["coverage"] is None
+
+
+def test_diagnostics_explain_absent_and_distant_handlers():
+    df, handlers = sequence()
+    assert analyze(df, {})["screen_diagnostics"]["handler_frames"] == 0
+    df.loc[df.track_id == "s", "std_court_x"] = 85
+    result = analyze(df, handlers)
+    assert not result["screen_reads"]
+    assert result["screen_diagnostics"] == dict(handler_frames=30, frontcourt_frames=30, proximity_frames=0)
+
+
+def test_horns_needs_an_entry_by_an_elbow_player():
+    df, handlers = sequence()
+    for tid, spot in zip("hsab", [(64, 25), (75, 17), (75, 33), (85, 4)]):
+        df.loc[df.track_id == tid, ["std_court_x", "std_court_y"]] = spot
+    df["team_side"] = "offense"
+    handoff = dict(event_type="pass", start_time=.8, end_time=1.2, actor_track_id="s",
+                   target_track_id="h", court_x=75, court_y=17, end_court_x=74, end_court_y=18)
+    assert analyze(df, handlers, [handoff])["offense"]["system"]["label"] == "Horns Action"
+    other = analyze(df, handlers, [dict(handoff, actor_track_id="b")])["offense"]
+    assert other["alignment"]["label"] == "Horns"
+    assert other["system"]["label"] != "Horns Action"
+
+
+def test_kickout_and_return_does_not_count_as_handler_finish():
+    df, handlers = sequence()
+    result = analyze(df, handlers, [
+        dict(event_type="pass", start_time=2, end_time=2.2, actor_track_id="h", target_track_id="s"),
+        dict(event_type="pass", start_time=2.4, end_time=2.6, actor_track_id="s", target_track_id="h"),
+        dict(event_type="shot", start_time=2.8, actor_track_id="h"),
+    ])
+    assert result["screen_reads"]
+    assert result["offense"]["finishing_play_type"]["label"] != "PRBallHandler"

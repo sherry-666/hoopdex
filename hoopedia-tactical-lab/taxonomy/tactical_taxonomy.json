@@ -61,6 +61,7 @@
       {"id": "Unknown", "zh": "未知体系", "en": "Unknown", "requires_multi_possession": false}
     ],
     "layer3_actions": [
+      {"id": "Ball Screen", "zh": "持球掩护", "en": "Ball Screen"},
       {"id": "High Pick and Roll", "zh": "高位挡拆", "en": "High Pick and Roll"},
       {"id": "Side Pick and Roll", "zh": "边路挡拆", "en": "Side Pick and Roll"},
       {"id": "Empty Side Pick and Roll", "zh": "清空一侧挡拆", "en": "Empty Side Pick and Roll"},
