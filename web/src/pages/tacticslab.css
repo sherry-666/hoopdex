@@ -6,7 +6,7 @@
 
 /* ---------- court ---------- */
 .tl-court { display: block; width: 100%; height: auto; border: 2px solid #111; background: repeating-linear-gradient(90deg, #e9b36d 0 24px, #e3a95f 24px 48px); }
-.tl-court.tl-big { border-width: 3px; margin-top: 6px; }
+.tl-court.tl-big { border-width: 3px; }
 .tl-court .tl-lines { fill: none; stroke: #fff; }
 .tl-court .tl-rim { fill: none; stroke: #d8321f; stroke-width: 4; }
 .tl-off { fill: #d8321f; stroke: #111; }
@@ -21,8 +21,13 @@
 .tl-court text { font: 900 19px var(--font-num); text-anchor: middle; fill: #fff; }
 .tl-court .tl-ghost + text { fill: #111; }
 .tl-court text.tl-spot { font: 700 15px var(--font-body); fill: #111; paint-order: stroke; stroke: #ffe9a0; stroke-width: 5px; }
-.tl-man { transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .2s; }
-@media (prefers-reduced-motion: reduce) { .tl-man { transition: none; } }
+.tl-court g { transition: opacity .2s; }
+.tl-screen { cursor: pointer; }
+.tl-bar { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.tl-play { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 13px;
+  border: 2px solid #111; background: #ffd23f; box-shadow: 2px 2px 0 #111; color: #111; font: 18px var(--font-display); cursor: pointer; }
+.tl-play svg { width: 14px; height: 14px; }
+.tl-screen:hover + .tl-bar .tl-play, .tl-play:hover { background: #fff; }
 
 .tl-whole { white-space: nowrap; }
 
@@ -37,10 +42,11 @@
 
 /* ---------- one tactic ---------- */
 .tl-two { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-.tl-step { min-height: 50px; margin: 12px 0; font-size: 17px; font-weight: 700; line-height: 1.45; }
-.tl-step span { margin-right: 8px; color: var(--muted); }
-.tl-steps button { min-width: 48px; min-height: 44px; }
-.btn.tl-play { min-height: 48px; padding: 0 16px; font: 16px var(--font-display); }
+/* All of a play's lines share one place, as tall as the longest: nothing below moves while it runs. */
+.tl-step { display: grid; margin: 0; font-size: 17px; font-weight: 700; line-height: 1.45; }
+.tl-step span { grid-area: 1 / 1; visibility: hidden; }
+.tl-step [data-on] { visibility: visible; }
+.tl-two .panel { padding-top: 22px; }
 .tl-legend, .tl-scale { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 12px 0 0; padding: 0; list-style: none; font-size: var(--size-caption); }
 .tl-legend li, .tl-scale li { display: flex; align-items: center; gap: 6px; }
 .tl-legend svg { fill: none; stroke: currentColor; stroke-width: 2.5; }
@@ -58,11 +64,11 @@
 .tl-about dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; margin: 0; padding-top: 14px; border-top: 3px solid var(--ink); }
 .tl-about dt { font-weight: 900; }
 .tl-about dd { margin: 0; }
-.tl-about .panel { margin-top: 14px; padding-top: 22px; }
-.tl-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px 24px; margin: 0; padding: 0; list-style: none; }
-.tl-variants h4 { margin: 0; font: 18px/1.2 var(--font-display); }
+.tl-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px; }
+.tl-variants article { padding: 12px; border: 3px solid var(--ink); background: var(--panel); }
+.tl-variants h3 { margin: 0; font-size: 20px; line-height: 1.2; }
 .tl-variants small { color: var(--muted); }
-.tl-variants p { margin-top: 2px; line-height: 1.55; }
+.tl-variants p { margin: 10px 0 0; line-height: 1.55; }
 
 .tl-roles { display: flex; flex-direction: column; gap: 14px; }
 .tl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; }
@@ -135,11 +141,11 @@
 @media (max-width: 960px) {
   .tl-two, .tl-half { grid-template-columns: minmax(0, 1fr); }
   .seg.tl-tabs button { padding: 10px 4px; font-size: 18px; }
-  .tl-pick, .tl-five { grid-template-columns: none; grid-auto-flow: column; overflow-x: auto; padding: 2px 6px 8px 2px; scroll-snap-type: x proximity; }
+  .tl-pick, .tl-five, .tl-variants { grid-template-columns: none; grid-auto-flow: column; overflow-x: auto; padding: 2px 6px 8px 2px; scroll-snap-type: x proximity; }
   .tl-pick { grid-template-rows: auto auto; grid-auto-columns: 206px; }
   .tl-five { grid-auto-columns: min(272px, 78vw); }
-  .tl-pick > *, .tl-five > * { scroll-snap-align: start; }
-  .seg.tl-steps button { min-width: 42px; padding-inline: 8px; }
+  .tl-variants { grid-auto-columns: min(400px, 86vw); }
+  .tl-pick > *, .tl-five > *, .tl-variants > * { scroll-snap-align: start; }
   .tl-wide { display: none; }
   /* The answer stays in sight above the table while cells are tapped, so it is kept short. */
   .tl-vs { display: flex; flex-direction: column; align-items: stretch; }

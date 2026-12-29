@@ -129,8 +129,9 @@ run after `init-db` with the raw data loaded:
 
 ### Tactics Lab
 
-`/tactics` explains ten offenses and ten defenses: a step-by-step diagram, variants, what each of the five positions
-does and needs, and what beats what. Each has its own page (`/tactics/horns`); `/tactics/counters` is the 10x10 table.
+`/tactics` explains ten offenses and ten defenses: an animated diagram of the play and of each variant, what
+each of the five positions does and needs, and what beats what. A diagram stands still until it is played, then loops.
+Each tactic has its own page (`/tactics/horns`); `/tactics/counters` is the 10x10 table.
 
 All of it is in `ballstats/playbook.json`, in Chinese and English side by side, and served by `/api/tactics`. To add or
 change a tactic, edit that file: positions are in feet from the basket, `x` to the right and `y` toward half court

@@ -8,7 +8,12 @@ playbook.json
   offense, defense  the tactics. A position is in feet from the basket, as in web/src/court.ts. `players` are the
               offense at the start; a defense also has its own `defenders` and the `weak` spots it leaves open,
               named below the spot or, where a player stands there, `above` it.
-              A step has the offense's `moves` (dribble, cut or screen, then where to), `passes` and the `shot`.
+              A step has the offense's `moves` (dribble, cut or screen, then where to), `passes`, the `shot` and, for a
+              defense, where its `defenders` go; whoever is not named stays put.
+              Each of the `variants` is a play of its own: `steps` without words and, where they differ from its tactic's,
+              the `players`, the `ball` and the `defenders`. An offense's variant may show the few defenders it is about,
+              never all five: five make it a diagram of the defense.
+              The app turns steps into motion (timeline in web/src/tacticsLab.ts); nothing here says how fast.
   counters    offense id -> defense id -> score (+2 the offense is well ahead ... -2 the defense is) and why;
               `verdicts` puts the five scores in words, `note` says what the table is
 """

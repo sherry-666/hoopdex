@@ -94,17 +94,47 @@
    "variants": [
     {
      "name": {"zh": "西班牙挡拆", "en": "Spain PnR"},
-     "text": {"zh": "顺下的同时，一名射手去背后挡住护框人，专破沉退。", "en": "As the big rolls, a shooter back-screens the rim protector. Made to beat drop coverage."}
+     "text": {"zh": "顺下的同时，一名射手去背后挡住护框人，专破沉退。", "en": "As the big rolls, a shooter back-screens the rim protector. Made to beat drop coverage."},
+     "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-7, 11], "5": [6, 16]},
+     "defenders": {"5": [4, 11.5]},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"5": [4, 14]}},
+      {"moves": {"1": ["dribble", 11, 18], "4": ["screen", 2.6, 11.5], "5": ["cut", 0, 19]}, "defenders": {"5": [6, 13.5]}},
+      {"moves": {"4": ["cut", 5, 26], "5": ["cut", -1, 3.5]}, "passes": [[1, 5]], "shot": 5, "defenders": {"5": [10.4, 14]}}
+     ]
     },
     {
      "name": {"zh": "空侧挡拆", "en": "Empty-side PnR"},
-     "text": {"zh": "把一侧底角清空再打，协防人要跑更远。", "en": "One corner is emptied first, so the help has farther to come."}
+     "text": {"zh": "把一侧底角清空再打，协防人要跑更远。", "en": "One corner is emptied first, so the help has farther to come."},
+     "players": {"1": [17, 23], "2": [-23, 2], "3": [22, 3], "4": [-19, 17], "5": [6, 14]},
+     "steps": [
+      {"moves": {"3": ["cut", -3, 28]}},
+      {"moves": {"5": ["screen", 13, 18.5]}},
+      {"moves": {"1": ["dribble", 3, 16], "5": ["cut", 9, 3]}},
+      {"passes": [[1, 5]], "shot": 5}
+     ]
     },
     {
      "name": {"zh": "短顺下", "en": "Short Roll"},
-     "text": {"zh": "掩护人停在罚球线接球，打 4 打 3，专破夹击。", "en": "The screener stops at the free-throw line, catches and plays 4-on-3. The answer to a trap."}
+     "text": {"zh": "掩护人停在罚球线接球，打 4 打 3，专破夹击。", "en": "The screener stops at the free-throw line, catches and plays 4-on-3. The answer to a trap."},
+     "defenders": {"1": [0.6, 24.2], "5": [6, 19.5]},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"5": [7.4, 23.4]}},
+      {"moves": {"1": ["dribble", 9, 28.5], "5": ["cut", 0, 16]}, "defenders": {"1": [5.6, 26.6], "5": [11.6, 25.4]}},
+      {"passes": [[1, 5]]},
+      {"moves": {"5": ["dribble", 0, 9]}, "passes": [[5, 3]], "shot": 3}
+     ]
     },
-    {"name": {"zh": "挡拆外弹", "en": "Pick-and-Pop"}, "text": {"zh": "掩护人不下顺，退到三分线外接球。", "en": "The screener pops behind the arc for a jumper."}}
+    {
+     "name": {"zh": "挡拆外弹", "en": "Pick-and-Pop"},
+     "text": {"zh": "掩护人不下顺，退到三分线外接球。", "en": "The screener pops behind the arc for a jumper."},
+     "defenders": {"5": [4, 12]},
+     "steps": [
+      {"moves": {"5": ["screen", 1, 24]}, "defenders": {"5": [4, 13]}},
+      {"moves": {"1": ["dribble", 11, 15], "5": ["cut", -6, 25.5]}, "defenders": {"5": [7.6, 11]}},
+      {"passes": [[1, 5]], "shot": 5}
+     ]
+    }
    ],
    "roles": [
     {
@@ -169,19 +199,42 @@
    "variants": [
     {
      "name": {"zh": "芝加哥", "en": "Chicago / Zoom"},
-     "text": {"zh": "射手先绕一个下掩护，再接中锋的手递手，连过两道。", "en": "A shooter comes off a down screen straight into a handoff from the center: two screens in a row."}
+     "text": {"zh": "射手先绕一个下掩护，再接中锋的手递手，连过两道。", "en": "A shooter comes off a down screen straight into a handoff from the center: two screens in a row."},
+     "players": {"1": [-11, 26], "2": [23, 2], "3": [-23, 2], "4": [18, 14], "5": [3, 26]},
+     "ball": 5,
+     "steps": [
+      {"moves": {"4": ["screen", 18.6, 6]}},
+      {"moves": {"2": ["cut", 17, 15], "5": ["dribble", 8, 24]}},
+      {"moves": {"2": ["cut", 11.2, 21], "4": ["cut", 23, 3]}, "passes": [[5, 2]]},
+      {"moves": {"2": ["dribble", 2, 9], "5": ["cut", 9, 9]}, "shot": 2}
+     ]
     },
     {
      "name": {"zh": "手递手反跑", "en": "DHO Keep"},
-     "text": {"zh": "假装去接球，防守一抢前就切身后。", "en": "Fake going to get the ball, then cut behind the defender who jumps the handoff."}
+     "text": {"zh": "假装去接球，防守一抢前就切身后。", "en": "Fake going to get the ball, then cut behind the defender who jumps the handoff."},
+     "players": {"1": [-11, 26], "2": [20, 14], "3": [-23, 2], "4": [23, 2], "5": [3, 26]},
+     "ball": 5,
+     "defenders": {"2": [16.5, 13]},
+     "steps": [
+      {"moves": {"2": ["cut", 11, 21.5]}, "defenders": {"2": [7.6, 20.6]}},
+      {"moves": {"2": ["cut", 3, 3.5]}, "passes": [[5, 2]], "shot": 2, "defenders": {"2": [7.5, 12]}}
+     ]
     },
     {
      "name": {"zh": "高位肘区", "en": "Elbow Hub"},
-     "text": {"zh": "中锋站到罚球线肘区发牌，更适合不投三分的人。", "en": "The center works from the elbow instead. Better for a big without a three."}
+     "text": {"zh": "中锋站到罚球线肘区发牌，更适合不投三分的人。", "en": "The center works from the elbow instead. Better for a big without a three."},
+     "players": {"1": [-4, 28], "2": [19, 17], "3": [-21, 14], "4": [23, 2], "5": [7, 15]},
+     "steps": [
+      {"moves": {"2": ["cut", -22, 1]}, "passes": [[1, 5]]},
+      {"moves": {"1": ["cut", 10.4, 17]}, "passes": [[5, 1]]},
+      {"moves": {"1": ["dribble", 13, 9], "5": ["cut", 2, 5]}},
+      {"passes": [[1, 5]], "shot": 5}
+     ]
     },
     {
      "name": {"zh": "五外突分", "en": "Five-out Drive"},
-     "text": {"zh": "没人护框时，任何人都可以直接突进去再分。", "en": "With nobody guarding the rim, anyone can put it on the floor and kick it out."}
+     "text": {"zh": "没人护框时，任何人都可以直接突进去再分。", "en": "With nobody guarding the rim, anyone can put it on the floor and kick it out."},
+     "steps": [{"passes": [[1, 5], [5, 4]]}, {"moves": {"4": ["dribble", 8, 8], "5": ["cut", 8, 26]}}, {"passes": [[4, 2]], "shot": 2}]
     }
    ],
    "roles": [
@@ -225,7 +278,7 @@
     },
     {
      "text": {"zh": "4 号去底角给 2 号做下掩护；1 号在弱侧反跑", "en": "The 4 sets a down screen for the 2 in the corner; the 1 cuts backdoor on the weak side"},
-     "moves": {"1": ["cut", -6, 5], "4": ["screen", 20, 7]}
+     "moves": {"1": ["cut", -6, 5], "4": ["screen", 17.5, 6]}
     },
     {"text": {"zh": "2 号绕掩护上来，接 5 号手递手", "en": "The 2 curls up and takes the handoff from the 5"}, "moves": {"2": ["cut", 9, 22]}, "passes": [[5, 2]]},
     {
@@ -250,15 +303,31 @@
    "variants": [
     {
      "name": {"zh": "牛角外弹", "en": "Horns Flare"},
-     "text": {"zh": "一个大个子给另一个做反掩护，弹到侧翼投三分。", "en": "One big sets a flare screen for the other, who drifts to the wing for a three."}
+     "text": {"zh": "一个大个子给另一个做反掩护，弹到侧翼投三分。", "en": "One big sets a flare screen for the other, who drifts to the wing for a three."},
+     "steps": [
+      {"moves": {"1": ["dribble", 9, 27], "4": ["cut", -2, 22]}},
+      {"moves": {"5": ["screen", -6, 17.6]}},
+      {"moves": {"4": ["cut", -18, 18]}, "passes": [[1, 4]], "shot": 4}
+     ]
     },
     {
      "name": {"zh": "连续掩护", "en": "Horns Twist"},
-     "text": {"zh": "先走左边再立刻折回右边，连吃两个掩护。", "en": "Go left off one screen, then snap straight back right off the second."}
+     "text": {"zh": "先走左边再立刻折回右边，连吃两个掩护。", "en": "Go left off one screen, then snap straight back right off the second."},
+     "steps": [
+      {"moves": {"4": ["screen", -4, 25], "5": ["screen", 4, 25]}},
+      {"moves": {"1": ["dribble", -11, 22], "4": ["cut", -9, 4], "5": ["screen", -4.5, 14.8]}},
+      {"moves": {"1": ["dribble", 8, 12]}, "shot": 1}
+     ]
     },
     {
      "name": {"zh": "肘区发牌", "en": "Horns Elbow"},
-     "text": {"zh": "球传到肘区，两个后卫互相掩护后切出来。", "en": "The ball goes to the elbow while the guards screen for each other and pop out."}
+     "text": {"zh": "球传到肘区，两个后卫互相掩护后切出来。", "en": "The ball goes to the elbow while the guards screen for each other and pop out."},
+     "steps": [
+      {"passes": [[1, 5]]},
+      {"moves": {"1": ["screen", -12, 12.5]}},
+      {"moves": {"2": ["cut", -6, 24]}},
+      {"moves": {"1": ["cut", -22, 8]}, "passes": [[5, 2]], "shot": 2}
+     ]
     }
    ],
    "roles": [
@@ -322,15 +391,33 @@
    "variants": [
     {
      "name": {"zh": "低位分切", "en": "Post Split"},
-     "text": {"zh": "球进低位后，侧翼和底角交叉切入。", "en": "The ball goes into the post, and the wing and corner split off each other."}
+     "text": {"zh": "球进低位后，侧翼和底角交叉切入。", "en": "The ball goes into the post, and the wing and corner split off each other."},
+     "players": {"1": [23, 2], "2": [-3, 26], "3": [20, 15], "4": [-9, 13], "5": [8, 4]},
+     "ball": 3,
+     "steps": [
+      {"passes": [[3, 5]]},
+      {"moves": {"1": ["cut", 14, -0.5], "3": ["cut", 2, 9.5]}},
+      {"moves": {"1": ["cut", 2, 0.8], "3": ["cut", -20, 4]}, "passes": [[5, 1]], "shot": 1}
+     ]
     },
     {
      "name": {"zh": "弱侧二人", "en": "Pinch Post"},
-     "text": {"zh": "转移到弱侧肘区，两个人打手递手或单打。", "en": "Swing it to the weak-side elbow for a handoff or an isolation between two players."}
+     "text": {"zh": "转移到弱侧肘区，两个人打手递手或单打。", "en": "Swing it to the weak-side elbow for a handoff or an isolation between two players."},
+     "steps": [
+      {"moves": {"1": ["cut", 14, 25]}, "passes": [[1, 2], [2, 4]]},
+      {"moves": {"2": ["cut", -12.8, 13]}, "passes": [[4, 2]]},
+      {"moves": {"2": ["dribble", -4, 4.5]}, "shot": 2}
+     ]
     },
     {
      "name": {"zh": "反跑解围", "en": "Backdoor Release"},
-     "text": {"zh": "传球线被抢，就从防守人身后切篮下。", "en": "If the passing lane is denied, cut behind the defender for a layup."}
+     "text": {"zh": "传球线被抢，就从防守人身后切篮下。", "en": "If the passing lane is denied, cut behind the defender for a layup."},
+     "defenders": {"3": [16.4, 17.6]},
+     "steps": [
+      {"moves": {"3": ["cut", 21, 18.5], "5": ["cut", 9, 15]}, "defenders": {"3": [17, 20.6]}},
+      {"passes": [[1, 5]]},
+      {"moves": {"3": ["cut", 4, 3]}, "passes": [[5, 3]], "shot": 3, "defenders": {"3": [12.5, 13.6]}}
+     ]
     }
    ],
    "roles": [
@@ -404,15 +491,27 @@
    "variants": [
     {
      "name": {"zh": "背掩护切入", "en": "Chin"},
-     "text": {"zh": "后卫传球后，借高位中锋的背掩护直接切篮下。", "en": "A guard passes, then cuts to the rim off a back screen from the high-post center."}
+     "text": {"zh": "后卫传球后，借高位中锋的背掩护直接切篮下。", "en": "A guard passes, then cuts to the rim off a back screen from the high-post center."},
+     "steps": [{"passes": [[1, 2], [2, 4]]}, {"moves": {"5": ["screen", 3, 21]}}, {"moves": {"1": ["cut", -2, 3]}, "passes": [[4, 1]], "shot": 1}]
     },
     {
      "name": {"zh": "中锋高位", "en": "Point Series"},
-     "text": {"zh": "球给高位中锋，两侧同时给反跑选择。", "en": "The ball goes to the center up high, with a backdoor read on both sides."}
+     "text": {"zh": "球给高位中锋，两侧同时给反跑选择。", "en": "The ball goes to the center up high, with a backdoor read on both sides."},
+     "players": {"1": [9, 26], "2": [-9, 26], "3": [20, 13], "4": [-20, 13], "5": [4, 15]},
+     "steps": [
+      {"moves": {"5": ["cut", 0, 18.5]}, "passes": [[1, 5]]},
+      {"moves": {"1": ["cut", 19, 18], "2": ["cut", -19, 18], "3": ["cut", 5, 3], "4": ["cut", -6, 4]}, "passes": [[5, 3]], "shot": 3}
+     ]
     },
     {
      "name": {"zh": "低位分切", "en": "Low Split"},
-     "text": {"zh": "球进低位，外线两人交叉切。", "en": "The ball goes into the low post and two perimeter players split."}
+     "text": {"zh": "球进低位，外线两人交叉切。", "en": "The ball goes into the low post and two perimeter players split."},
+     "players": {"1": [9, 26], "2": [-9, 26], "3": [20, 13], "4": [-20, 13], "5": [8, 4]},
+     "steps": [
+      {"passes": [[1, 3], [3, 5]]},
+      {"moves": {"3": ["screen", 11, 23]}},
+      {"moves": {"1": ["cut", 1.5, 7], "3": ["cut", 9, 27]}, "passes": [[5, 1]], "shot": 1}
+     ]
     }
    ],
    "roles": [
@@ -484,15 +583,35 @@
    "variants": [
     {
      "name": {"zh": "拖车挡拆", "en": "Drag Screen"},
-     "text": {"zh": "大个子跟进时直接做掩护，对方还在退防。", "en": "The trailing big screens straight away while the defense is still backpedaling."}
+     "text": {"zh": "大个子跟进时直接做掩护，对方还在退防。", "en": "The trailing big screens straight away while the defense is still backpedaling."},
+     "players": {"1": [-2, 31], "2": [21, 18], "3": [-21, 18], "4": [-19, 28], "5": [-12, 31]},
+     "steps": [
+      {"moves": {"2": ["cut", 23, 2], "3": ["cut", -23, 2], "5": ["screen", -1.5, 24.5]}},
+      {"moves": {"1": ["dribble", 11, 14], "4": ["cut", -18, 17], "5": ["cut", 0, 6]}},
+      {"passes": [[1, 5]], "shot": 5}
+     ]
     },
     {
      "name": {"zh": "双拖车", "en": "Double Drag"},
-     "text": {"zh": "两个大个子先后掩护，一个顺一个弹。", "en": "Two bigs screen one after the other: one rolls, one pops."}
+     "text": {"zh": "两个大个子先后掩护，一个顺一个弹。", "en": "Two bigs screen one after the other: one rolls, one pops."},
+     "players": {"1": [-15, 30], "2": [21, 18], "3": [-21, 18], "4": [-2, 31], "5": [6, 31]},
+     "steps": [
+      {"moves": {"2": ["cut", 23, 2], "3": ["cut", -23, 2], "4": ["screen", -7, 24.5], "5": ["screen", 1, 23]}},
+      {"moves": {"1": ["dribble", 3, 27.5]}},
+      {"moves": {"1": ["dribble", 12, 13], "4": ["cut", -5, 27], "5": ["cut", 2, 5]}},
+      {"passes": [[1, 4]], "shot": 4}
+     ]
     },
     {
      "name": {"zh": "手枪", "en": "Pistol / 21"},
-     "text": {"zh": "边路后卫之间先来一个手递手，再接大个子掩护。", "en": "The guards open with a handoff on the sideline, then a big's screen follows."}
+     "text": {"zh": "边路后卫之间先来一个手递手，再接大个子掩护。", "en": "The guards open with a handoff on the sideline, then a big's screen follows."},
+     "players": {"1": [14, 31], "2": [21, 18], "3": [-21, 18], "4": [-9, 30], "5": [5, 29]},
+     "steps": [
+      {"moves": {"1": ["dribble", 17, 26.5], "2": ["cut", 20.6, 24], "3": ["cut", -23, 2], "4": ["cut", -17, 19]}, "passes": [[1, 2]]},
+      {"moves": {"1": ["cut", 23.2, 3], "5": ["screen", 14.5, 16.5]}},
+      {"moves": {"2": ["dribble", 5, 13], "5": ["cut", 10, 4]}},
+      {"passes": [[2, 5]], "shot": 5}
+     ]
     }
    ],
    "roles": [
@@ -536,11 +655,11 @@
     },
     {
      "text": {"zh": "4 号跟进，不落位，直接给 1 号做拖车掩护", "en": "The 4 trails and screens for the 1 without stopping to set up"},
-     "moves": {"4": ["screen", 1, 27]}
+     "moves": {"4": ["screen", -2.4, 25]}
     },
     {
      "text": {"zh": "1 号冲起来过掩护，4 号弹到弧顶", "en": "The 1 comes off it at full speed and the 4 pops to the top"},
-     "moves": {"1": ["dribble", 10, 12], "4": ["cut", -6, 26]}
+     "moves": {"1": ["dribble", 10, 12], "4": ["cut", -8, 25.5]}
     },
     {
      "text": {"zh": "防守还没站好：右底角协防一收，2 号出手", "en": "The defense still isn't set: the right corner helps and the 2 shoots"},
@@ -564,15 +683,36 @@
    "variants": [
     {
      "name": {"zh": "低位分切", "en": "Post Split"},
-     "text": {"zh": "球进低位，两名射手在外线互相掩护后分头跑。", "en": "The ball goes into the post, and two shooters screen for each other and split."}
+     "text": {"zh": "球进低位，两名射手在外线互相掩护后分头跑。", "en": "The ball goes into the post, and two shooters screen for each other and split."},
+     "steps": [
+      {"passes": [[2, 5]]},
+      {"moves": {"2": ["screen", 11, 22.5]}},
+      {"moves": {"1": ["cut", 1, 9.5], "2": ["cut", 19, 17]}},
+      {"passes": [[5, 2]], "shot": 2}
+     ]
     },
     {
      "name": {"zh": "电梯门", "en": "Elevator"},
-     "text": {"zh": "射手从两个大个子中间穿过，门一关就出手。", "en": "The shooter runs between two bigs, who close the door behind him for the shot."}
+     "text": {"zh": "射手从两个大个子中间穿过，门一关就出手。", "en": "The shooter runs between two bigs, who close the door behind him for the shot."},
+     "players": {"1": [-9, 2], "2": [12, 26], "3": [-22, 8], "4": [-5, 17.5], "5": [6, 17.5]},
+     "defenders": {"1": [-5.4, 0.6]},
+     "steps": [
+      {"moves": {"1": ["cut", 0.5, 9]}, "defenders": {"1": [-1.4, 6]}},
+      {"moves": {"1": ["cut", 0.5, 25.5], "4": ["screen", -1.3, 17.5], "5": ["screen", 2.3, 17.5]}, "defenders": {"1": [0.5, 14]}},
+      {"passes": [[2, 1]], "shot": 1}
+     ]
     },
     {
      "name": {"zh": "假掩护", "en": "Slip / Ghost"},
-     "text": {"zh": "掩护做到一半直接切走，专破换防。", "en": "Start to set the screen, then slip out of it. Made to beat switching."}
+     "text": {"zh": "掩护做到一半直接切走，专破换防。", "en": "Start to set the screen, then slip out of it. Made to beat switching."},
+     "players": {"1": [0, 28], "2": [13, 17], "3": [-20, 14], "4": [-23, 2], "5": [21, 3]},
+     "ball": 1,
+     "defenders": {"1": [0.8, 24.4], "2": [11.4, 13.6]},
+     "steps": [
+      {"moves": {"2": ["cut", 5.5, 25]}, "defenders": {"2": [8, 22]}},
+      {"moves": {"1": ["dribble", -5, 26], "2": ["cut", 17, 20]}, "defenders": {"1": [-5.4, 22.2], "2": [-0.8, 24.4]}},
+      {"passes": [[1, 2]], "shot": 2}
+     ]
     }
    ],
    "roles": [
@@ -613,11 +753,11 @@
     {"text": {"zh": "2 号把球喂给低位的 5 号", "en": "The 2 feeds the 5 in the post"}, "passes": [[2, 5]]},
     {
      "text": {"zh": "2 号上来给 1 号做掩护，两人错身", "en": "The 2 comes up to screen for the 1 and they brush past each other"},
-     "moves": {"2": ["screen", 12, 24]}
+     "moves": {"2": ["screen", 12, 24], "4": ["cut", -14, 8]}
     },
     {
      "text": {"zh": "1 号绕出三分线，2 号反手切篮下，防守只能选一个", "en": "The 1 comes off behind the arc and the 2 cuts to the rim: the defense can only take one"},
-     "moves": {"1": ["cut", 21, 14], "2": ["cut", 1, 8], "3": ["cut", -22, 6], "4": ["cut", -13, 22]}
+     "moves": {"1": ["cut", 21, 14], "2": ["cut", 1, 8], "3": ["cut", -23, 5], "4": ["cut", -9, 24]}
     },
     {"text": {"zh": "两个人都跟着 2 号走了，5 号传给外面的 1 号", "en": "Both defenders went with the 2, so the 5 finds the 1 outside"}, "passes": [[5, 1]], "shot": 1}
    ]
@@ -637,18 +777,35 @@
    "variants": [
     {
      "name": {"zh": "错位追猎", "en": "Mismatch Hunting"},
-     "text": {"zh": "专挑最弱防守人盯的队友来做掩护。", "en": "Bring up whichever teammate the weakest defender is guarding to set the screen."}
+     "text": {"zh": "专挑最弱防守人盯的队友来做掩护。", "en": "Bring up whichever teammate the weakest defender is guarding to set the screen."},
+     "defenders": {"1": [-8.6, 22.4], "3": [7, 23.4]},
+     "steps": [
+      {"moves": {"1": ["screen", 3.8, 26]}, "defenders": {"1": [4, 21.6], "3": [7.6, 23.2]}},
+      {"moves": {"1": ["cut", -10, 26], "3": ["dribble", 17, 23]}, "defenders": {"1": [14.4, 20.2], "3": [-7, 23.6]}},
+      {"moves": {"3": ["dribble", 19, 13]}, "defenders": {"1": [15.4, 14]}},
+      {"moves": {"3": ["dribble", 8, 4]}, "shot": 3, "defenders": {"1": [12.4, 8.6]}}
+     ]
     },
     {
      "name": {"zh": "一四平站", "en": "1-4 Flat"},
-     "text": {"zh": "四个人贴着底线站，弧顶留给一个人。", "en": "Four players line up along the baseline and one has the top to himself."}
+     "text": {"zh": "四个人贴着底线站，弧顶留给一个人。", "en": "Four players line up along the baseline and one has the top to himself."},
+     "players": {"1": [13, 25], "2": [-23, 2], "3": [0, 29], "4": [-13, 22], "5": [10, 3]},
+     "steps": [{"moves": {"1": ["cut", 23, 2], "4": ["cut", -10, 3]}}, {"moves": {"3": ["dribble", 6, 20]}}, {"moves": {"3": ["dribble", -1, 9]}, "shot": 3}]
     },
     {
      "name": {"zh": "肘区单打", "en": "Nail Iso"},
      "text": {
       "zh": "在罚球线正中接球，左右都能走，包夹从哪来也看得见。",
       "en": "Catch in the middle of the free-throw line: go either way, and see the double wherever it comes from."
-     }
+     },
+     "players": {"1": [-2, 28], "2": [-23, 2], "3": [10, 5], "4": [-19, 17], "5": [23, 3]},
+     "ball": 1,
+     "defenders": {"3": [6.6, 3.6], "4": [-14.6, 14.6]},
+     "steps": [
+      {"moves": {"3": ["cut", 0, 14.5]}, "passes": [[1, 3]], "defenders": {"3": [0.2, 10.8]}},
+      {"moves": {"1": ["cut", 14, 25]}, "defenders": {"4": [-2.4, 17.7]}},
+      {"passes": [[3, 4]], "shot": 4}
+     ]
     }
    ],
    "roles": [
@@ -713,15 +870,32 @@
    "variants": [
     {
      "name": {"zh": "高低位", "en": "High-Low"},
-     "text": {"zh": "一个大个子在罚球线，直接往篮下吊给另一个。", "en": "One big at the free-throw line lobs it straight down to the other."}
+     "text": {"zh": "一个大个子在罚球线，直接往篮下吊给另一个。", "en": "One big at the free-throw line lobs it straight down to the other."},
+     "players": {"1": [2, 28], "2": [-20, 13], "3": [20, 15], "4": [-8, 5], "5": [8, 4]},
+     "ball": 3,
+     "defenders": {"5": [10.8, 6.6]},
+     "steps": [
+      {"moves": {"4": ["cut", 2, 15]}},
+      {"passes": [[3, 4]], "defenders": {"5": [9.4, 7.4]}},
+      {"moves": {"5": ["cut", 3, 2.5]}, "passes": [[4, 5]], "shot": 5, "defenders": {"5": [6.8, 4.6]}}
+     ]
     },
     {
      "name": {"zh": "横掩护要位", "en": "Cross Screen"},
-     "text": {"zh": "弱侧大个子来挡一下，低位接球更深。", "en": "The far big comes across to screen, and the catch is deeper."}
+     "text": {"zh": "弱侧大个子来挡一下，低位接球更深。", "en": "The far big comes across to screen, and the catch is deeper."},
+     "steps": [
+      {"moves": {"4": ["screen", -4, 7.4]}, "passes": [[1, 3]]},
+      {"moves": {"5": ["cut", 5, 3]}},
+      {"moves": {"4": ["cut", -4, 15]}, "passes": [[3, 5]], "shot": 5}
+     ]
     },
     {
      "name": {"zh": "顺势要位", "en": "Duck-in"},
-     "text": {"zh": "弱侧转移时突然压进禁区要球。", "en": "As the ball swings to the weak side, the big steps into the lane and calls for it."}
+     "text": {"zh": "弱侧转移时突然压进禁区要球。", "en": "As the ball swings to the weak side, the big steps into the lane and calls for it."},
+     "players": {"1": [2, 28], "2": [-20, 13], "3": [20, 15], "4": [9, 15], "5": [-8, 4]},
+     "ball": 3,
+     "defenders": {"5": [-4.4, 5]},
+     "steps": [{"passes": [[3, 1]]}, {"moves": {"5": ["cut", -2, 4.5]}, "passes": [[1, 2]], "defenders": {"5": [1.6, 5.4]}}, {"passes": [[2, 5]], "shot": 5}]
     }
    ],
    "roles": [
@@ -791,15 +965,29 @@
    "variants": [
     {
      "name": {"zh": "连续突分", "en": "Drive-Kick-Drive"},
-     "text": {"zh": "一次突破没打穿，接球人立刻从另一侧再突。", "en": "The first drive stalls, so the receiver attacks again from the other side."}
+     "text": {"zh": "一次突破没打穿，接球人立刻从另一侧再突。", "en": "The first drive stalls, so the receiver attacks again from the other side."},
+     "steps": [
+      {"moves": {"1": ["dribble", 9, 12]}},
+      {"moves": {"1": ["cut", 18, 21]}, "passes": [[1, 2]]},
+      {"moves": {"2": ["dribble", -7, 9]}},
+      {"passes": [[2, 4]], "shot": 4}
+     ]
     },
     {
      "name": {"zh": "空接终结", "en": "Lob to Dunker"},
-     "text": {"zh": "护框人上来封突破，吊给弱侧篮下。", "en": "The rim protector steps up to stop the drive, and the lob goes to the dunker spot."}
+     "text": {"zh": "护框人上来封突破，吊给弱侧篮下。", "en": "The rim protector steps up to stop the drive, and the lob goes to the dunker spot."},
+     "defenders": {"5": [-4.4, 2.6]},
+     "steps": [{"moves": {"1": ["dribble", 6, 11]}, "defenders": {"5": [2.6, 7.4]}}, {"moves": {"5": ["cut", -2.5, 1.5]}, "passes": [[1, 5]], "shot": 5}]
     },
     {
-     "name": {"zh": "底角互换", "en": "45 Cut"},
-     "text": {"zh": "突破时，侧翼从防守人身后切篮下。", "en": "As the ball is driven, the wing cuts behind his defender to the rim."}
+     "name": {"zh": "45 度切入", "en": "45 Cut"},
+     "text": {"zh": "突破时，侧翼从防守人身后切篮下。", "en": "As the ball is driven, the wing cuts behind his defender to the rim."},
+     "players": {"1": [3, 28], "2": [-18, 17], "3": [23, 2], "4": [-23, 3], "5": [10, 1]},
+     "defenders": {"2": [-13, 14.6]},
+     "steps": [
+      {"moves": {"1": ["dribble", 7, 13]}, "defenders": {"2": [-4, 14]}},
+      {"moves": {"2": ["cut", -2.5, 3.5]}, "passes": [[1, 2]], "shot": 2, "defenders": {"2": [-3, 10]}}
+     ]
     }
    ],
    "roles": [
@@ -874,15 +1062,32 @@
    "variants": [
     {
      "name": {"zh": "深沉退", "en": "Deep Drop"},
-     "text": {"zh": "中锋几乎站在篮下，篮下最稳，中距离全放。", "en": "The center waits almost under the rim. Safest at the basket, with the whole midrange open."}
+     "text": {"zh": "中锋几乎站在篮下，篮下最稳，中距离全放。", "en": "The center waits almost under the rim. Safest at the basket, with the whole midrange open."},
+     "defenders": {"1": [1, 24], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [2.4, 7]},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"1": [0.7, 23.9], "5": [2, 6]}},
+      {"moves": {"1": ["dribble", 10, 14], "5": ["cut", 3, 9.5]}, "defenders": {"1": [5.8, 17], "4": [-10, 14], "5": [2, 5]}},
+      {"shot": 1}
+     ]
     },
     {
      "name": {"zh": "平行站位", "en": "At the Level"},
-     "text": {"zh": "中锋上到掩护处拖一步再退，逼对手多传一次。", "en": "The center meets the ball at the screen for a step before backing off, so it takes one more pass."}
+     "text": {"zh": "中锋上到掩护处拖一步再退，逼对手多传一次。", "en": "The center meets the ball at the screen for a step before backing off, so it takes one more pass."},
+     "defenders": {"1": [1, 24], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [6, 19.5]},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"1": [0.4, 23.9], "5": [7.4, 23.2]}},
+      {"moves": {"1": ["dribble", 10, 28], "5": ["cut", 1, 14]}, "defenders": {"1": [6.2, 26.8], "2": [-8, 5], "4": [-10, 14], "5": [11.4, 23.8]}},
+      {"moves": {"5": ["cut", 1, 8]}, "defenders": {"1": [9.4, 24], "2": [-17, 6], "4": [-13, 16], "5": [4, 10.6]}}
+     ]
     },
     {
      "name": {"zh": "弱侧提前收", "en": "Early Tag"},
-     "text": {"zh": "弱侧底角的人先收进来碰顺下，再回去扑三分。", "en": "The weak-side corner defender bumps the roller early, then runs back out to the shooter."}
+     "text": {"zh": "弱侧底角的人先收进来碰顺下，再回去扑三分。", "en": "The weak-side corner defender bumps the roller early, then runs back out to the shooter."},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"1": [0.7, 23.9], "2": [-9, 4], "5": [4, 13]}},
+      {"moves": {"1": ["dribble", 11, 16], "5": ["cut", 1, 8]}, "defenders": {"1": [6.6, 18.8], "2": [-2, 5.8], "4": [-10, 14], "5": [6.8, 11.4]}},
+      {"passes": [[1, 2]], "defenders": {"1": [8, 18], "2": [-19.6, 3.2], "5": [2.4, 4.6]}}
+     ]
     }
    ],
    "roles": [
@@ -930,7 +1135,7 @@
     {
      "text": {"zh": "1 号从上方追，5 号退着看两个人，2 号先收进来碰顺下", "en": "The 1 chases from behind, the 5 plays two men, and the 2 comes in to bump the roller"},
      "moves": {"1": ["dribble", 11, 16], "5": ["cut", 2, 6]},
-     "defenders": {"1": [8, 20], "2": [-6, 4], "3": [18, 6], "4": [-10, 14], "5": [5, 9]}
+     "defenders": {"1": [6.6, 18.6], "2": [-6, 4], "3": [18, 6], "4": [-10, 14], "5": [5, 9]}
     }
    ]
   },
@@ -949,15 +1154,36 @@
    "variants": [
     {
      "name": {"zh": "同尺寸换", "en": "Like-size Switch"},
-     "text": {"zh": "只有身材接近的才换，中锋不换。", "en": "Only players of similar size switch, and the center stays out of it."}
+     "text": {"zh": "只有身材接近的才换，中锋不换。", "en": "Only players of similar size switch, and the center stays out of it."},
+     "players": {"1": [0, 28], "2": [-23, 2], "3": [10, 17], "4": [-19, 17], "5": [21, 4]},
+     "defenders": {"1": [1, 24], "2": [-17, 5], "3": [8.6, 13.4], "4": [-13, 16], "5": [14, 5]},
+     "steps": [
+      {"moves": {"3": ["screen", 4, 25]}, "defenders": {"1": [0.4, 23.9], "3": [7, 22.6]}},
+      {"moves": {"1": ["dribble", 13, 18], "3": ["cut", 2, 14]}, "defenders": {"1": [1.8, 10.2], "3": [10.6, 15]}},
+      {"moves": {"5": ["screen", 16.6, 19.6]}, "defenders": {"5": [14.6, 11.6]}},
+      {"moves": {"1": ["dribble", 20, 12]}, "defenders": {"3": [16.4, 13], "5": [16.4, 8.4]}}
+     ]
     },
     {
      "name": {"zh": "提前换走", "en": "Scram Switch"},
-     "text": {"zh": "小个子被留在低位时，弱侧队友抢先把他换走。", "en": "When a small is stuck in the post, a weak-side teammate takes that man before the pass comes."}
+     "text": {"zh": "小个子被留在低位时，弱侧队友抢先把他换走。", "en": "When a small is stuck in the post, a weak-side teammate takes that man before the pass comes."},
+     "players": {"1": [12, 19], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [3, 9]},
+     "defenders": {"1": [1.4, 5.6], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [10, 15.4]},
+     "steps": [
+      {"moves": {"5": ["cut", 8, 4]}, "defenders": {"1": [4.6, 3], "4": [-4, 4]}},
+      {"passes": [[1, 3]], "defenders": {"1": [-12, 13], "3": [19.6, 3], "4": [4.6, 3.8]}}
+     ]
     },
     {
      "name": {"zh": "抢前换", "en": "Switch to Deny"},
-     "text": {"zh": "换的同时抢到接球人前面，直接断传球线。", "en": "Switch and step into the passing lane at the same time."}
+     "text": {"zh": "换的同时抢到接球人前面，直接断传球线。", "en": "Switch and step into the passing lane at the same time."},
+     "players": {"1": [0, 28], "2": [-23, 2], "3": [20, 15], "4": [-19, 17], "5": [8, 8]},
+     "defenders": {"1": [1, 24], "2": [-17, 5], "3": [16.4, 14], "4": [-13, 16], "5": [4.6, 9]},
+     "steps": [
+      {"moves": {"5": ["screen", 14, 11]}, "defenders": {"3": [17, 12.8], "5": [11, 13]}},
+      {"moves": {"3": ["cut", 10, 22]}, "defenders": {"3": [12, 13.8], "5": [7, 23.8]}},
+      {"moves": {"5": ["cut", 8, 4]}, "defenders": {"3": [6.4, 7.4]}}
+     ]
     }
    ],
    "roles": [
@@ -994,7 +1220,7 @@
    ],
    "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [6, 16]},
    "ball": 1,
-   "defenders": {"1": [1, 24], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [6, 19.5]},
+   "defenders": {"1": [1, 24], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [9.2, 17.4]},
    "weak": [
     {"at": [7, 5], "r": 4.5, "label": {"zh": "低位错位", "en": "Post mismatch"}},
     {"at": [14, 19], "r": 4.5, "label": {"zh": "慢脚单防", "en": "Slow feet on an island"}}
@@ -1003,12 +1229,12 @@
     {
      "text": {"zh": "对方掩护，我方 5 号贴着一起上来", "en": "They screen, and our 5 comes up with it"},
      "moves": {"5": ["screen", 4, 25]},
-     "defenders": {"1": [0.7, 23.9], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [6, 22]}
+     "defenders": {"1": [0.7, 23.9], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [7.2, 23]}
     },
     {
      "text": {"zh": "1、5 号当场交换：5 号接持球人，1 号接顺下", "en": "The 1 and 5 trade on the spot: the 5 takes the ball, the 1 takes the roller"},
      "moves": {"1": ["dribble", 12, 18], "5": ["cut", 3, 8]},
-     "defenders": {"1": [1.9, 4.7], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [10, 14]}
+     "defenders": {"1": [1.9, 4.7], "2": [-17, 5], "3": [18, 5], "4": [-9, 7], "5": [10, 14]}
     },
     {
      "text": {"zh": "对方要低位错位，4 号抢先把小个子换出去", "en": "They look for the post mismatch, and the 4 gets the small out of there first"},
@@ -1032,12 +1258,36 @@
    "variants": [
     {
      "name": {"zh": "延误", "en": "Hard Hedge"},
-     "text": {"zh": "冲出去挡一两步，拖住持球人就跑回去。", "en": "Jump out for a step or two to slow the handler, then sprint back."}
+     "text": {"zh": "冲出去挡一两步，拖住持球人就跑回去。", "en": "Jump out for a step or two to slow the handler, then sprint back."},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"1": [0.4, 23.9], "5": [7.4, 23.4]}},
+      {"moves": {"1": ["dribble", 9, 29], "5": ["cut", 1, 14]}, "defenders": {"1": [5, 26], "2": [-9, 5], "4": [-5, 13], "5": [12, 26.6]}},
+      {"defenders": {"1": [8.6, 25], "2": [-17, 6], "4": [-13, 16], "5": [1.4, 10.2]}}
+     ]
     },
-    {"name": {"zh": "夹击", "en": "Blitz / Trap"}, "text": {"zh": "两个人不退，一直夹到球传出来。", "en": "Neither defender leaves until the ball does."}},
+    {
+     "name": {"zh": "夹击", "en": "Blitz / Trap"},
+     "text": {"zh": "两个人不退，一直夹到球传出来。", "en": "Neither defender leaves until the ball does."},
+     "steps": [
+      {"moves": {"5": ["screen", 4, 25]}, "defenders": {"1": [0.4, 23.9], "5": [7.4, 23.4]}},
+      {
+       "moves": {"1": ["dribble", 11, 28], "5": ["cut", 0, 16]},
+       "defenders": {"1": [7.4, 26.6], "2": [-9, 4], "3": [12, 4], "4": [-3.8, 13.6], "5": [13.6, 25.2]}
+      },
+      {"moves": {"1": ["dribble", 15, 30.5]}, "defenders": {"1": [11.6, 28.6], "5": [17.2, 27.4]}},
+      {"passes": [[1, 4]], "defenders": {"1": [2, 22], "2": [-17, 6], "3": [18, 6], "4": [-14.6, 15.6], "5": [1, 12.4]}}
+     ]
+    },
     {
      "name": {"zh": "末节点名夹", "en": "Late-clock Trap"},
-     "text": {"zh": "平时不夹，关键回合才夹主攻手。", "en": "Don't trap all night; save it for their star on the possessions that matter."}
+     "text": {"zh": "平时不夹，关键回合才夹主攻手。", "en": "Don't trap all night; save it for their star on the possessions that matter."},
+     "players": {"1": [13, 25], "2": [-23, 2], "3": [23, 2], "4": [-3, 27], "5": [-7, 3]},
+     "defenders": {"1": [11.6, 21.6], "2": [-17, 6], "3": [18, 6], "4": [-2.4, 23], "5": [-3.8, 5]},
+     "steps": [
+      {"moves": {"1": ["dribble", 16, 18]}, "defenders": {"1": [13.4, 15.4], "4": [0, 21]}},
+      {"defenders": {"2": [-9, 13], "4": [12.6, 19.6], "5": [-1, 7]}},
+      {"passes": [[1, 4]], "defenders": {"2": [-5, 23.6], "4": [8, 16], "5": [-13, 5]}}
+     ]
     }
    ],
    "roles": [
@@ -1074,7 +1324,7 @@
    ],
    "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [6, 16]},
    "ball": 1,
-   "defenders": {"1": [1, 24], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [6, 19.5]},
+   "defenders": {"1": [1, 24], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [9.2, 17.4]},
    "weak": [{"at": [0, 15], "r": 5, "label": {"zh": "罚球线短顺下", "en": "Short roll"}}, {"at": [-23, 3], "r": 4, "label": {"zh": "底角", "en": "Corner"}}],
    "steps": [
     {
@@ -1084,8 +1334,8 @@
     },
     {
      "text": {"zh": "1、5 号一起夹住持球人；4 号补掩护人，2、3 号守篮下", "en": "The 1 and 5 trap the ball; the 4 takes the screener while the 2 and 3 guard the rim"},
-     "moves": {"1": ["dribble", 10, 27], "5": ["cut", 0, 16]},
-     "defenders": {"1": [7, 24], "2": [-9, 4], "3": [12, 4], "4": [-4, 13], "5": [13, 24]}
+     "moves": {"1": ["dribble", 10, 27], "5": ["cut", 1, 16]},
+     "defenders": {"1": [6.4, 26], "2": [-9, 4], "3": [12, 4], "4": [-4, 13], "5": [13, 24]}
     },
     {
      "text": {"zh": "球传到罚球线，变成 4 打 3：4 号顶上，2 号补篮下", "en": "The pass reaches the free-throw line for a 4-on-3: the 4 steps up, the 2 covers the rim"},
@@ -1109,15 +1359,33 @@
    "variants": [
     {
      "name": {"zh": "逼边", "en": "ICE / Down"},
-     "text": {"zh": "只针对侧翼挡拆，喊一声就换站位。", "en": "Side pick-and-rolls only: one call and the guard jumps into position."}
+     "text": {"zh": "只针对侧翼挡拆，喊一声就换站位。", "en": "Side pick-and-rolls only: one call and the guard jumps into position."},
+     "defenders": {"1": [14.4, 20.6], "2": [-3, 21], "3": [-14, 5], "4": [-12, 13], "5": [6, 11]},
+     "steps": [
+      {"moves": {"5": ["screen", 13, 20]}, "defenders": {"1": [13.8, 25], "5": [15, 12]}},
+      {"moves": {"1": ["dribble", 21, 12]}, "defenders": {"1": [18.6, 16], "3": [-5, 4], "4": [-8, 11], "5": [17.4, 9.4]}},
+      {"defenders": {"1": [19.4, 15.4], "5": [19, 8.6]}}
+     ]
     },
     {
      "name": {"zh": "全员不给中路", "en": "No Middle"},
-     "text": {"zh": "不管有没有掩护，所有人都把球往底线赶。", "en": "Screen or no screen, everyone sends the ball to the baseline."}
+     "text": {"zh": "不管有没有掩护，所有人都把球往底线赶。", "en": "Screen or no screen, everyone sends the ball to the baseline."},
+     "players": {"1": [18, 20], "2": [0, 28], "3": [-23, 2], "4": [-20, 16], "5": [-7, 3]},
+     "defenders": {"1": [14.6, 21], "2": [1.4, 23.6], "3": [-15, 4], "4": [-14, 14], "5": [-3.8, 5]},
+     "steps": [
+      {"moves": {"1": ["dribble", 21, 10]}, "defenders": {"1": [18, 12.4], "2": [2, 19], "3": [-10.4, 4.4], "4": [-10, 11], "5": [8, 5]}},
+      {"passes": [[1, 2], [2, 4]], "defenders": {"1": [10, 16], "2": [-4, 22], "3": [-17, 4], "4": [-16.6, 17.6], "5": [-3.4, 4.6]}},
+      {"moves": {"4": ["dribble", -20.5, 9]}, "defenders": {"1": [4, 12], "2": [-6, 17], "4": [-17.4, 11.4], "5": [-11, 6]}}
+     ]
     },
     {
      "name": {"zh": "弱侧压进", "en": "Strong-side Overload"},
-     "text": {"zh": "弱侧两人提前站进禁区，等球被赶下来。", "en": "Two weak-side defenders are already in the paint when the ball is forced down."}
+     "text": {"zh": "弱侧两人提前站进禁区，等球被赶下来。", "en": "Two weak-side defenders are already in the paint when the ball is forced down."},
+     "steps": [
+      {"moves": {"5": ["screen", 13, 20]}, "defenders": {"1": [13.8, 25], "3": [-3, 4], "4": [-3, 11], "5": [15, 12]}},
+      {"moves": {"1": ["dribble", 21, 11]}, "defenders": {"1": [18.6, 15], "2": [3, 18], "3": [4, 3], "4": [4, 11], "5": [17, 8]}},
+      {"passes": [[1, 4]], "defenders": {"1": [11, 16], "2": [-4, 20], "3": [-14, 4], "4": [-16, 14], "5": [6, 9]}}
+     ]
     }
    ],
    "roles": [
@@ -1185,11 +1453,44 @@
    "bad": {"zh": "被掩护挂住，或一步被过，身后就是空篮。", "en": "The stopper gets caught on a screen or beaten off the dribble, with nobody behind him."},
    "rep": {"zh": "多尔特、卡鲁索的雷霆", "en": "The Thunder with Luguentz Dort and Alex Caruso"},
    "variants": [
-    {"name": {"zh": "半场领防", "en": "Pick-up at Half"}, "text": {"zh": "过半场就贴，不夹，只消耗时间。", "en": "Pick up at half court, don't trap, just burn clock."}},
-    {"name": {"zh": "全场一领一", "en": "Full-court Man"}, "text": {"zh": "从后场底线开始一对一跟。", "en": "Follow your man one-on-one from the far baseline."}},
+    {
+     "name": {"zh": "半场领防", "en": "Pick-up at Half"},
+     "text": {"zh": "过半场就贴，不夹，只消耗时间。", "en": "Pick up at half court, don't trap, just burn clock."},
+     "players": {"1": [-8, 31], "2": [-19, 18], "3": [19, 18], "4": [-22, 3], "5": [8, 5]},
+     "defenders": {"1": [-7.2, 27.4], "2": [-13, 16], "3": [13, 16], "4": [-13, 5], "5": [4.6, 6]},
+     "steps": [
+      {"moves": {"1": ["dribble", 4, 31]}, "defenders": {"1": [4, 27.3]}},
+      {"moves": {"1": ["dribble", -5, 29.5]}, "defenders": {"1": [-4.6, 25.8]}},
+      {"moves": {"1": ["dribble", 5, 27]}, "defenders": {"1": [4.8, 23.2]}},
+      {"passes": [[1, 3]], "defenders": {"1": [5, 22], "3": [15.8, 16]}}
+     ]
+    },
+    {
+     "name": {"zh": "全场一领一", "en": "Full-court Man"},
+     "text": {"zh": "从后场底线开始一对一跟。", "en": "Follow your man one-on-one from the far baseline."},
+     "players": {"1": [-5, 8], "2": [10, 9], "3": [-14, 20], "4": [4, -3], "5": [14, 31]},
+     "ball": 4,
+     "defenders": {"1": [-5, 11.8], "2": [10, 12.8], "3": [-13, 23.8], "4": [4.4, 0.8], "5": [10.6, 29]},
+     "steps": [
+      {"moves": {"1": ["cut", -11, 3]}, "passes": [[4, 1]], "defenders": {"1": [-10.4, 6.8]}},
+      {"moves": {"1": ["dribble", -2, 11], "4": ["cut", 4, 4]}, "defenders": {"1": [-2, 14.8], "4": [5, 7.8]}},
+      {
+       "moves": {"1": ["dribble", -8, 20], "2": ["cut", 14, 17], "3": ["cut", -20, 28]},
+       "defenders": {"1": [-7.4, 23.8], "2": [13.4, 20.8], "3": [-17, 30.4], "4": [4, 14]}
+      }
+     ]
+    },
     {
      "name": {"zh": "断第一传", "en": "Deny One Pass"},
-     "text": {"zh": "离球一步远的人都抢前，逼对手打第二选择。", "en": "Everyone one pass away plays in front, so they must go to the second option."}
+     "text": {"zh": "离球一步远的人都抢前，逼对手打第二选择。", "en": "Everyone one pass away plays in front, so they must go to the second option."},
+     "steps": [
+      {"moves": {"2": ["cut", -17, 22], "3": ["cut", 17, 22]}, "defenders": {"2": [-13.4, 23.4], "3": [13.4, 23.4]}},
+      {
+       "moves": {"1": ["dribble", -4, 29.5], "2": ["cut", -20, 15], "3": ["cut", 20, 14]},
+       "defenders": {"1": [-3, 25.8], "2": [-16.6, 16.8], "3": [16, 17]}
+      },
+      {"moves": {"5": ["cut", 5, 19]}, "passes": [[1, 5]], "defenders": {"1": [-2, 24], "4": [-10, 6], "5": [5, 15.2]}}
+     ]
     }
    ],
    "roles": [
@@ -1226,7 +1527,7 @@
    ],
    "players": {"1": [0, 31], "2": [-19, 18], "3": [19, 18], "4": [-22, 3], "5": [8, 5]},
    "ball": 1,
-   "defenders": {"1": [1.1, 27.7], "2": [-14, 21], "3": [14, 21], "4": [-13, 5], "5": [6, 8]},
+   "defenders": {"1": [1.1, 27.7], "2": [-14, 21], "3": [14, 21], "4": [-13, 5], "5": [4.6, 6]},
    "weak": [
     {"at": [19, 7], "r": 4.5, "label": {"zh": "反跑空当", "en": "Backdoor space"}},
     {"at": [-1, 13], "r": 4.5, "label": {"zh": "突破身后", "en": "Behind the pressure"}}
@@ -1235,7 +1536,7 @@
     {
      "text": {"zh": "1 号贴身，把运球逼向右边；两侧侧翼都抢在传球线上", "en": "The 1 crowds the ball and turns it right; both wings are in the passing lanes"},
      "moves": {"1": ["dribble", 9, 29]},
-     "defenders": {"1": [7, 26], "2": [-11, 21], "3": [15, 22], "4": [-13, 5], "5": [6, 8]}
+     "defenders": {"1": [7, 26], "2": [-11, 21], "3": [15, 22], "4": [-13, 5], "5": [4.6, 6]}
     },
     {
      "text": {"zh": "第一传断了，只剩 5 号上来接应，进攻已经晚了几秒", "en": "The first pass is denied, only the 5 can come and help, and the offense starts seconds late"},
@@ -1260,15 +1561,33 @@
    "variants": [
     {
      "name": {"zh": "长人站上线", "en": "Wings on Top"},
-     "text": {"zh": "两个长臂侧翼站上面，专门封弧顶三分。", "en": "Two long wings play up top to take away the above-the-break three."}
+     "text": {"zh": "两个长臂侧翼站上面，专门封弧顶三分。", "en": "Two long wings play up top to take away the above-the-break three."},
+     "defenders": {"1": [-7, 22], "2": [7, 22], "3": [-14, 6], "4": [14, 6], "5": [0, 6]},
+     "steps": [
+      {"passes": [[1, 3]], "defenders": {"1": [2, 18.4], "2": [16.4, 17.6], "3": [-8, 6], "4": [16, 5], "5": [4, 5]}},
+      {"passes": [[3, 1]], "defenders": {"1": [-1.6, 24.2], "2": [9, 20.6], "3": [-14, 6], "4": [14, 6], "5": [0, 6]}},
+      {"passes": [[1, 2]], "defenders": {"1": [-16.4, 17.6], "2": [-2, 18.4], "3": [-16, 5], "4": [8, 6], "5": [-4, 5]}}
+     ]
     },
     {
      "name": {"zh": "对位联防", "en": "Matchup Zone"},
-     "text": {"zh": "站位是联防，球到自己这片就按人盯人贴上去。", "en": "It looks like a zone, but the man whose area the ball enters guards it man-to-man."}
+     "text": {"zh": "站位是联防，球到自己这片就按人盯人贴上去。", "en": "It looks like a zone, but the man whose area the ball enters guards it man-to-man."},
+     "steps": [
+      {"passes": [[1, 3]], "defenders": {"1": [0.4, 24.2], "2": [16.8, 15.2], "3": [-12, 11], "4": [17, 4], "5": [1.6, 10.4]}},
+      {"moves": {"5": ["cut", 9, 6]}, "defenders": {"3": [-10, 11], "5": [5.4, 5.4]}},
+      {"passes": [[3, 1], [1, 2]], "defenders": {"1": [-1, 24], "2": [13, 17], "3": [-16.8, 15.2], "5": [6, 8.4]}}
+     ]
     },
     {
      "name": {"zh": "暂停后一回合", "en": "One-possession Zone"},
-     "text": {"zh": "只用一两个回合，打乱对手布置。", "en": "A possession or two, just to scramble the play they drew up."}
+     "text": {"zh": "只用一两个回合，打乱对手布置。", "en": "A possession or two, just to scramble the play they drew up."},
+     "players": {"1": [0, 31], "2": [-20, 17], "3": [20, 17], "4": [23, 1], "5": [0, 14]},
+     "defenders": {"1": [0.4, 27.3], "2": [16.6, 15.6], "3": [-16.6, 15.6], "4": [19.4, 2], "5": [0, 10.2]},
+     "steps": [
+      {"moves": {"1": ["dribble", 0, 28]}, "defenders": {"1": [-6, 20], "2": [6, 20], "3": [-14, 6], "4": [14, 6], "5": [0, 6]}},
+      {"passes": [[1, 3]], "defenders": {"1": [2, 17.8], "2": [16.4, 16], "3": [-7, 6], "4": [15, 5], "5": [4, 5]}},
+      {"passes": [[3, 1]], "defenders": {"1": [-3, 21], "2": [7, 20], "3": [-14, 6], "4": [14, 6], "5": [0, 6]}}
+     ]
     }
    ],
    "roles": [
@@ -1338,15 +1657,34 @@
    "variants": [
     {
      "name": {"zh": "1-2-2 起手", "en": "1-2-2"},
-     "text": {"zh": "顶上一个人先压持球人，两翼在后面等。", "en": "One man steps up to bother the ball first, with two wings waiting behind."}
+     "text": {"zh": "顶上一个人先压持球人，两翼在后面等。", "en": "One man steps up to bother the ball first, with two wings waiting behind."},
+     "players": {"1": [0, 31], "2": [-20, 17], "3": [20, 17], "4": [23, 1], "5": [-5, 8]},
+     "defenders": {"1": [-11, 16], "2": [11, 16], "3": [0, 24], "4": [-7.4, 4.8], "5": [7, 4.5]},
+     "steps": [
+      {"moves": {"1": ["dribble", 7, 30]}, "defenders": {"1": [-9, 16], "2": [12.6, 17], "3": [6, 26.4]}},
+      {"passes": [[1, 3]], "defenders": {"1": [-3, 15], "2": [16.6, 16], "3": [8, 20], "4": [-2, 4.6], "5": [11, 4]}}
+     ]
     },
     {
      "name": {"zh": "3-2 变 2-3", "en": "Drop to 2-3"},
-     "text": {"zh": "球一到底角，弧顶的人沉下去，变成 2-3。", "en": "When the ball reaches the corner, the man on top drops and it becomes a 2-3."}
+     "text": {"zh": "球一到底角，弧顶的人沉下去，变成 2-3。", "en": "When the ball reaches the corner, the man on top drops and it becomes a 2-3."},
+     "steps": [
+      {"passes": [[1, 3]], "defenders": {"1": [-6, 15], "2": [16.6, 16], "3": [4, 18], "4": [-3, 4.6], "5": [10, 4]}},
+      {"passes": [[3, 4]], "defenders": {"1": [-1, 14], "2": [14, 13], "3": [8, 5], "4": [-3.6, 4.6], "5": [19.6, 2.2]}}
+     ]
     },
     {
      "name": {"zh": "四分之三场", "en": "3/4 Court 1-2-2"},
-     "text": {"zh": "在前场先拖几秒，再退回 3-2。", "en": "Slow them down for a few seconds up the floor, then fall back into a 3-2."}
+     "text": {"zh": "在前场先拖几秒，再退回 3-2。", "en": "Slow them down for a few seconds up the floor, then fall back into a 3-2."},
+     "players": {"1": [0, 31], "2": [-20, 25], "3": [20, 25], "4": [23, 1], "5": [-5, 8]},
+     "defenders": {"1": [-13, 23], "2": [13, 23], "3": [0, 27.2], "4": [-7, 13], "5": [7, 13]},
+     "steps": [
+      {"moves": {"1": ["dribble", -9, 31]}, "defenders": {"1": [-13.6, 27], "2": [7, 23], "3": [-7, 27.4], "4": [-10, 14], "5": [5, 13]}},
+      {
+       "moves": {"1": ["dribble", 0, 28.5], "2": ["cut", -20, 17], "3": ["cut", 20, 17]},
+       "defenders": {"1": [-14, 18], "2": [14, 18], "3": [0, 23], "4": [-7.4, 4.8], "5": [7, 5]}
+      }
+     ]
     }
    ],
    "roles": [
@@ -1414,10 +1752,32 @@
    "variants": [
     {
      "name": {"zh": "边路夹击", "en": "Wing Trap"},
-     "text": {"zh": "球过半场到边路，立刻两人夹。", "en": "The ball crosses half court on the side and two men trap at once."}
+     "text": {"zh": "球过半场到边路，立刻两人夹。", "en": "The ball crosses half court on the side and two men trap at once."},
+     "players": {"1": [-8, 31], "2": [9, 28], "3": [-21, 15], "4": [22, 2], "5": [2, 8]},
+     "steps": [
+      {"moves": {"1": ["dribble", -17, 27.5]}, "defenders": {"1": [-10, 4], "2": [-18.4, 23.6], "3": [-13.4, 26.4], "4": [4, 14], "5": [-7, 14]}},
+      {"moves": {"3": ["cut", -22, 11]}, "defenders": {"1": [-16, 5], "5": [-8, 17]}},
+      {"passes": [[1, 2]], "defenders": {"1": [0, 3], "2": [-15, 17], "3": [4.6, 26], "4": [14, 18], "5": [0, 13]}}
+     ]
     },
-    {"name": {"zh": "保守 1-3-1", "en": "Soft 1-3-1"}, "text": {"zh": "不夹，只挡传球线，拖时间。", "en": "No trap, just hands in the lanes to run down the clock."}},
-    {"name": {"zh": "暂停后突变", "en": "Change-up"}, "text": {"zh": "打几个回合就换回人盯人。", "en": "Play it for a few possessions, then go back to man."}}
+    {
+     "name": {"zh": "保守 1-3-1", "en": "Soft 1-3-1"},
+     "text": {"zh": "不夹，只挡传球线，拖时间。", "en": "No trap, just hands in the lanes to run down the clock."},
+     "steps": [
+      {"passes": [[1, 3]], "defenders": {"1": [-10, 3], "2": [-17.4, 14.4], "3": [-9, 22], "4": [6, 12], "5": [-4, 11.6]}},
+      {"passes": [[3, 1]], "defenders": {"1": [-2, 2], "2": [-15, 17], "3": [-6, 24.6], "4": [12, 16], "5": [0, 13]}},
+      {"passes": [[1, 2]], "defenders": {"1": [8, 3], "2": [-8, 13], "3": [6, 25], "4": [16, 17], "5": [3, 13]}}
+     ]
+    },
+    {
+     "name": {"zh": "暂停后突变", "en": "Change-up"},
+     "text": {"zh": "打几个回合就换回人盯人。", "en": "Play it for a few possessions, then go back to man."},
+     "steps": [
+      {"passes": [[1, 2]], "defenders": {"1": [4, 2], "3": [6, 25], "4": [16, 16], "5": [2, 13]}},
+      {"passes": [[2, 1]], "defenders": {"1": [1.4, 4.4], "2": [-17.6, 13.6], "3": [8, 24.2], "4": [18.6, 3.8], "5": [-7.4, 24.3]}},
+      {"moves": {"1": ["dribble", -13, 24]}, "defenders": {"5": [-11.4, 20.6]}}
+     ]
+    }
    ],
    "roles": [
     {
@@ -1461,12 +1821,12 @@
     {
      "text": {"zh": "球到左侧翼：3 号和 2 号一起夹，1 号跑向左底角", "en": "The ball goes to the left wing: the 3 and 2 trap and the 1 runs to the left corner"},
      "passes": [[1, 3]],
-     "defenders": {"1": [-14, 3], "2": [-16, 12], "3": [-18, 20], "4": [5.5, 8], "5": [-4, 9]}
+     "defenders": {"1": [-14, 3], "2": [-16, 12], "3": [-18, 20], "4": [5.5, 8], "5": [-1, 6]}
     },
     {
      "text": {"zh": "对方斜长传到右底角：1 号要横穿整条底线", "en": "They skip it to the right corner: the 1 has the whole baseline to cross"},
      "passes": [[3, 4]],
-     "defenders": {"1": [14, 2], "2": [-6, 9], "3": [-3, 18], "4": [17, 7], "5": [5, 6]}
+     "defenders": {"1": [14, 2], "2": [-6, 9], "3": [-3, 18], "4": [17, 7], "5": [4.4, 5.4]}
     }
    ]
   },
@@ -1485,13 +1845,33 @@
    "variants": [
     {
      "name": {"zh": "三角二", "en": "Triangle-and-Two"},
-     "text": {"zh": "两个人跟人，三个人守三角，对付双核心。", "en": "Two men shadow, three guard a triangle: the answer to two stars."}
+     "text": {"zh": "两个人跟人，三个人守三角，对付双核心。", "en": "Two men shadow, three guard a triangle: the answer to two stars."},
+     "defenders": {"1": [-15.5, 18], "2": [0.4, 24.3], "3": [0, 15.4], "4": [-7, 5], "5": [7, 5]},
+     "steps": [
+      {"moves": {"2": ["cut", -10, 25]}, "defenders": {"1": [-8.6, 21.6]}},
+      {"passes": [[1, 3]], "defenders": {"2": [1, 24.4], "3": [16.4, 15.8], "4": [-2, 5], "5": [8.6, 5.6]}},
+      {"moves": {"1": ["cut", 9, 23]}, "passes": [[3, 1]], "defenders": {"2": [8, 19.4], "3": [7, 13.6], "4": [-7, 5], "5": [7, 5]}}
+     ]
     },
     {
      "name": {"zh": "菱形一", "en": "Diamond-and-One"},
-     "text": {"zh": "剩下四人站成菱形，弧顶多一个人。", "en": "The other four stand in a diamond, with an extra man at the top."}
+     "text": {"zh": "剩下四人站成菱形，弧顶多一个人。", "en": "The other four stand in a diamond, with an extra man at the top."},
+     "defenders": {"1": [-15.5, 18], "2": [0, 20], "3": [9, 12], "4": [-9, 11], "5": [0, 4]},
+     "steps": [
+      {"moves": {"1": ["dribble", 4, 27.5], "2": ["cut", -13, 24]}, "defenders": {"1": [-10.8, 21], "2": [3.4, 23.8]}},
+      {"passes": [[1, 3]], "defenders": {"2": [6, 18], "3": [16.4, 15.8], "4": [-4, 10], "5": [5, 5]}}
+     ]
     },
-    {"name": {"zh": "末段奇招", "en": "Late-game Junk"}, "text": {"zh": "只用几分钟，让对手来不及调整。", "en": "Only for a few minutes, so they never get to adjust."}}
+    {
+     "name": {"zh": "末段奇招", "en": "Late-game Junk"},
+     "text": {"zh": "只用几分钟，让对手来不及调整。", "en": "Only for a few minutes, so they never get to adjust."},
+     "defenders": {"1": [-15.6, 16.8], "2": [0.4, 24.3], "3": [16.6, 15.6], "4": [-18.4, 2.8], "5": [3, 6.4]},
+     "steps": [
+      {"defenders": {"1": [-15.4, 18], "2": [-7, 17], "3": [7, 17], "4": [-7, 5], "5": [7, 5]}},
+      {"moves": {"2": ["cut", -12, 25]}, "defenders": {"1": [-10.8, 21.6]}},
+      {"passes": [[1, 3]], "defenders": {"2": [1, 15], "3": [16.4, 15.8], "4": [-2, 5], "5": [9.4, 5.4]}}
+     ]
+    }
    ],
    "roles": [
     {
@@ -1560,15 +1940,40 @@
    "variants": [
     {
      "name": {"zh": "1-2-1-1", "en": "Diamond Press"},
-     "text": {"zh": "贴住发球人，球一进场就夹，最激进。", "en": "On the inbounder and an instant trap. The most aggressive version."}
+     "text": {"zh": "贴住发球人，球一进场就夹，最激进。", "en": "On the inbounder and an instant trap. The most aggressive version."},
+     "steps": [
+      {
+       "moves": {"1": ["cut", -16, 3]},
+       "passes": [[4, 1]],
+       "defenders": {"1": [-14.6, 6.6], "2": [-2, 8], "3": [-13, 17], "4": [-12.4, 1.4], "5": [2, 28]}
+      },
+      {"moves": {"2": ["cut", 2, 13]}, "defenders": {"2": [-1.6, 11.4], "3": [-10, 16]}}
+     ]
     },
     {
      "name": {"zh": "2-2-1", "en": "2-2-1 Press"},
-     "text": {"zh": "不急着抢，慢慢把球赶到边上，主要耗时间。", "en": "No hurry to steal; herd the ball to the sideline and burn clock."}
+     "text": {"zh": "不急着抢，慢慢把球赶到边上，主要耗时间。", "en": "No hurry to steal; herd the ball to the sideline and burn clock."},
+     "players": {"1": [-6, 5], "2": [10, 7], "3": [0, 16], "4": [4, -3], "5": [14, 31]},
+     "defenders": {"1": [-7, 11], "2": [7, 11.5], "3": [-8, 21], "4": [8, 21], "5": [2, 29]},
+     "steps": [
+      {"passes": [[4, 1]], "defenders": {"1": [-6.4, 8.8], "2": [4, 10], "3": [-8, 20]}},
+      {"moves": {"1": ["dribble", -18, 12], "4": ["cut", 2, 3]}, "defenders": {"1": [-14.2, 12.4], "2": [-3, 12], "3": [-15, 20], "4": [3, 20]}},
+      {"moves": {"1": ["dribble", -21, 20]}, "defenders": {"1": [-17.4, 19], "2": [-7, 16], "3": [-19.6, 24], "4": [-2, 22]}}
+     ]
     },
     {
      "name": {"zh": "一领一紧逼", "en": "Man Press"},
-     "text": {"zh": "全场人盯人，换防少，体力消耗大。", "en": "Man-to-man over the full court: less switching, more running."}
+     "text": {"zh": "全场人盯人，换防少，体力消耗大。", "en": "Man-to-man over the full court: less switching, more running."},
+     "players": {"1": [-5, 9], "2": [9, 9], "3": [-12, 20], "4": [4, -3], "5": [14, 31]},
+     "defenders": {"1": [-5, 12.8], "2": [9, 12.8], "3": [-11.4, 23.8], "4": [4, 0.8], "5": [10.6, 29]},
+     "steps": [
+      {"moves": {"1": ["cut", -12, 3]}, "passes": [[4, 1]], "defenders": {"1": [-11.6, 6.8]}},
+      {
+       "moves": {"1": ["dribble", 0, 12], "3": ["cut", -19, 26], "4": ["cut", 4, 3]},
+       "defenders": {"1": [0, 15.8], "3": [-16, 28.4], "4": [4.8, 6.8]}
+      },
+      {"moves": {"1": ["dribble", -9, 20], "2": ["cut", 16, 17]}, "defenders": {"1": [-8.4, 23.8], "2": [15.4, 20.8], "4": [4, 14]}}
+     ]
     }
    ],
    "roles": [

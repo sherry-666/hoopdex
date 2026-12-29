@@ -8,6 +8,8 @@ from test_seo import TEMPLATE
 
 BOOK = playbook.BOOK
 ALL = [t for side in playbook.SIDES for t in BOOK[side]]
+# Every diagram: (what it is called, its tactic, the play). A variant takes what it lacks from its tactic.
+PLAYS = [(f"{t['id']} / {v['name']['en'] if v else 'main'}", t, {**t, **(v or {})}) for t in ALL for v in (None, *t["variants"])]
 
 
 def texts(value, path=""):
@@ -47,28 +49,40 @@ def test_diagrams_stay_on_the_court():
     on_court = lambda p: -25 <= p[0] <= 25 and -5.25 <= p[1] <= 33
     for t in ALL:
         defense = t in BOOK["defense"]
-        assert t["players"].keys() == five and str(t["ball"]) in five and len(t["steps"]) >= 2
         assert ("defenders" in t) == ("weak" in t) == defense
-        spots = [*t["players"].values(), *t.get("defenders", {}).values()]
-        for s in t["steps"]:
+        assert all(("defenders" in s) == defense and s["text"] for s in t["steps"]), t["id"]
+    for name, t, play in PLAYS:
+        guards = play.get("defenders", {}).keys()
+        # All five show that a diagram is about the defense, so an offense can only have the few who matter.
+        assert guards == five if t in BOOK["defense"] else len(guards) < 5 and guards <= five, name
+        assert play["players"].keys() == five and str(play["ball"]) in five and len(play["steps"]) >= 2, name
+        spots = [*play["players"].values(), *play.get("defenders", {}).values()]
+        for s in play["steps"]:
+            assert s.keys() <= {"text", "moves", "passes", "shot", "defenders"} and s.keys() - {"text"}, name
             for kind, x, y in s.get("moves", {}).values():
-                assert kind in ("dribble", "cut", "screen")
+                assert kind in ("dribble", "cut", "screen"), name
                 spots.append((x, y))
-            assert ("defenders" in s) == defense
+            assert s.get("moves", {}).keys() <= five and s.get("defenders", {}).keys() <= guards, name
             spots += s.get("defenders", {}).values()
-            assert all(a != b and {str(a), str(b)} <= five for a, b in s.get("passes", []))
-        assert all(on_court(p) for p in spots), t["id"]
+            assert all(a != b and {str(a), str(b)} <= five for a, b in s.get("passes", [])), name
+        assert all(on_court(p) for p in spots), name
+
+
+def test_every_variant_has_its_own_play():
+    for t in ALL:
+        steps = [str(p["steps"]) for _, of, p in PLAYS if of is t]
+        assert len(set(steps)) == len(steps) == len(t["variants"]) + 1, t["id"]
 
 
 def test_a_pass_comes_from_whoever_has_the_ball():
-    for t in ALL:
-        ball = t["ball"]
-        for s in t["steps"]:
-            assert all(m[0] != "dribble" or int(k) == ball for k, m in s.get("moves", {}).items()), t["id"]
+    for name, _, play in PLAYS:
+        ball = play["ball"]
+        for i, s in enumerate(play["steps"], 1):
+            assert all(m[0] != "dribble" or int(k) == ball for k, m in s.get("moves", {}).items()), (name, i)
             for a, b in s.get("passes", []):
-                assert a == ball, (t["id"], s["text"]["en"])
+                assert a == ball, (name, i)
                 ball = b
-            assert s.get("shot") in (None, ball), t["id"]
+            assert s.get("shot") in (None, ball), (name, i)
 
 
 def test_counters_cover_every_pair():

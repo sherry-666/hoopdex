@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { usePlaybook, useTacticFits } from "../api";
 import { Failed, Loading } from "../components/comic";
 import { useLang, usePageTitle } from "../i18n";
-import { COURT, dots, FIVE, Frame, frames, HEIGHT, Playbook, px, signedScore, squares, Tactic, versus, weakSpot, WIDTH } from "../tacticsLab";
+import {
+  COURT, dots, duration, FIVE, frames, HEIGHT, isDefense, Play, Playbook, Point, px, Scene, scene, signedScore, squares, Tactic, timeline, variantPlay, versus, weakSpot, WIDTH,
+} from "../tacticsLab";
 import { playerName } from "../teams";
 import ComingSoon from "./ComingSoon";
 import "./tacticslab.css";
 
 const STAY = { stay: true };                      // App.tsx: do not scroll to the top
-const BEAT = 1800;                                // ms per step while playing
 const SHOWN = 4;                                  // opponents listed on each side of a tactic's page
 const vs = (offense: string, defense: string) => `/tactics/counters?o=${offense}&d=${defense}`;
 
@@ -83,6 +84,8 @@ function Detail({ book, tactic: x }: { book: Playbook; tactic: Tactic }) {
   const { lang, t } = useLang();
   const fits = useTacticFits().data;
   const [role, setRole] = useState<string | null>(null);         // the position singled out on the court
+  const [playing, setPlaying] = useState<string | null>(null);   // one diagram moves at a time, and none until asked
+  const toggle = (id: string) => () => setPlaying(playing === id ? null : id);
   const defense = x.side === "defense";
   const chips = (keys: string[], className: string) => keys.map((k) => (
     <span key={k} className={`tag ${className}`} title={book.attributes[k].tip}>{book.attributes[k].name}</span>
@@ -91,7 +94,11 @@ function Detail({ book, tactic: x }: { book: Playbook; tactic: Tactic }) {
   return (
     <>
       <div className="tl-two">
-        <Diagram tactic={x} role={role} />
+        <section className="panel">
+          <h3 className="caption">{t("跑位图")}</h3>
+          <Animation play={x} name={x.name} playing={playing === x.id} onToggle={toggle(x.id)} role={role} />
+          <Legend defense={defense} />
+        </section>
         <section className="tl-about">
           <div className="tl-name"><h2>{x.name}</h2><span className="tag">{x.kind}</span></div>
           {lang === "zh" && <p className="tl-en">{x.name_en}</p>}
@@ -102,14 +109,23 @@ function Detail({ book, tactic: x }: { book: Playbook; tactic: Tactic }) {
             <dt>{t("怕")}</dt><dd>{x.bad}</dd>
             <dt>{t("代表")}</dt><dd>{x.rep}</dd>
           </dl>
-          <section className="panel">
-            <h3 className="caption">{t("变种")}</h3>
-            <ul className="tl-variants">
-              {x.variants.map((v) => <li key={v.name_en}><h4>{v.name}</h4>{lang === "zh" && <small>{v.name_en}</small>}<p>{v.text}</p></li>)}
-            </ul>
-          </section>
         </section>
       </div>
+
+      <section className="tl-roles" aria-labelledby="tl-variants">
+        <div className="tl-head"><h2 id="tl-variants">{t("变种")}</h2></div>
+        <div className="tl-variants">
+          {x.variants.map((v) => (
+            <article key={v.name_en}>
+              <Animation play={variantPlay(x, v)} name={v.name} playing={playing === v.name_en} onToggle={toggle(v.name_en)}>
+                <h3>{v.name}</h3>
+                {lang === "zh" && <small>{v.name_en}</small>}
+              </Animation>
+              <p>{v.text}</p>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <section className="tl-roles" aria-labelledby="tl-roles">
         <div className="tl-head">
@@ -148,76 +164,93 @@ function Detail({ book, tactic: x }: { book: Playbook; tactic: Tactic }) {
   );
 }
 
-function Diagram({ tactic: x, role }: { tactic: Tactic; role: string | null }) {
+function Legend({ defense }: { defense: boolean }) {
   const { t } = useLang();
-  const all = useMemo(() => frames(x), [x]);
-  const last = all.length - 1;
-  const [step, setStep] = useState(last);
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => {
-    if (!playing) return;
-    if (step >= last) { setPlaying(false); return; }
-    const timer = setTimeout(() => setStep(step + 1), BEAT);
-    return () => clearTimeout(timer);
-  }, [playing, step, last]);
-  const f = all[step], defense = !!f.defenders;
-  const text = f.text ?? (defense ? t("起始站位。黄圈是这套防守让出来的地方") : t("起始站位"));
-  const play = () => { if (playing) { setPlaying(false); return; } if (step >= last) setStep(0); setPlaying(true); };
   return (
-    <section className="panel">
-      <h3 className="caption">{t("跑位图")}</h3>
-      <Court frame={f} tactic={x} role={role} label={`${x.name}: ${text}`} />
-      <p className="tl-step" aria-live="polite">{step > 0 && <span>{t("第 {n} 步", { n: step })}</span>}{text}</p>
-      <div className="row">
-        <div className="seg tl-steps" role="group" aria-label={t("选择步骤")}>
-          {all.map((_, i) => (
-            <button key={i} type="button" aria-pressed={i === step} onClick={() => { setPlaying(false); setStep(i); }}>{i || t("站位")}</button>
-          ))}
-        </div>
-        <button type="button" className="btn primary tl-play" onClick={play}>{playing ? t("暂停") : t("播放")}</button>
-      </div>
-      <ul className="tl-legend">
-        <Key text={t("跑动")}><path d="M0 7H26" /><path className="tl-tip" d="M34 7L25 2V12Z" /></Key>
-        <Key text={t("运球")}><path d="M0 7q3-7 6.5 0t6.5 0t6.5 0t6.5 0" /><path className="tl-tip" d="M34 7L25 2V12Z" /></Key>
-        <Key text={t("传球")}><path d="M0 7H25" strokeDasharray="5 4" /><path className="tl-tip" d="M34 7L25 2V12Z" /></Key>
-        <Key text={t("掩护")}><path d="M0 7H28M28 0V14" /></Key>
-        {defense && <Key text={t("让出来的地方")} width={16}><circle className="tl-weak" cx="8" cy="7" r="6" strokeDasharray="3 2" /></Key>}
-      </ul>
-    </section>
+    <ul className="tl-legend">
+      <Key text={t("跑动")}><path d="M0 7H26" /><path className="tl-tip" d="M34 7L25 2V12Z" /></Key>
+      <Key text={t("运球")}><path d="M0 7q3-7 6.5 0t6.5 0t6.5 0t6.5 0" /><path className="tl-tip" d="M34 7L25 2V12Z" /></Key>
+      <Key text={t("传球")}><path d="M0 7H25" strokeDasharray="5 4" /><path className="tl-tip" d="M34 7L25 2V12Z" /></Key>
+      <Key text={t("掩护")}><path d="M0 7H28M28 0V14" /></Key>
+      {defense && <Key text={t("让出来的地方")} width={16}><circle className="tl-weak" cx="8" cy="7" r="6" strokeDasharray="3 2" /></Key>}
+    </ul>
   );
 }
 const Key = ({ text, width = 34, children }: { text: string; width?: number; children: ReactNode }) =>
   <li><svg width={width} height="14" viewBox={`0 0 ${width} 14`} aria-hidden="true">{children}</svg>{text}</li>;
 
-function Court({ frame: f, tactic, role, label }: { frame: Frame; tactic: Tactic; role: string | null; label: string }) {
-  const place = (p: [number, number], dim = false) => {
-    const [x, y] = px(p);
-    return { transform: `translate(${x}px, ${y}px)`, opacity: dim ? 0.32 : 1 };
-  };
-  const spots = tactic.weak?.map(weakSpot) ?? [], ball = px(f.players[f.ball]);
-  const dim = (k: string) => role != null && role !== k;
+/** A play that runs in a loop once started. It stops where it is and goes on from there. Beside the button: `children`, or what is going on. */
+function Animation({ play, name, playing, onToggle, role, children }: {
+  play: Play | Tactic; name: string; playing: boolean; onToggle: () => void; role?: string | null; children?: ReactNode;
+}) {
+  const { t } = useLang();
+  const beats = useMemo(() => timeline(play), [play.steps]);     // eslint-disable-line react-hooks/exhaustive-deps
+  const [time, setTime] = useState(0);
+  useEffect(() => {
+    if (!playing) return;
+    const total = duration(beats);
+    let last = performance.now();
+    let request = requestAnimationFrame(function tick(now) {
+      const passed = Math.min(100, Math.max(0, now - last));     // no jump after a while in another tab
+      last = now;
+      setTime((v) => (v + passed) % total);
+      request = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(request);
+  }, [playing, beats]);
+
+  const s = scene(beats, time), texts = beats.map((b) => b.after.text);
+  const word = playing ? t("暂停") : t("播放");
+  const said = play.opening && time < beats[0].lead ? -1 : s.step;
+  return (
+    <>
+      {/* A click anywhere on the court does the same; the button is what a keyboard and a screen reader find. */}
+      <div className="tl-screen" onClick={onToggle}>
+        <Court scene={s} play={play} role={role} label={[name, play.opening, ...texts].filter(Boolean).join(": ")} />
+      </div>
+      <div className="tl-bar">
+        <button type="button" className="tl-play" aria-label={`${word}: ${name}`} onClick={onToggle}>
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d={playing ? "M2 1h3v10H2zM7 1h3v10H7z" : "M2.5 .5L11 6L2.5 11.5Z"} /></svg>
+          {!children && word}
+        </button>
+        {children ? <div>{children}</div> : <p className="tl-step">
+          {play.opening && <span data-on={said < 0 || undefined}>{play.opening}</span>}
+          {texts.map((text, i) => <span key={i} data-on={said === i || undefined}>{text}</span>)}
+        </p>}
+      </div>
+    </>
+  );
+}
+
+function Court({ scene: s, play, role, label }: { scene: Scene; play: Play | Tactic; role?: string | null; label: string }) {
+  const at = (p: Point) => { const [x, y] = px(p); return `translate(${x.toFixed(1)} ${y.toFixed(1)})`; };
+  const defense = isDefense(s.defenders);
+  const spots = "weak" in play ? play.weak?.map(weakSpot) ?? [] : [], f = s.frame;
+  const dim = (k: string) => (role != null && role !== k ? 0.32 : 1);
   return (
     <svg className="tl-court tl-big" viewBox={`-8 -8 ${WIDTH + 16} ${HEIGHT + 16}`} role="img" aria-label={label}>
       <path className="tl-lines" d={COURT} strokeWidth="3.5" />
       <path d="M220 40H280" stroke="#111" strokeWidth="5" />
       <circle className="tl-rim" cx="250" cy="52.5" r="8" />
-      {spots.map((s) => <circle key={s.label} className="tl-weak" cx={s.x} cy={s.y} r={s.r} strokeDasharray="6 5" />)}
-      <path className="tl-star" d={f.shot} />
-      <path className="tl-shift" d={f.shift} /><path className="tl-shift-tip" d={f.shiftHeads} />
-      <g className="tl-paths"><path d={f.run} /><path d={f.dribble} /><path d={f.screen} strokeWidth="5" /><path d={f.pass} strokeDasharray="9 7" /></g>
-      <path d={f.heads} />
-      {FIVE.map((k) => (
-        <g key={k} className="tl-man" style={place(f.players[k], !f.defenders && dim(k))}>
-          <circle className={f.defenders ? "tl-ghost" : "tl-off"} r="17" strokeWidth="3" /><text y="7">{k}</text>
-        </g>
-      ))}
-      {f.defenders && FIVE.map((k) => (
-        <g key={k} className="tl-man" style={place(f.defenders![k], dim(k))}>
-          <rect className="tl-def" x="-16" y="-16" width="32" height="32" strokeWidth="3" /><text y="7">{k}</text>
-        </g>
-      ))}
-      <g className="tl-man" style={{ transform: `translate(${ball[0] + 15}px, ${ball[1] + (f.defenders ? 15 : -15)}px)` }}><circle className="tl-ball" r="8" /></g>
-      {spots.map((s) => <text key={s.label} className="tl-spot" x={s.labelX} y={s.labelY}>{s.label}</text>)}
+      {spots.map((w) => <circle key={w.label} className="tl-weak" cx={w.x} cy={w.y} r={w.r} strokeDasharray="6 5" />)}
+      <g opacity={s.fade}>
+        <path className="tl-star" d={s.star} />
+        <path className="tl-shift" d={f.shift} /><path className="tl-shift-tip" d={f.shiftHeads} />
+        <g className="tl-paths"><path d={f.run} /><path d={f.dribble} /><path d={f.screen} strokeWidth="5" /><path d={f.pass} strokeDasharray="9 7" /></g>
+        <path d={f.heads} />
+        {FIVE.map((k) => (
+          <g key={k} transform={at(s.players[k])} opacity={defense ? 1 : dim(k)}>
+            <circle className={defense ? "tl-ghost" : "tl-off"} r="17" strokeWidth="3" /><text y="7">{k}</text>
+          </g>
+        ))}
+        {Object.entries(s.defenders).map(([k, p]) => (
+          <g key={k} transform={at(p)} opacity={defense ? dim(k) : 1}>
+            <rect className={defense ? "tl-def" : "tl-ghost"} x="-16" y="-16" width="32" height="32" strokeWidth="3" /><text y="7">{k}</text>
+          </g>
+        ))}
+        <circle className="tl-ball" cx={s.ball[0]} cy={s.ball[1]} r={8 + 4 * s.air} />
+      </g>
+      {spots.map((w) => <text key={w.label} className="tl-spot" x={w.labelX} y={w.labelY}>{w.label}</text>)}
     </svg>
   );
 }
