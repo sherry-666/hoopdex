@@ -17,6 +17,7 @@ import TeamPage from "./pages/TeamPage";
 import PlayerPage from "./pages/PlayerPage";
 import ComingSoon from "./pages/ComingSoon";
 import Privacy from "./pages/Privacy";
+import TacticsLab from "./pages/TacticsLab";
 
 type Theme = "light" | "dark" | null;
 
@@ -45,7 +46,9 @@ export default function App() {
   const [theme, toggle] = useTheme();
   const { t } = useLang();
   useEffect(() => {
-    if (!location.hash) window.scrollTo(0, 0);
+    // A link with this state swaps part of a page (a tactic in the Tactics Lab): the reader stays where they are.
+    const stay = (location.state as { stay?: boolean } | null)?.stay;
+    if (!location.hash && !stay) window.scrollTo(0, 0);
   }, [location.pathname, location.hash]);
   return (
     <>
@@ -54,6 +57,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/roles" element={<RolesLab />} />
+          <Route path="/tactics/:slug?" element={<TacticsLab />} />
           <Route path="/players" element={<Roster />} />
           <Route path="/players/:id" element={<PlayerPage />} />
           <Route path="/teams" element={<Teams />} />

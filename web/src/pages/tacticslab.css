@@ -1,0 +1,156 @@
+/* The Tactics Lab (/tactics). The court is wood in both themes, so what is drawn on it has fixed colors.
+   theme.css comes after this file: to change one of its classes, a rule here names that class too. */
+.panel.tl-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; background-color: var(--pop-yellow); color: var(--on-yellow); border-color: #111; }
+.tl-title h1 { font-size: var(--size-h1); }
+.tl-title p { margin: 0; font-weight: 500; }
+
+/* ---------- court ---------- */
+.tl-court { display: block; width: 100%; height: auto; border: 2px solid #111; background: repeating-linear-gradient(90deg, #e9b36d 0 24px, #e3a95f 24px 48px); }
+.tl-court.tl-big { border-width: 3px; margin-top: 6px; }
+.tl-court .tl-lines { fill: none; stroke: #fff; }
+.tl-court .tl-rim { fill: none; stroke: #d8321f; stroke-width: 4; }
+.tl-off { fill: #d8321f; stroke: #111; }
+.tl-def { fill: #1e5bd8; stroke: #111; }
+.tl-ghost { fill: #fff; stroke: #111; }
+.tl-ball { fill: #f5821f; stroke: #111; stroke-width: 2.5; }
+.tl-star { fill: #ffd23f; stroke: #111; stroke-width: 3; }
+.tl-weak { fill: #ffd23f; fill-opacity: .55; stroke: #111; stroke-width: 2; }
+.tl-paths { fill: none; stroke: #111; stroke-width: 4; stroke-linejoin: round; }
+.tl-shift { fill: none; stroke: #12388a; stroke-width: 4; }
+.tl-shift-tip { fill: #12388a; }
+.tl-court text { font: 900 19px var(--font-num); text-anchor: middle; fill: #fff; }
+.tl-court .tl-ghost + text { fill: #111; }
+.tl-court text.tl-spot { font: 700 15px var(--font-body); fill: #111; paint-order: stroke; stroke: #ffe9a0; stroke-width: 5px; }
+.tl-man { transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .2s; }
+@media (prefers-reduced-motion: reduce) { .tl-man { transition: none; } }
+
+.tl-whole { white-space: nowrap; }
+
+/* ---------- picking a tactic ---------- */
+.tl-pick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.tl-pick a { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 80px; padding: 7px;
+  border: 2px solid var(--ink); background: var(--panel); text-decoration: none; }
+.tl-pick a:hover, .tl-pick a[aria-current] { box-shadow: 3px 3px 0 var(--ink); }
+.tl-pick a[aria-current] { background: var(--pop-yellow); color: var(--on-yellow); }
+.tl-pick b { display: block; font: 18px/1.15 var(--font-display); text-wrap: balance; }
+.tl-pick small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.3; }
+
+/* ---------- one tactic ---------- */
+.tl-two { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.tl-step { min-height: 50px; margin: 12px 0; font-size: 17px; font-weight: 700; line-height: 1.45; }
+.tl-step span { margin-right: 8px; color: var(--muted); }
+.tl-steps button { min-width: 48px; min-height: 44px; }
+.btn.tl-play { min-height: 48px; padding: 0 16px; font: 16px var(--font-display); }
+.tl-legend, .tl-scale { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 12px 0 0; padding: 0; list-style: none; font-size: var(--size-caption); }
+.tl-legend li, .tl-scale li { display: flex; align-items: center; gap: 6px; }
+.tl-legend svg { fill: none; stroke: currentColor; stroke-width: 2.5; }
+.tl-legend .tl-tip { fill: currentColor; stroke: none; }
+.tl-legend .tl-weak { fill-opacity: 1; stroke: currentColor; stroke-width: 1.5; }
+
+.tl-about { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.tl-about p { margin: 0; }
+.tl-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.tl-name h2 { font-size: 38px; }
+.tl-name .tag { font-weight: 700; }
+.tl-about .tl-en { margin-top: -10px; font: 17px var(--font-latin); letter-spacing: .6px; color: var(--muted); }
+.tl-tag { font-size: 19px; font-weight: 700; line-height: 1.45; }
+.tl-intro { max-width: 36em; font-size: 16px; line-height: 1.75; }
+.tl-about dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; margin: 0; padding-top: 14px; border-top: 3px solid var(--ink); }
+.tl-about dt { font-weight: 900; }
+.tl-about dd { margin: 0; }
+.tl-about .panel { margin-top: 14px; padding-top: 22px; }
+.tl-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px 24px; margin: 0; padding: 0; list-style: none; }
+.tl-variants h4 { margin: 0; font: 18px/1.2 var(--font-display); }
+.tl-variants small { color: var(--muted); }
+.tl-variants p { margin-top: 2px; line-height: 1.55; }
+
+.tl-roles { display: flex; flex-direction: column; gap: 14px; }
+.tl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; }
+.tl-head h2 { font-size: 26px; }
+.tl-five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.tl-five article { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 3px solid var(--ink); background: var(--panel); }
+.tl-five article[data-on] { box-shadow: var(--hard-shadow); outline: 3px solid var(--pop-yellow); outline-offset: -6px; }
+.tl-five button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.tl-five button h3 { font-size: 20px; }
+.tl-five button:hover h3 { text-decoration: underline; text-underline-offset: 4px; }
+.tl-no { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 3px solid var(--ink); font: 900 18px var(--font-num); color: #fff; }
+.tl-no[data-side="offense"] { border-radius: 50%; background: #d8321f; }
+.tl-no[data-side="defense"] { background: #1e5bd8; }
+.tl-five p { flex: 1; margin: 0; }
+.tl-five h4 { margin: 0 0 4px; font-size: var(--size-caption); font-weight: 700; color: var(--muted); }
+.tl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-chips .tag { font-weight: 700; }
+.tl-chips .tl-must { background: var(--pop-yellow); color: var(--on-yellow); }
+.tl-like { padding-top: 8px; border-top: 1px solid var(--rule); font-size: var(--size-caption); }
+.tl-like a { display: block; padding: 2px 0; }
+.tl-attrs summary { width: fit-content; list-style: none; padding: 8px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+.tl-attrs dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 8px 24px; margin: 4px 0 0; font-size: 14px; }
+.tl-attrs dt { font-weight: 700; }
+.tl-attrs dd { margin: 0; }
+
+.tl-half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.panel.tl-rivals { padding-top: 20px; }
+.tl-rivals p { margin: 0; }
+.tl-rivals a { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px 12px; padding: 11px 0; border-top: 1px solid var(--rule); text-decoration: none; }
+.tl-rivals .caption + a { border-top: 0; }
+.tl-rivals b { font-size: 16px; }
+.tl-rivals a:hover b, .tl-rivals .tl-rest { text-decoration: underline; text-underline-offset: 3px; }
+.tl-rivals a > :last-child:not(b) { grid-column: 2; line-height: 1.55; }
+.tl-rivals .tl-rest { display: block; font-weight: 700; }
+.tl-word { align-self: start; text-align: center; font-size: var(--size-caption); font-weight: 700; line-height: 24px; }
+
+/* ---------- what beats what: red for the offense, blue for the defense, stronger for a big edge ---------- */
+.tl-half, .tl-vs { --tl-off: #d8321f; --tl-off-soft: #f8c6bf; --tl-even: #f2ece0; --tl-def-soft: #c5d6f8; --tl-def: #1e5bd8; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.tl-half, .tl-vs) { --tl-off: #d8402f; --tl-off-soft: #6b2f35; --tl-even: #332c40; --tl-def-soft: #2b4378; --tl-def: #3a6fdc; }
+}
+:root[data-theme="dark"] :is(.tl-half, .tl-vs) { --tl-off: #d8402f; --tl-off-soft: #6b2f35; --tl-even: #332c40; --tl-def-soft: #2b4378; --tl-def: #3a6fdc; }
+[data-score="2"] { background: var(--tl-off); color: #fff; }
+[data-score="1"] { background: var(--tl-off-soft); }
+[data-score="0"] { background: var(--tl-even); }
+[data-score="-1"] { background: var(--tl-def-soft); }
+[data-score="-2"] { background: var(--tl-def); color: #fff; }
+.tl-vs { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; align-items: start; }
+.tl-vs .panel { padding-top: 22px; }
+.panel.tl-duel { order: 2; position: sticky; top: 128px; display: flex; flex-direction: column; gap: 14px; }
+.tl-duel p { margin: 0; font-size: 16px; line-height: 1.7; }
+.tl-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.tl-pair h3 { margin-top: 6px; font-size: 20px; }
+.tl-pair a { display: inline-block; padding: 8px 0; text-underline-offset: 3px; }
+.tl-duel .tl-verdict { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 12px; padding: 8px 12px; border: 3px solid var(--ink); font: 22px/1.3 var(--font-display); }
+.tl-verdict b { font: 900 26px var(--font-num); }
+.tl-scale { margin: 0 0 10px; font-weight: 700; }
+.tl-scale i { width: 18px; height: 18px; }
+.tl-vs table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 3px; }
+.tl-vs th { padding: 4px 1px; font-size: 12px; font-weight: 700; line-height: 1.3; text-wrap: balance; overflow-wrap: break-word; }
+.tl-vs th:first-child { padding-left: 4px; position: sticky; left: 0; z-index: 1; width: 112px; background: var(--panel); text-align: left; }
+.tl-vs th[scope][data-on] { background: var(--pop-yellow); color: var(--on-yellow); }
+.tl-vs td { padding: 0; }
+.tl-vs td button { display: block; width: 100%; height: 46px; padding: 0; border: 0; font: 900 19px var(--font-num); cursor: pointer; }
+.tl-vs td button[data-score="0"] { font-family: var(--font-body); }   /* Orbitron's 0 looks crossed out */
+.tl-vs td button:hover { outline: 2px solid var(--ink); }
+.tl-vs td button[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 1px; box-shadow: inset 0 0 0 2px var(--pop-yellow); }
+.tl-vs .note { margin-top: 12px; font-size: 14px; }
+
+@media (max-width: 960px) {
+  .tl-two, .tl-half { grid-template-columns: minmax(0, 1fr); }
+  .seg.tl-tabs button { padding: 10px 4px; font-size: 18px; }
+  .tl-pick, .tl-five { grid-template-columns: none; grid-auto-flow: column; overflow-x: auto; padding: 2px 6px 8px 2px; scroll-snap-type: x proximity; }
+  .tl-pick { grid-template-rows: auto auto; grid-auto-columns: 206px; }
+  .tl-five { grid-auto-columns: min(272px, 78vw); }
+  .tl-pick > *, .tl-five > * { scroll-snap-align: start; }
+  .seg.tl-steps button { min-width: 42px; padding-inline: 8px; }
+  .tl-wide { display: none; }
+  /* The answer stays in sight above the table while cells are tapped, so it is kept short. */
+  .tl-vs { display: flex; flex-direction: column; align-items: stretch; }
+  .panel.tl-duel { order: 0; top: 14px; z-index: 2; gap: 8px; box-shadow: var(--hard-shadow), 0 -16px 0 4px var(--paper); }   /* hides the table above it */
+  .tl-duel p { font-size: 14px; line-height: 1.5; }
+  .tl-duel svg { display: none; }
+  .tl-pair h3 { margin: 0; font-size: 17px; }
+  .tl-pair a { padding: 4px 0; font-size: 14px; }
+  .tl-duel .tl-verdict { padding: 3px 10px; font-size: 18px; }
+  .tl-verdict b { font-size: 20px; }
+  .tl-scroll { overflow-x: auto; }
+  .tl-scroll table { width: 860px; }
+  .tl-vs th:first-child { width: 96px; }
+}

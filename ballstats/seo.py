@@ -191,6 +191,7 @@ def _crumbs(lang: str, section: str, section_zh: str, section_en: str, path: str
 def _nav(lang: str) -> str:
     zh = lang == "zh"
     items = [("/", "首页" if zh else "Home"), ("/roles", "定位实验室" if zh else "Role Lab"),
+             ("/tactics", "战术实验室" if zh else "Tactics Lab"),
              ("/players", "球员名册" if zh else "Player Roster"), ("/teams", "球队体系" if zh else "Team Systems"),
              ("/rankings", "排名" if zh else "Rankings"), ("/predict", "比赛预测" if zh else "Predictions"),
              (AI_RANKING, "AI 排行榜" if zh else "AI leaderboard"),
@@ -248,6 +249,84 @@ def roles_lab(lang: str, season: str | None) -> Page:
     body = (f"<header><h1>{'定位实验室' if zh else 'Role Lab'}</h1>{_nav(lang)}</header>"
             f"<main><p>{html.escape(desc)}</p><ul>{names}</ul></main>")
     return Page(200, title, desc, "/roles", {"season": season} if season else {}, body=body)
+
+
+def _lead(text: str, limit: int = 220) -> str:
+    """As many whole sentences from the start of a text as fit, for a page's description."""
+    m = re.match(rf".{{1,{limit}}}(?:。|\.(?=\s|$))", text)
+    return m.group(0) if m else text
+
+
+def tactics(lang: str, book: dict) -> Page:
+    """/tactics: every system in one list. book: playbook.book(lang)."""
+    zh = lang == "zh"
+    title = f"{'战术实验室：NBA 进攻和防守体系，谁克谁' if zh else 'Tactics Lab: NBA offenses and defenses, and what beats what'} · {SITE_NAME}"
+    desc = ("10 种进攻、10 种防守：牛角、三角进攻、跑轰、2-3 联防……每套怎么跑、有哪些变种、五个位置各干什么、需要什么能力，以及谁克谁。" if zh else
+            "Ten offenses and ten defenses, from Horns and the triangle to the 2-3 zone: how each one runs, its variants, "
+            "what all five positions do and need, and what beats what.")
+    lists = "".join(f"<h2>{head}</h2><ul>" + "".join(
+        f"<li>{_link(f'/tactics/{t['id']}', t['name'], lang)}{'：' if zh else ': '}{html.escape(t['tag'])}</li>" for t in book[side]) + "</ul>"
+        for side, head in (("offense", "进攻战术" if zh else "Offenses"), ("defense", "防守战术" if zh else "Defenses")))
+    counters = _link("/tactics/counters", "克制关系：10 种进攻对 10 种防守" if zh else "What beats what: ten offenses against ten defenses", lang)
+    body = (f"<header><h1>{'战术实验室' if zh else 'Tactics Lab'}</h1>{_nav(lang)}</header>"
+            f"<main><p>{html.escape(desc)}</p>{lists}<p>{counters}</p></main>")
+    return Page(200, title, desc, "/tactics", body=body)
+
+
+def tactic(lang: str, tactic_id: str, book: dict, season: str | None = None, fits: list[list[dict]] | None = None) -> Page:
+    """One offense or defense. fits: for each position the players who come closest to it that season."""
+    zh = lang == "zh"
+    e, colon, dot = html.escape, "：" if zh else ": ", "。" if zh else ". "
+    t = next(t for side in ("offense", "defense") for t in book[side] if t["id"] == tactic_id)
+    offense, name = t["side"] == "offense", t["name"]
+    title = (f"{name}（{t['name_en']}）：跑位、变种、五个位置和克制关系 · {SITE_NAME}" if zh else
+             f"{name} explained: how the {'offense' if offense else 'defense'} works, roles and what beats it · {SITE_NAME}")
+    desc = _lead(f"{t['tag']}{dot}{t['intro']}")
+    attrs = {k: a["name"] for k, a in book["attributes"].items()}
+
+    def names(keys: list[str]) -> str:
+        return ("、" if zh else ", ").join(attrs[k] for k in keys)
+
+    roles = ""
+    for i, r in enumerate(t["roles"]):
+        like = (fits or [[]] * 5)[i]
+        roles += (f"<li><h3>{e(r['title'])}</h3><p>{e(r['job'])}{dot}{'必备' if zh else 'Must have'}{colon}{e(names(r['must']))}{dot}"
+                  f"{'加分' if zh else 'Nice to have'}{colon}{e(names(r['plus']))}</p>"
+                  + (f"<p>{f'{season} 赛季数据里最像' if zh else f'Closest by {season} numbers'}{colon}"
+                     + ", ".join(_link(f"/players/{p['player_id']}", player_name(p["name"], lang), lang) for p in like) + "</p>" if like else "")
+                  + "</li>")
+    steps = "".join(f"<li>{e(s['text'])}</li>" for s in t["steps"])
+    variants = "".join(f"<li><b>{e(v['name'])}</b>{f'（{e(v['name_en'])}）' if zh else ''}{colon}{e(v['text'])}</li>" for v in t["variants"])
+    others = book["defense" if offense else "offense"]
+    cells = [(o, book["counters"][t["id"]][o["id"]] if offense else book["counters"][o["id"]][t["id"]]) for o in others]
+    versus = "".join(f"<li>{_link(f'/tactics/{o['id']}', o['name'], lang)}{colon}{e(book['verdicts'][str(c['score'])])}{dot}{e(c['why'])}</li>" for o, c in cells)
+    body = (f"<header><h1>{e(name)}{f'（{e(t['name_en'])}）' if zh else ''}</h1>{_nav(lang)}</header><main><p><b>{e(t['tag'])}</b></p><p>{e(t['intro'])}</p>"
+            f"<ul><li>{'适合' if zh else 'Works when'}{colon}{e(t['good'])}</li><li>{'怕' if zh else 'Fails when'}{colon}{e(t['bad'])}</li>"
+            f"<li>{'代表' if zh else 'Seen in'}{colon}{e(t['rep'])}</li></ul>"
+            f"<h2>{'怎么跑' if zh else 'How it runs'}</h2><ol>{steps}</ol><h2>{'变种' if zh else 'Variants'}</h2><ul>{variants}</ul>"
+            f"<h2>{'五个位置' if zh else 'The five positions'}</h2><ol>{roles}</ol>"
+            f"<h2>{('碰上各种防守' if offense else '碰上各种进攻') if zh else ('Against each defense' if offense else 'Against each offense')}</h2>"
+            f"<ul>{versus}</ul><p>{html.escape(book['note'])}</p></main>")
+    return Page(200, title, desc, f"/tactics/{tactic_id}", body=body,
+                jsonld={"@type": "WebPage", "name": title.rsplit(" · ", 1)[0], "description": desc,
+                        "url": f"/tactics/{tactic_id}", "publisher": ORGANIZATION},
+                crumbs=_crumbs(lang, "/tactics", "战术实验室", "Tactics Lab", f"/tactics/{tactic_id}", name))
+
+
+def tactic_counters(lang: str, book: dict) -> Page:
+    """/tactics/counters: the ten-by-ten table, for a crawler as one list per offense."""
+    zh = lang == "zh"
+    head = "进攻和防守战术的克制关系" if zh else "Which defense beats which offense"
+    desc = ("10 种进攻对 10 种防守，每一对谁占便宜、为什么：挡拆怎么破沉退，联防怕什么，谁能破夹击。" if zh else
+            "Ten offenses against ten defenses: who has the edge in each matchup and why. What beats drop coverage, "
+            "what a zone fears and how to punish a trap.")
+    colon, dot = "：" if zh else ": ", "。" if zh else ". "
+    lists = "".join(f"<h2>{_link(f'/tactics/{o['id']}', o['name'], lang)}</h2><ul>" + "".join(
+        f"<li>{html.escape(d['name'])}{colon}{html.escape(book['verdicts'][str(c['score'])])}{dot}{html.escape(c['why'])}</li>"
+        for d in book["defense"] for c in [book["counters"][o["id"]][d["id"]]]) + "</ul>" for o in book["offense"])
+    body = f"<header><h1>{head}</h1>{_nav(lang)}</header><main><p>{html.escape(desc)}</p><p>{html.escape(book['note'])}</p>{lists}</main>"
+    return Page(200, f"{head} · {SITE_NAME}", desc, "/tactics/counters", body=body,
+                crumbs=_crumbs(lang, "/tactics", "战术实验室", "Tactics Lab", "/tactics/counters", "克制关系" if zh else "What beats what"))
 
 
 def roster(lang: str, season: str, players: list[dict], explicit_season: bool) -> Page:
@@ -1123,6 +1202,11 @@ graded on what was published before each game. Pages are in English; add ?lang=z
 - Team pages ({base}/teams/<abbreviation>, e.g. {base}/teams/OKC): roster, ratings and schedule
 - [Rankings]({base}/rankings): conference standings and player rating rankings
 - [Role Lab]({base}/roles): the 7 offensive and 4 defensive archetypes and who comes closest to each
+
+## Tactics
+
+- [Tactics Lab]({base}/tactics): ten offenses and ten defenses explained, with a page each ({base}/tactics/horns, {base}/tactics/2-3-zone): how it runs, variants, what all five positions do and need, and the NBA players who fit
+- [Which defense beats which offense]({base}/tactics/counters): who has the edge, and why, in each of the 100 matchups (basketball judgment, not game data)
 
 ## Optional
 

@@ -127,6 +127,20 @@ run after `init-db` with the raw data loaded:
 .venv/bin/python -c 'from ballstats import db, tactics; tactics.refresh(db.connect())'
 ```
 
+### Tactics Lab
+
+`/tactics` explains ten offenses and ten defenses: a step-by-step diagram, variants, what each of the five positions
+does and needs, and what beats what. Each has its own page (`/tactics/horns`); `/tactics/counters` is the 10x10 table.
+
+All of it is in `ballstats/playbook.json`, in Chinese and English side by side, and served by `/api/tactics`. To add or
+change a tactic, edit that file: positions are in feet from the basket, `x` to the right and `y` toward half court
+(`ballstats/playbook.py` describes the fields, `tests/test_playbook.py` checks them). The counter scores are basketball
+judgment, not computed from games, and the page says so.
+
+The players listed as closest to a position are computed (`/api/tactics/fits`, cached for an hour): rotation players
+(500+ minutes, 24+ a game) of the right height, ranked by how far their stats behind the needed attributes are above the
+average, with their offensive or defensive rating as a smaller part. Early in a season it uses the season before.
+
 ### SEO
 
 The app renders in the browser, so the API fills `index.html` per route (`ballstats/seo.py`): title,

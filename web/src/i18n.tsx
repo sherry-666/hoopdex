@@ -7,6 +7,21 @@ export type Lang = "zh" | "en";
 const UI_EN: Record<string, string> = {
   // privacy policy (its text comes from the API in both languages)
   "隐私政策": "Privacy Policy", "广告": "Advertisement",
+  // tactics lab (its tactics come from the API in both languages)
+  "战术实验室": "Tactics Lab", "选择内容": "Choose a view", "选择战术": "Choose a tactic", "选择步骤": "Choose a step",
+  "20 套攻防体系：怎么跑，每个位置干什么、要什么本事，谁克谁。": "20 systems: how each one runs, what every position does and needs, and what beats what.",
+  "进攻战术": "Offenses", "防守战术": "Defenses", "跑位图": "The play", "变种": "Variants",
+  "适合": "Works when", "怕": "Fails when", "代表": "Seen in", "五个位置": "The five positions", "点号码，在图上只看这个人。": "Pick a number to follow that player on the court. ",
+  "“数据里最像”按 {season} 赛季数据和必备属性选出。": "\"Closest by the numbers\" compares each player's {season} stats with what the position needs.",
+  "必备": "Must have", "加分": "Nice to have", "数据里最像": "Closest by the numbers", "每项能力看的是什么数据": "The stats behind each skill",
+  "起始站位": "Starting spots", "起始站位。黄圈是这套防守让出来的地方": "Starting spots. The yellow circles are what this defense gives up",
+  "站位": "Start", "第 {n} 步": "Step {n}", "播放": "Play", "暂停": "Pause",
+  "跑动": "Cut", "运球": "Dribble", "传球": "Pass", "掩护": "Screen", "让出来的地方": "Open spot",
+  "打得动这些防守": "Beats these defenses", "碰到这些防守要小心": "Watch out for these defenses", "克得住这些进攻": "Stops these offenses", "碰到这些进攻要小心": "Watch out for these offenses",
+  "没有明显占便宜的对手，全看执行。": "No clear edge over anyone. It all comes down to execution.", "没有明显吃亏的对手，全看执行。": "No clear weakness against anyone. It all comes down to execution.",
+  "大优": "Big edge", "小优": "Slight edge", "还有 {n} 个，看完整的克制表": "{n} more in the full table",
+  "这一格怎么看": "This matchup", "看进攻跑位": "See the play", "看防守站位": "See the setup", "克制表": "The table", "进攻 \\ 防守": "Offense \\ defense",
+  "{offense} 对 {defense}：{verdict}": "{offense} against {defense}: {verdict}",
   // notifications
   "通知": "Notifications", "开启通知": "Get notifications", "通知已开启": "Notifications on", "关闭通知": "Turn off",
   "每天一条：焦点比赛的 AI 预测和胜率": "One a day: the top game's AI pick and win probability",

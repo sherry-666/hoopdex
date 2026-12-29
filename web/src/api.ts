@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import type { Playbook } from "./tacticsLab";
 
 export type Side = "offense" | "defense";
 export const SIDE_LABEL: Record<Side, string> = { offense: "进攻", defense: "防守" };
@@ -220,6 +221,12 @@ export interface RoleMatchupView {
   meta: { season: string; n_pairs: number; n_poss: number; mean_ppp: number; p_value: number | null; season_corr: number | null }[];
   offense: { type_id: number; name: string | null }[]; defense: { type_id: number; name: string | null }[];
 }
+// The Tactics Lab (ballstats/playbook.py): its text and diagrams, and the players who fit each position.
+export const usePlaybook = (lang: "zh" | "en") =>
+  useQuery({ queryKey: ["tactics", lang], queryFn: () => get<Playbook>(`/api/tactics?lang=${lang}`), staleTime: Infinity });
+export interface TacticFits { season: string; fits: Record<string, { player_id: number; name: string }[][]> }
+export const useTacticFits = () => useQuery({ queryKey: ["tactic-fits"], queryFn: () => get<TacticFits>("/api/tactics/fits") });
+
 export const useRoleMatchups = () => useQuery({ queryKey: ["role-matchups"], queryFn: () => get<RoleMatchupView>("/api/roles/matchups") });
 
 export interface RoleSynergyView {

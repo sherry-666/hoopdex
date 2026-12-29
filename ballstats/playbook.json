@@ -1,0 +1,2128 @@
+{
+ "attributes": {
+  "three": {
+   "name": {"zh": "三分投射", "en": "Three-point shooting"},
+   "tip": {"zh": "三分命中率和出手量", "en": "Three-point percentage and attempts"},
+   "stats": {"fg3_pct": 1, "fg3a_36": 1}
+  },
+  "catch": {
+   "name": {"zh": "定点三分", "en": "Spot-up three"},
+   "tip": {"zh": "接球即投占比和三分命中率", "en": "Share of catch-and-shoot attempts and three-point percentage"},
+   "stats": {"cs_fga_share": 1, "fg3_pct": 1, "shot_corner3": 0.4}
+  },
+  "move": {
+   "name": {"zh": "跑动接投", "en": "Shooting on the move"},
+   "tip": {"zh": "绕掩护、接手递手的回合占比", "en": "Share of possessions off screens and handoffs"},
+   "stats": {"off_pt_OffScreen": 1, "off_pt_Handoff": 0.6, "fg3_pct": 0.4}
+  },
+  "pullup": {
+   "name": {"zh": "急停跳投", "en": "Pull-up jumper"},
+   "tip": {"zh": "急停出手占比和得分量", "en": "Share of pull-up attempts and scoring"},
+   "stats": {"pullup_fga_share": 1, "pts_36": 0.8, "ts_pct": 0.5}
+  },
+  "drive": {"name": {"zh": "突破", "en": "Driving"}, "tip": {"zh": "每 36 分钟突破次数", "en": "Drives per 36 minutes"}, "stats": {"drives_36": 1}},
+  "finish": {
+   "name": {"zh": "篮下终结", "en": "Rim finishing"},
+   "tip": {"zh": "篮下出手占比和真实命中率", "en": "Share of shots at the rim and true shooting"},
+   "stats": {"shot_rim": 1, "ts_pct": 1}
+  },
+  "foul": {"name": {"zh": "造犯规", "en": "Drawing fouls"}, "tip": {"zh": "罚球出手比", "en": "Free throw rate"}, "stats": {"fta_rate": 1}},
+  "pass": {"name": {"zh": "传球组织", "en": "Playmaking"}, "tip": {"zh": "助攻率", "en": "Assist percentage"}, "stats": {"ast_pct": 1}},
+  "iso": {
+   "name": {"zh": "持球单打", "en": "One-on-one scoring"},
+   "tip": {"zh": "单打回合占比和得分量", "en": "Share of isolation possessions and scoring"},
+   "stats": {"off_pt_Isolation": 1, "pts_36": 0.6}
+  },
+  "post": {
+   "name": {"zh": "低位背身", "en": "Post game"},
+   "tip": {"zh": "背身回合占比", "en": "Share of post-up possessions"},
+   "stats": {"off_pt_Postup": 1, "post_touch_share": 0.5}
+  },
+  "hub": {
+   "name": {"zh": "高位策应", "en": "High-post passing"},
+   "tip": {"zh": "肘区触球占比加助攻率", "en": "Share of elbow touches plus assist percentage"},
+   "stats": {"elbow_touch_share": 1, "ast_pct": 1}
+  },
+  "screen": {"name": {"zh": "掩护质量", "en": "Screen setting"}, "tip": {"zh": "每 36 分钟掩护助攻", "en": "Screen assists per 36 minutes"}, "stats": {"screen_ast_36": 1}},
+  "roll": {"name": {"zh": "顺下", "en": "Rolling"}, "tip": {"zh": "顺下回合占比", "en": "Share of possessions as the roll man"}, "stats": {"off_pt_PRRollman": 1}},
+  "cut": {"name": {"zh": "空切", "en": "Cutting"}, "tip": {"zh": "空切回合占比", "en": "Share of possessions on cuts"}, "stats": {"off_pt_Cut": 1}},
+  "oreb": {"name": {"zh": "前场篮板", "en": "Offensive rebounding"}, "tip": {"zh": "前场篮板率", "en": "Offensive rebound percentage"}, "stats": {"oreb_pct": 1}},
+  "run": {"name": {"zh": "转换推进", "en": "Transition"}, "tip": {"zh": "转换回合占比", "en": "Share of possessions in transition"}, "stats": {"off_pt_Transition": 1}},
+  "poa": {
+   "name": {"zh": "外线单防", "en": "On-ball defense"},
+   "tip": {"zh": "守持球人和封三分的占比、抢断", "en": "Share of possessions guarding ball handlers and contesting threes, and steals"},
+   "stats": {"def_pt_PRBallHandler": 0.6, "stl_36": 0.6, "contest3_share": 0.4}
+  },
+  "speed": {"name": {"zh": "移动速度", "en": "Speed"}, "tip": {"zh": "防守平均速度", "en": "Average speed on defense"}, "stats": {"speed_def": 1}},
+  "hands": {"name": {"zh": "抢断干扰", "en": "Active hands"}, "tip": {"zh": "抢断和干扰球", "en": "Steals and deflections"}, "stats": {"stl_36": 1, "deflections_36": 1}},
+  "closeout": {
+   "name": {"zh": "封堵三分", "en": "Closeouts"},
+   "tip": {"zh": "干扰三分的次数占比", "en": "Share of contests on threes"},
+   "stats": {"contest3_share": 1, "contests_36": 0.4}
+  },
+  "switch": {
+   "name": {"zh": "换防能力", "en": "Switchability"},
+   "tip": {"zh": "身高、速度、干扰球的综合", "en": "Height, speed and deflections combined"},
+   "stats": {"height_cm": 0.7, "speed_def": 0.7, "deflections_36": 0.7}
+  },
+  "rim": {
+   "name": {"zh": "护框", "en": "Rim protection"},
+   "tip": {"zh": "盖帽和篮下防守次数", "en": "Blocks and shots defended at the rim"},
+   "stats": {"blk_36": 1, "rim_dfga_36": 0.6}
+  },
+  "dreb": {"name": {"zh": "后场篮板", "en": "Defensive rebounding"}, "tip": {"zh": "后场篮板率", "en": "Defensive rebound percentage"}, "stats": {"dreb_pct": 1}},
+  "size": {"name": {"zh": "身高体型", "en": "Size"}, "tip": {"zh": "身高和体重", "en": "Height and weight"}, "stats": {"height_cm": 1, "weight_kg": 0.4}},
+  "charge": {
+   "name": {"zh": "协防到位", "en": "Help defense"},
+   "tip": {"zh": "造进攻犯规和干扰出手", "en": "Charges drawn and shots contested"},
+   "stats": {"charges_36": 1, "contests_36": 0.5}
+  }
+ },
+ "offense": [
+  {
+   "id": "pick-and-roll",
+   "name": {"zh": "高位挡拆", "en": "Spread Pick-and-Roll"},
+   "kind": {"zh": "核心打法", "en": "Core action"},
+   "tag": {"zh": "一个掩护，逼两个人做选择", "en": "One screen, two defenders with a choice to make"},
+   "intro": {
+    "zh": "中锋上到弧顶给持球人挡一下，然后往篮下顺。另外三人站开，谁来帮忙就把球给谁盯的人。它是现在 NBA 用得最多的进攻起手。",
+    "en": "The center steps up to the top of the arc, screens for the ball handler and rolls to the rim. The other three spread out, and whoever sends help leaves an open shooter. It starts more NBA possessions than anything else."
+   },
+   "good": {"zh": "有一个能投能传的持球人，加一个跑得动的中锋。", "en": "You have a handler who can both shoot and pass, and a center who runs."},
+   "bad": {"zh": "持球人不会急停跳投，或者底角站着不会投的人。", "en": "The handler can't hit a pull-up, or a non-shooter is parked in the corner."},
+   "rep": {"zh": "利拉德时期的开拓者、特雷·杨时期的老鹰", "en": "Damian Lillard's Trail Blazers, Trae Young's Hawks"},
+   "variants": [
+    {
+     "name": {"zh": "西班牙挡拆", "en": "Spain PnR"},
+     "text": {"zh": "顺下的同时，一名射手去背后挡住护框人，专破沉退。", "en": "As the big rolls, a shooter back-screens the rim protector. Made to beat drop coverage."}
+    },
+    {
+     "name": {"zh": "空侧挡拆", "en": "Empty-side PnR"},
+     "text": {"zh": "把一侧底角清空再打，协防人要跑更远。", "en": "One corner is emptied first, so the help has farther to come."}
+    },
+    {
+     "name": {"zh": "短顺下", "en": "Short Roll"},
+     "text": {"zh": "掩护人停在罚球线接球，打 4 打 3，专破夹击。", "en": "The screener stops at the free-throw line, catches and plays 4-on-3. The answer to a trap."}
+    },
+    {"name": {"zh": "挡拆外弹", "en": "Pick-and-Pop"}, "text": {"zh": "掩护人不下顺，退到三分线外接球。", "en": "The screener pops behind the arc for a jumper."}}
+   ],
+   "roles": [
+    {
+     "title": {"zh": "持球大脑", "en": "Lead handler"},
+     "job": {"zh": "借掩护突破，读协防人再决定投、传还是吊", "en": "Turns the corner, reads the help defender, then shoots, passes or lobs"},
+     "must": ["pullup", "pass"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "底角射手", "en": "Corner shooter"},
+     "job": {"zh": "站住底角，协防人一收就出手", "en": "Holds the corner and lets it fly the moment the help sinks in"},
+     "must": ["catch"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "底角射手", "en": "Corner shooter"},
+     "job": {"zh": "另一侧底角，拉开禁区", "en": "The other corner, there to stretch the lane open"},
+     "must": ["catch"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "侧翼接应", "en": "Wing outlet"},
+     "job": {"zh": "上提到 45 度，接转移球再攻一次", "en": "Lifts to the wing, takes the swing pass and attacks again"},
+     "must": ["catch"],
+     "plus": ["pass"]
+    },
+    {
+     "title": {"zh": "掩护顺下", "en": "Screen-and-roll big"},
+     "job": {"zh": "掩护要实，转身要快，接高球能完成", "en": "Sets it solid, turns fast and finishes the lob"},
+     "must": ["roll", "screen"],
+     "plus": ["finish"]
+    }
+   ],
+   "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [6, 16]},
+   "ball": 1,
+   "steps": [
+    {"text": {"zh": "5 号上提到弧顶，给 1 号做掩护", "en": "The 5 comes up to screen for the 1 at the top"}, "moves": {"5": ["screen", 4, 25]}},
+    {
+     "text": {"zh": "1 号借掩护向右突破，5 号转身顺下", "en": "The 1 drives right off the screen while the 5 rolls"},
+     "moves": {"1": ["dribble", 11, 15], "5": ["cut", 2, 6]}
+    },
+    {
+     "text": {"zh": "左侧底角的人收进来挡顺下，球甩给空出来的 2 号", "en": "The left corner defender tags the roller, so the ball goes to the open 2"},
+     "moves": {"4": ["cut", -14, 23]},
+     "passes": [[1, 2]],
+     "shot": 2
+    }
+   ]
+  },
+  {
+   "id": "delay",
+   "name": {"zh": "中锋弧顶发牌", "en": "Delay / Five-out Hub"},
+   "kind": {"zh": "枢纽打法", "en": "Hub action"},
+   "tag": {"zh": "让最高的人当传球手", "en": "Make the tallest player the passer"},
+   "intro": {
+    "zh": "五个人都站在三分线外，球先交给弧顶的中锋。其他人围着他跑掩护、手递手和反跑，由中锋挑最空的那个人传。对方的护框人被拉出禁区，篮下就没人了。",
+    "en": "All five start outside the arc and the ball goes to the center at the top. Everyone else runs screens, handoffs and backdoor cuts around the big, who picks out the open one. The rim protector is pulled out of the lane, so nobody is home at the basket."
+   },
+   "good": {"zh": "有一个会传球、最好还能投三分的中锋。", "en": "Your center can pass, ideally with a three-point shot."},
+   "bad": {"zh": "中锋不敢投也不会传，对方就缩在禁区里等。", "en": "Your center won't shoot and can't pass, so the defense just waits in the paint."},
+   "rep": {"zh": "约基奇的掘金、萨博尼斯的国王", "en": "Nikola Jokić's Nuggets, Domantas Sabonis's Kings"},
+   "variants": [
+    {
+     "name": {"zh": "芝加哥", "en": "Chicago / Zoom"},
+     "text": {"zh": "射手先绕一个下掩护，再接中锋的手递手，连过两道。", "en": "A shooter comes off a down screen straight into a handoff from the center: two screens in a row."}
+    },
+    {
+     "name": {"zh": "手递手反跑", "en": "DHO Keep"},
+     "text": {"zh": "假装去接球，防守一抢前就切身后。", "en": "Fake going to get the ball, then cut behind the defender who jumps the handoff."}
+    },
+    {
+     "name": {"zh": "高位肘区", "en": "Elbow Hub"},
+     "text": {"zh": "中锋站到罚球线肘区发牌，更适合不投三分的人。", "en": "The center works from the elbow instead. Better for a big without a three."}
+    },
+    {
+     "name": {"zh": "五外突分", "en": "Five-out Drive"},
+     "text": {"zh": "没人护框时，任何人都可以直接突进去再分。", "en": "With nobody guarding the rim, anyone can put it on the floor and kick it out."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "反跑诱饵", "en": "Backdoor decoy"},
+     "job": {"zh": "把球交给中锋后立刻空切，拖走一名协防人", "en": "Gives the ball to the center and cuts at once, dragging a helper along"},
+     "must": ["cut"],
+     "plus": ["three", "pass"]
+    },
+    {
+     "title": {"zh": "绕掩护射手", "en": "Movement shooter"},
+     "job": {"zh": "连续绕掩护接手递手，接球就能投或突", "en": "Comes off one screen after another into the handoff, ready to shoot or drive"},
+     "must": ["move", "three"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "弱侧射手", "en": "Weak-side shooter"},
+     "job": {"zh": "钉在底角，让对方不敢收缩", "en": "Stays in the corner so the defense can't shrink the floor"},
+     "must": ["catch"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "下掩护人", "en": "Down screener"},
+     "job": {"zh": "给射手做下掩护，再外弹或顺下", "en": "Frees the shooter, then pops or rolls"},
+     "must": ["screen", "three"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "弧顶发牌人", "en": "Hub at the top"},
+     "job": {"zh": "持球看全场，手递手、击地、高吊都要会", "en": "Sees the whole floor: handoffs, bounce passes and lobs"},
+     "must": ["hub", "pass"],
+     "plus": ["three", "screen"]
+    }
+   ],
+   "players": {"1": [-11, 26], "2": [23, 2], "3": [-23, 2], "4": [19, 16], "5": [3, 26]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "后卫先把球交给弧顶的 5 号，对方中锋被拉出禁区", "en": "The guard feeds the 5 at the top, and the other center has to leave the paint"},
+     "passes": [[1, 5]]
+    },
+    {
+     "text": {"zh": "4 号去底角给 2 号做下掩护；1 号在弱侧反跑", "en": "The 4 sets a down screen for the 2 in the corner; the 1 cuts backdoor on the weak side"},
+     "moves": {"1": ["cut", -6, 5], "4": ["screen", 20, 7]}
+    },
+    {"text": {"zh": "2 号绕掩护上来，接 5 号手递手", "en": "The 2 curls up and takes the handoff from the 5"}, "moves": {"2": ["cut", 9, 22]}, "passes": [[5, 2]]},
+    {
+     "text": {"zh": "2 号顺势冲框，5 号跟着顺下，二选一", "en": "The 2 turns downhill and the 5 rolls behind: pick one"},
+     "moves": {"1": ["cut", -21, 11], "2": ["dribble", 7, 9], "5": ["cut", -5, 10]},
+     "shot": 2
+    }
+   ]
+  },
+  {
+   "id": "horns",
+   "name": {"zh": "牛角", "en": "Horns"},
+   "kind": {"zh": "起手阵型", "en": "Set"},
+   "tag": {"zh": "左右两个掩护，防守猜不到走哪边", "en": "A screen on each side, and the defense has to guess"},
+   "intro": {
+    "zh": "两个大个子站在罚球线两侧，像一对牛角；两名射手落底角。持球人往左往右都有掩护，从同一个站位能接出十几种打法，所以几乎每支球队的战术本里都有它。",
+    "en": "Two bigs stand at the elbows like a pair of horns, with shooters in both corners. The handler has a screen either way, and a dozen plays start from the same look. That's why nearly every team has it in the playbook."
+   },
+   "good": {"zh": "两个大个子一个会顺下、一个会外弹或传球。", "en": "One big rolls and the other can pop or pass."},
+   "bad": {"zh": "两个大个子都不能投，禁区会被堵死。", "en": "Neither big can shoot, so the lane stays packed."},
+   "rep": {"zh": "NBA 通用起手，几乎每队都有", "en": "A standard NBA set; nearly every team runs it"},
+   "variants": [
+    {
+     "name": {"zh": "牛角外弹", "en": "Horns Flare"},
+     "text": {"zh": "一个大个子给另一个做反掩护，弹到侧翼投三分。", "en": "One big sets a flare screen for the other, who drifts to the wing for a three."}
+    },
+    {
+     "name": {"zh": "连续掩护", "en": "Horns Twist"},
+     "text": {"zh": "先走左边再立刻折回右边，连吃两个掩护。", "en": "Go left off one screen, then snap straight back right off the second."}
+    },
+    {
+     "name": {"zh": "肘区发牌", "en": "Horns Elbow"},
+     "text": {"zh": "球传到肘区，两个后卫互相掩护后切出来。", "en": "The ball goes to the elbow while the guards screen for each other and pop out."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "选边的人", "en": "The decision maker"},
+     "job": {"zh": "在弧顶选一侧突破，看弹还是顺", "en": "Picks a side at the top, then reads the pop and the roll"},
+     "must": ["pullup", "pass"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "底角射手", "en": "Corner shooter"},
+     "job": {"zh": "拉开空间，协防人一动就投", "en": "Stretches the floor and shoots when the help moves"},
+     "must": ["catch"],
+     "plus": ["move"]
+    },
+    {
+     "title": {"zh": "底角射手", "en": "Corner shooter"},
+     "job": {"zh": "同上，也负责后撤保护", "en": "Same job, plus getting back on defense"},
+     "must": ["catch"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "外弹大个", "en": "Popping big"},
+     "job": {"zh": "掩护后弹到三分线外，能投也能继续传", "en": "Screens and pops behind the arc to shoot or keep the ball moving"},
+     "must": ["three", "screen"],
+     "plus": ["pass"]
+    },
+    {
+     "title": {"zh": "顺下大个", "en": "Rolling big"},
+     "job": {"zh": "掩护后直奔篮下，吸引护框人", "en": "Screens and dives, taking the rim protector along"},
+     "must": ["roll", "screen"],
+     "plus": ["finish"]
+    }
+   ],
+   "players": {"1": [0, 29], "2": [-23, 2], "3": [23, 2], "4": [-8, 15], "5": [8, 15]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "4、5 号同时上提，站到 1 号两侧", "en": "The 4 and 5 step up together, one on each side of the 1"},
+     "moves": {"4": ["screen", -4, 25], "5": ["screen", 4, 25]}
+    },
+    {
+     "text": {"zh": "1 号选右路，借 5 号的掩护突破；5 号顺下，4 号外弹", "en": "The 1 goes right off the 5's screen; the 5 rolls and the 4 pops"},
+     "moves": {"1": ["dribble", 13, 16], "4": ["cut", -9, 26], "5": ["cut", 4, 5]}
+    },
+    {"text": {"zh": "防守都去照顾顺下，弹出去的 4 号空了", "en": "Everyone chases the roll, and the 4 is alone at the top"}, "passes": [[1, 4]], "shot": 4}
+   ]
+  },
+  {
+   "id": "triangle-offense",
+   "name": {"zh": "三角进攻", "en": "Triangle Offense"},
+   "kind": {"zh": "整套体系", "en": "Full system"},
+   "tag": {"zh": "没有固定剧本，球到哪里读到哪里", "en": "No script: read whatever the ball shows you"},
+   "intro": {
+    "zh": "强侧三个人站成一个三角形：底角、侧翼、低位；弱侧两人打配合。每次传球后，下一步由防守的站位决定，五个人都要会读。学起来慢，但很难被提前准备。",
+    "en": "Three players on the strong side form a triangle of corner, wing and post, while the other two play a two-man game on the weak side. After every pass the defense decides what comes next, so all five have to read the game. It is slow to learn and hard to scout."
+   },
+   "good": {"zh": "全队传球好、磨合时间长，低位和肘区有人能得分。", "en": "The whole team passes, has time together, and can score from the post and the elbow."},
+   "bad": {"zh": "磨合少，或三分出手太少跟不上现代节奏。", "en": "The group is new, or takes too few threes for today's game."},
+   "rep": {"zh": "菲尔·杰克逊的公牛和湖人", "en": "Phil Jackson's Bulls and Lakers"},
+   "variants": [
+    {
+     "name": {"zh": "低位分切", "en": "Post Split"},
+     "text": {"zh": "球进低位后，侧翼和底角交叉切入。", "en": "The ball goes into the post, and the wing and corner split off each other."}
+    },
+    {
+     "name": {"zh": "弱侧二人", "en": "Pinch Post"},
+     "text": {"zh": "转移到弱侧肘区，两个人打手递手或单打。", "en": "Swing it to the weak-side elbow for a handoff or an isolation between two players."}
+    },
+    {
+     "name": {"zh": "反跑解围", "en": "Backdoor Release"},
+     "text": {"zh": "传球线被抢，就从防守人身后切篮下。", "en": "If the passing lane is denied, cut behind the defender for a layup."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "传切后卫", "en": "Pass-and-cut guard"},
+     "job": {"zh": "传完就切到底角，补成三角", "en": "Passes, cuts to the corner and completes the triangle"},
+     "must": ["pass", "three"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "弱侧后卫", "en": "Weak-side guard"},
+     "job": {"zh": "在弧顶接转移，和肘区大个打二人配合", "en": "Takes the reversal up top and plays a two-man game with the elbow big"},
+     "must": ["three", "pullup"],
+     "plus": ["iso"]
+    },
+    {
+     "title": {"zh": "侧翼发起", "en": "Wing entry"},
+     "job": {"zh": "给低位喂球，喂完立刻切", "en": "Feeds the post and cuts right away"},
+     "must": ["pass", "cut"],
+     "plus": ["three"]
+    },
+    {
+     "title": {"zh": "肘区支点", "en": "Elbow anchor"},
+     "job": {"zh": "弱侧肘区接球，能投能传能单打", "en": "Catches at the weak-side elbow to shoot, pass or go one-on-one"},
+     "must": ["hub", "iso"],
+     "plus": ["pullup"]
+    },
+    {
+     "title": {"zh": "低位支点", "en": "Post anchor"},
+     "job": {"zh": "要得到位、扛得住人，还能把球传出来", "en": "Seals deep, holds position and passes back out"},
+     "must": ["post", "pass"],
+     "plus": ["oreb"]
+    }
+   ],
+   "players": {"1": [5, 28], "2": [-10, 25], "3": [20, 16], "4": [-9, 13], "5": [8, 4]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "1 号传给侧翼 3 号，自己切到底角，强侧三角成形", "en": "The 1 passes to the 3 on the wing and cuts to the corner: the triangle is set"},
+     "moves": {"1": ["cut", 23, 2], "2": ["cut", -3, 26]},
+     "passes": [[1, 3]]
+    },
+    {"text": {"zh": "球喂进低位 5 号，三个人都在一传距离内", "en": "The ball goes into the 5 in the post, with everyone one pass away"}, "passes": [[3, 5]]},
+    {
+     "text": {"zh": "3 号贴着 5 号切篮下，1 号补上侧翼", "en": "The 3 cuts off the 5 to the rim and the 1 fills the wing"},
+     "moves": {"1": ["cut", 20, 14], "3": ["cut", 1, 3]}
+    },
+    {
+     "text": {"zh": "没机会就转到弱侧，4 号和 2 号打二人配合", "en": "Nothing there? Swing it, and the 4 and 2 play the two-man game"},
+     "moves": {"2": ["cut", -13, 20], "3": ["cut", -21, 3]},
+     "passes": [[5, 4]],
+     "shot": 4
+    }
+   ]
+  },
+  {
+   "id": "princeton-offense",
+   "name": {"zh": "普林斯顿", "en": "Princeton Offense"},
+   "kind": {"zh": "整套体系", "en": "Full system"},
+   "tag": {"zh": "你敢抢传球线，我就切你身后", "en": "Jump the passing lane and we'll cut behind you"},
+   "intro": {
+    "zh": "中锋站高位当枢纽，禁区留空。所有人不停传球、互相背掩护，等防守人往前抢的那一下，从他身后反跑到篮下。节奏慢，靠耐心和传球。",
+    "en": "The center plays the high post as the hub and the paint stays empty. Everyone keeps passing and back-screening until a defender leans too far forward, then someone cuts behind him for a layup. It is slow, and it lives on patience and passing."
+   },
+   "good": {"zh": "个人能力不占优，但人人会传球、会空切。", "en": "You are outgunned on talent, but everyone can pass and cut."},
+   "bad": {
+    "zh": "对手缩在禁区不抢，反跑没有空间；需要足够的三分。",
+    "en": "The defense sits in the paint and denies nothing, so there is no room behind. You also need enough threes."
+   },
+   "rep": {"zh": "普林斯顿大学；2000 年代初的国王和篮网", "en": "Princeton University; the early-2000s Kings and Nets"},
+   "variants": [
+    {
+     "name": {"zh": "背掩护切入", "en": "Chin"},
+     "text": {"zh": "后卫传球后，借高位中锋的背掩护直接切篮下。", "en": "A guard passes, then cuts to the rim off a back screen from the high-post center."}
+    },
+    {
+     "name": {"zh": "中锋高位", "en": "Point Series"},
+     "text": {"zh": "球给高位中锋，两侧同时给反跑选择。", "en": "The ball goes to the center up high, with a backdoor read on both sides."}
+    },
+    {
+     "name": {"zh": "低位分切", "en": "Low Split"},
+     "text": {"zh": "球进低位，外线两人交叉切。", "en": "The ball goes into the low post and two perimeter players split."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "传切后卫", "en": "Pass-and-cut guard"},
+     "job": {"zh": "传球后借背掩护切入，失误要少", "en": "Passes, cuts off the back screen and doesn't turn it over"},
+     "must": ["pass", "cut"],
+     "plus": ["three"]
+    },
+    {
+     "title": {"zh": "转移后卫", "en": "Swing guard"},
+     "job": {"zh": "把球从一侧倒到另一侧，随时准备投", "en": "Moves the ball from one side to the other, always ready to shoot"},
+     "must": ["three", "pass"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "侧翼射手", "en": "Wing shooter"},
+     "job": {"zh": "拉到三分线外，逼防守人跟出来", "en": "Spaces past the arc to pull a defender out"},
+     "must": ["catch"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "反跑尖刀", "en": "Backdoor cutter"},
+     "job": {"zh": "看准防守人抢前的瞬间切身后", "en": "Goes the instant the defender overplays"},
+     "must": ["cut", "finish"],
+     "plus": ["three"]
+    },
+    {
+     "title": {"zh": "高位枢纽", "en": "High-post hub"},
+     "job": {"zh": "在高位传出击地球，也得能投", "en": "Threads bounce passes from the high post, and has to be able to shoot"},
+     "must": ["hub", "pass"],
+     "plus": ["three"]
+    }
+   ],
+   "players": {"1": [9, 26], "2": [-9, 26], "3": [20, 13], "4": [-20, 13], "5": [7, 14]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "1 号横传给 2 号，借 5 号的背掩护切篮下", "en": "The 1 passes across to the 2 and cuts to the rim off the 5's back screen"},
+     "moves": {"1": ["cut", 2, 4], "5": ["screen", 9, 18]},
+     "passes": [[1, 2]]
+    },
+    {
+     "text": {"zh": "没空当，5 号弹到弧顶接球当枢纽，1 号去底角", "en": "Not open? The 5 pops to the top as the hub and the 1 clears to the corner"},
+     "moves": {"1": ["cut", 23, 2], "2": ["cut", -10, 27], "5": ["cut", 5, 25]},
+     "passes": [[2, 5]]
+    },
+    {"text": {"zh": "4 号上提要球，防守人跟着抢前", "en": "The 4 steps up to ask for the ball, and the defender jumps the lane"}, "moves": {"4": ["cut", -19, 20]}},
+    {
+     "text": {"zh": "4 号突然折向身后反跑，5 号击地传到篮下", "en": "The 4 snaps backdoor and the 5 drops a bounce pass at the rim"},
+     "moves": {"2": ["cut", -20, 17], "4": ["cut", -3, 3]},
+     "passes": [[5, 4]],
+     "shot": 4
+    }
+   ]
+  },
+  {
+   "id": "seven-seconds-or-less",
+   "name": {"zh": "跑轰", "en": "Seven Seconds or Less"},
+   "kind": {"zh": "整套体系", "en": "Full system"},
+   "tag": {"zh": "防守站好之前，先把球投了", "en": "Shoot before the defense is set"},
+   "intro": {
+    "zh": "抢到篮板就往前跑：两翼跑底角，一个大个子冲篮下，另一个大个子在行进间给持球人做拖后掩护。目标是在进攻前七八秒出手，不给对方落位。",
+    "en": "Get the rebound and go: both wings sprint to the corners, one big dives to the rim, and the other sets a drag screen for the handler on the move. The aim is a shot in the first seven or eight seconds, before anyone is matched up."
+   },
+   "good": {"zh": "有推进快、传球好的控卫，和跑得动的射手。", "en": "You have a point guard who pushes and passes, and shooters who run."},
+   "bad": {"zh": "篮板抢不下来，或者投不进三分被对手反打。", "en": "You can't get the rebound, or the threes don't fall and the other team runs back at you."},
+   "rep": {"zh": "纳什、德安东尼的太阳", "en": "Steve Nash and Mike D'Antoni's Suns"},
+   "variants": [
+    {
+     "name": {"zh": "拖车挡拆", "en": "Drag Screen"},
+     "text": {"zh": "大个子跟进时直接做掩护，对方还在退防。", "en": "The trailing big screens straight away while the defense is still backpedaling."}
+    },
+    {
+     "name": {"zh": "双拖车", "en": "Double Drag"},
+     "text": {"zh": "两个大个子先后掩护，一个顺一个弹。", "en": "Two bigs screen one after the other: one rolls, one pops."}
+    },
+    {
+     "name": {"zh": "手枪", "en": "Pistol / 21"},
+     "text": {"zh": "边路后卫之间先来一个手递手，再接大个子掩护。", "en": "The guards open with a handoff on the sideline, then a big's screen follows."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "推进引擎", "en": "The engine"},
+     "job": {"zh": "接后场篮板就冲，三秒内过半场", "en": "Takes the outlet and goes, over half court within three seconds"},
+     "must": ["run", "pass"],
+     "plus": ["pullup"]
+    },
+    {
+     "title": {"zh": "右翼快下", "en": "Right lane"},
+     "job": {"zh": "沿边线直接跑到底角", "en": "Sprints the sideline to the corner"},
+     "must": ["run", "catch"],
+     "plus": ["finish"]
+    },
+    {
+     "title": {"zh": "左翼快下", "en": "Left lane"},
+     "job": {"zh": "跑另一侧底角，拉满宽度", "en": "Fills the other corner and stretches the floor to its full width"},
+     "must": ["run", "catch"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "拖车大个", "en": "Trailing big"},
+     "job": {"zh": "跟在后面，掩护或弹出三分", "en": "Follows the play to screen or pop for three"},
+     "must": ["three", "screen"],
+     "plus": ["run"]
+    },
+    {
+     "title": {"zh": "冲框大个", "en": "Rim runner"},
+     "job": {"zh": "直线冲篮下，带走护框人", "en": "Runs straight to the rim and takes the big defender along"},
+     "must": ["run", "roll"],
+     "plus": ["finish"]
+    }
+   ],
+   "players": {"1": [-4, 31], "2": [21, 18], "3": [-21, 18], "4": [9, 32], "5": [2, 21]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "2、3 号直接跑到两个底角，5 号冲篮下带走护框人", "en": "The 2 and 3 run to the corners and the 5 runs to the rim, taking the big with him"},
+     "moves": {"2": ["cut", 23, 2], "3": ["cut", -23, 2], "5": ["cut", -6, 3]}
+    },
+    {
+     "text": {"zh": "4 号跟进，不落位，直接给 1 号做拖车掩护", "en": "The 4 trails and screens for the 1 without stopping to set up"},
+     "moves": {"4": ["screen", 1, 27]}
+    },
+    {
+     "text": {"zh": "1 号冲起来过掩护，4 号弹到弧顶", "en": "The 1 comes off it at full speed and the 4 pops to the top"},
+     "moves": {"1": ["dribble", 10, 12], "4": ["cut", -6, 26]}
+    },
+    {
+     "text": {"zh": "防守还没站好：右底角协防一收，2 号出手", "en": "The defense still isn't set: the right corner helps and the 2 shoots"},
+     "passes": [[1, 2]],
+     "shot": 2
+    }
+   ]
+  },
+  {
+   "id": "split-cut-motion",
+   "name": {"zh": "动态传切", "en": "Split-Cut Motion"},
+   "kind": {"zh": "整套体系", "en": "Full system"},
+   "tag": {"zh": "最危险的人是没有球的人", "en": "The most dangerous man doesn't have the ball"},
+   "intro": {
+    "zh": "球给低位或高位的传球手，外线两名射手互相掩护、交叉切。防守人每次都要决定跟谁、换不换，慢半拍就是空位三分或篮下。",
+    "en": "The ball goes to a passer in the post or up high, and two shooters outside screen for each other and split. Every time, the defenders must decide who follows whom and whether to switch. Half a beat late is an open three or a layup."
+   },
+   "good": {"zh": "有顶级的跑动射手，全队出球都很快。", "en": "You have an elite shooter on the move and everyone gets rid of the ball quickly."},
+   "bad": {"zh": "射手被专人贴死，或传球手不敢出手。", "en": "The shooter has a full-time shadow, or the passer won't look at the rim."},
+   "rep": {"zh": "库里、科尔的勇士；2014 年的马刺", "en": "Stephen Curry and Steve Kerr's Warriors; the 2014 Spurs"},
+   "variants": [
+    {
+     "name": {"zh": "低位分切", "en": "Post Split"},
+     "text": {"zh": "球进低位，两名射手在外线互相掩护后分头跑。", "en": "The ball goes into the post, and two shooters screen for each other and split."}
+    },
+    {
+     "name": {"zh": "电梯门", "en": "Elevator"},
+     "text": {"zh": "射手从两个大个子中间穿过，门一关就出手。", "en": "The shooter runs between two bigs, who close the door behind him for the shot."}
+    },
+    {
+     "name": {"zh": "假掩护", "en": "Slip / Ghost"},
+     "text": {"zh": "掩护做到一半直接切走，专破换防。", "en": "Start to set the screen, then slip out of it. Made to beat switching."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "头号射手", "en": "Lead shooter"},
+     "job": {"zh": "没球时不停地跑，绕出来就投", "en": "Never stops moving off the ball, and shoots coming out of it"},
+     "must": ["move", "three"],
+     "plus": ["pullup"]
+    },
+    {
+     "title": {"zh": "二号射手", "en": "Second shooter"},
+     "job": {"zh": "给射手做掩护，再反向切", "en": "Screens for the shooter, then cuts the other way"},
+     "must": ["three", "move"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "弱侧换位", "en": "Weak-side mover"},
+     "job": {"zh": "在弱侧也保持跑动，拖住协防", "en": "Keeps moving on the far side to hold the help"},
+     "must": ["cut", "three"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "换位锋线", "en": "Interchange forward"},
+     "job": {"zh": "和 3 号互换，能接着突", "en": "Trades places with the 3 and attacks off the catch"},
+     "must": ["catch"],
+     "plus": ["cut", "pass"]
+    },
+    {
+     "title": {"zh": "低位传球手", "en": "Post passer"},
+     "job": {"zh": "背身拿球是为了看人，不是单打", "en": "Turns his back to see the floor, not to score"},
+     "must": ["hub", "pass"],
+     "plus": ["screen"]
+    }
+   ],
+   "players": {"1": [8, 27], "2": [20, 15], "3": [-10, 25], "4": [-22, 3], "5": [9, 5]},
+   "ball": 2,
+   "steps": [
+    {"text": {"zh": "2 号把球喂给低位的 5 号", "en": "The 2 feeds the 5 in the post"}, "passes": [[2, 5]]},
+    {
+     "text": {"zh": "2 号上来给 1 号做掩护，两人错身", "en": "The 2 comes up to screen for the 1 and they brush past each other"},
+     "moves": {"2": ["screen", 12, 24]}
+    },
+    {
+     "text": {"zh": "1 号绕出三分线，2 号反手切篮下，防守只能选一个", "en": "The 1 comes off behind the arc and the 2 cuts to the rim: the defense can only take one"},
+     "moves": {"1": ["cut", 21, 14], "2": ["cut", 1, 8], "3": ["cut", -22, 6], "4": ["cut", -13, 22]}
+    },
+    {"text": {"zh": "两个人都跟着 2 号走了，5 号传给外面的 1 号", "en": "Both defenders went with the 2, so the 5 finds the 1 outside"}, "passes": [[5, 1]], "shot": 1}
+   ]
+  },
+  {
+   "id": "isolation",
+   "name": {"zh": "拉开单打", "en": "Isolation"},
+   "kind": {"zh": "核心打法", "en": "Core action"},
+   "tag": {"zh": "找到最弱的那个人，然后清场", "en": "Find the weakest defender, then clear the floor"},
+   "intro": {
+    "zh": "先用一次掩护逼对方换防，让最弱的防守人来到主攻手面前，其他人全部拉到另一侧。看着简单，难的是逼出那个错位，和包夹来了之后传得准。",
+    "en": "First use a screen to force a switch, so that the weakest defender ends up on your best scorer. Everyone else clears to the other side. It looks simple. The hard parts are getting that matchup and passing well once the double comes."
+   },
+   "good": {"zh": "有一个谁都守不住的得分手，季后赛最后几分钟尤其有用。", "en": "You have a scorer nobody can guard, above all late in playoff games."},
+   "bad": {"zh": "对手能不换防，或者敢放你的射手投。", "en": "The defense doesn't have to switch, or dares your shooters to shoot."},
+   "rep": {"zh": "哈登时期的火箭", "en": "James Harden's Rockets"},
+   "variants": [
+    {
+     "name": {"zh": "错位追猎", "en": "Mismatch Hunting"},
+     "text": {"zh": "专挑最弱防守人盯的队友来做掩护。", "en": "Bring up whichever teammate the weakest defender is guarding to set the screen."}
+    },
+    {
+     "name": {"zh": "一四平站", "en": "1-4 Flat"},
+     "text": {"zh": "四个人贴着底线站，弧顶留给一个人。", "en": "Four players line up along the baseline and one has the top to himself."}
+    },
+    {
+     "name": {"zh": "肘区单打", "en": "Nail Iso"},
+     "text": {
+      "zh": "在罚球线正中接球，左右都能走，包夹从哪来也看得见。",
+      "en": "Catch in the middle of the free-throw line: go either way, and see the double wherever it comes from."
+     }
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "诱饵掩护", "en": "Bait screener"},
+     "job": {"zh": "把最弱的防守人带过来，再撤走", "en": "Drags the weakest defender into it, then gets out of the way"},
+     "must": ["screen", "three"],
+     "plus": ["pass"]
+    },
+    {
+     "title": {"zh": "弱侧底角", "en": "Weak-side corner"},
+     "job": {"zh": "站住不动，等包夹后的传球", "en": "Stands still and waits for the pass out of the double"},
+     "must": ["catch"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "主攻手", "en": "Main scorer"},
+     "job": {"zh": "一对一，三步之内解决；被夹要会传", "en": "One-on-one, done in three dribbles, and passes when doubled"},
+     "must": ["iso", "pullup"],
+     "plus": ["foul", "pass"]
+    },
+    {
+     "title": {"zh": "弱侧侧翼", "en": "Weak-side wing"},
+     "job": {"zh": "拉到最远的一侧，投得要准", "en": "Spaces as far away as possible and has to hit the shot"},
+     "must": ["catch"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "底线等人", "en": "Dunker spot"},
+     "job": {"zh": "躲在篮侧，护框人一上就接球扣", "en": "Hides beside the rim and finishes when the rim protector steps up"},
+     "must": ["finish"],
+     "plus": ["oreb", "roll"]
+    }
+   ],
+   "players": {"1": [-10, 26], "2": [-23, 2], "3": [8, 27], "4": [-20, 15], "5": [-9, 1]},
+   "ball": 3,
+   "steps": [
+    {
+     "text": {"zh": "叫最弱防守人盯的 1 号上来掩护，逼对方换防", "en": "Call up the 1, whose man is the weakest defender, to screen and force the switch"},
+     "moves": {"1": ["screen", 4, 26]}
+    },
+    {
+     "text": {"zh": "换防完成，1 号撤回弱侧，右边半场清空", "en": "They switch; the 1 leaves and the right side is empty"},
+     "moves": {"1": ["cut", -10, 26], "3": ["dribble", 13, 23]}
+    },
+    {"text": {"zh": "3 号一对一往里打，看护框人动不动", "en": "The 3 goes to work and watches whether the rim protector moves"}, "moves": {"3": ["dribble", 9, 10]}},
+    {"text": {"zh": "包夹从弱侧来，球横传到底角", "en": "The double comes from the weak side and the ball skips to the corner"}, "passes": [[3, 2]], "shot": 2}
+   ]
+  },
+  {
+   "id": "post-up",
+   "name": {"zh": "低位内外结合", "en": "Post-up Inside-Out"},
+   "kind": {"zh": "核心打法", "en": "Core action"},
+   "tag": {"zh": "先把球送到离篮筐最近的地方", "en": "Get the ball as close to the rim as you can first"},
+   "intro": {
+    "zh": "把球喂给低位的大个子，让他背身打。对方单防就得分，包夹就传给空出来的射手。节奏慢，但能造犯规、压住对手的篮板。",
+    "en": "Feed the big on the block and let him play with his back to the basket. Single coverage means a basket; a double means a kick-out to the open shooter. It is slow, but it draws fouls and keeps the other team off the glass."
+   },
+   "good": {"zh": "有一个单防守不住的大个子，外围有三名射手。", "en": "You have a big nobody can guard alone and three shooters around him."},
+   "bad": {"zh": "喂不进球，或者包夹里传不出来。", "en": "The entry pass won't go in, or nothing comes out of the double."},
+   "rep": {"zh": "奥拉朱旺的火箭、邓肯的马刺", "en": "Hakeem Olajuwon's Rockets, Tim Duncan's Spurs"},
+   "variants": [
+    {
+     "name": {"zh": "高低位", "en": "High-Low"},
+     "text": {"zh": "一个大个子在罚球线，直接往篮下吊给另一个。", "en": "One big at the free-throw line lobs it straight down to the other."}
+    },
+    {
+     "name": {"zh": "横掩护要位", "en": "Cross Screen"},
+     "text": {"zh": "弱侧大个子来挡一下，低位接球更深。", "en": "The far big comes across to screen, and the catch is deeper."}
+    },
+    {
+     "name": {"zh": "顺势要位", "en": "Duck-in"},
+     "text": {"zh": "弱侧转移时突然压进禁区要球。", "en": "As the ball swings to the weak side, the big steps into the lane and calls for it."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "弱侧转移", "en": "Weak-side mover"},
+     "job": {"zh": "把球倒到能喂球的一侧，再拉开", "en": "Gets the ball to the feeding side, then spaces out"},
+     "must": ["pass", "three"],
+     "plus": ["pullup"]
+    },
+    {
+     "title": {"zh": "弱侧射手", "en": "Weak-side shooter"},
+     "job": {"zh": "包夹大多从他这边来，球一到就投", "en": "The double usually leaves him; shoots on the catch"},
+     "must": ["catch"],
+     "plus": ["drive"]
+    },
+    {
+     "title": {"zh": "喂球侧翼", "en": "Entry wing"},
+     "job": {"zh": "喂进低位后换位，给包夹人出难题", "en": "Feeds the post, then relocates to make life hard for the doubler"},
+     "must": ["pass", "three"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "高位大个", "en": "High-post big"},
+     "job": {"zh": "横掩护后上提到罚球线，打高低位", "en": "Cross-screens, then lifts to the free-throw line for the high-low"},
+     "must": ["screen", "pullup"],
+     "plus": ["pass"]
+    },
+    {
+     "title": {"zh": "低位主攻", "en": "Post scorer"},
+     "job": {"zh": "要深位、能背身得分，也能读包夹", "en": "Gets deep position, scores with his back to the basket and reads the double"},
+     "must": ["post", "foul"],
+     "plus": ["pass", "oreb"]
+    }
+   ],
+   "players": {"1": [2, 28], "2": [-20, 13], "3": [20, 15], "4": [8, 4], "5": [-8, 4]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "球到侧翼 3 号；4 号横掩护，5 号切到强侧低位", "en": "The ball goes to the 3 on the wing; the 4 cross-screens and the 5 cuts to the strong-side block"},
+     "moves": {"4": ["screen", -3, 8], "5": ["cut", 8, 4]},
+     "passes": [[1, 3]]
+    },
+    {
+     "text": {"zh": "3 号喂球进低位，4 号上提到罚球线", "en": "The 3 feeds the post and the 4 lifts to the free-throw line"},
+     "moves": {"4": ["cut", -4, 15]},
+     "passes": [[3, 5]]
+    },
+    {
+     "text": {"zh": "3 号移到底角，1 号补位，不让包夹人好走", "en": "The 3 slides to the corner and the 1 fills, so the doubler has a long way back"},
+     "moves": {"1": ["cut", 13, 25], "3": ["cut", 23, 1]}
+    },
+    {"text": {"zh": "包夹从弱侧来，球甩给被放空的 2 号", "en": "The double comes from the weak side and the ball goes to the open 2"}, "passes": [[5, 2]], "shot": 2}
+   ]
+  },
+  {
+   "id": "dribble-drive",
+   "name": {"zh": "突破分球", "en": "Dribble Drive Motion"},
+   "kind": {"zh": "整套体系", "en": "Full system"},
+   "tag": {"zh": "不要掩护，只要两人之间的缝", "en": "No screens, just a gap between two defenders"},
+   "intro": {
+    "zh": "四个人拉到外线，中锋躲在弱侧篮下。没有掩护，谁有第一步谁就往缝里冲；协防一收就分到外面，下一个人迎着扑防再突一次。",
+    "en": "Four players space outside and the center hides near the weak-side rim. There are no screens: whoever has the first step attacks the gap. When the help comes, kick it out, and the next man drives past the closeout."
+   },
+   "good": {"zh": "有两三个第一步快的突破手。", "en": "You have two or three drivers with a quick first step."},
+   "bad": {"zh": "外线投不进，对手缩成一堵墙。", "en": "The threes don't fall and the defense packs into a wall."},
+   "rep": {"zh": "卡利帕里的孟菲斯大学", "en": "John Calipari's Memphis teams"},
+   "variants": [
+    {
+     "name": {"zh": "连续突分", "en": "Drive-Kick-Drive"},
+     "text": {"zh": "一次突破没打穿，接球人立刻从另一侧再突。", "en": "The first drive stalls, so the receiver attacks again from the other side."}
+    },
+    {
+     "name": {"zh": "空接终结", "en": "Lob to Dunker"},
+     "text": {"zh": "护框人上来封突破，吊给弱侧篮下。", "en": "The rim protector steps up to stop the drive, and the lob goes to the dunker spot."}
+    },
+    {
+     "name": {"zh": "底角互换", "en": "45 Cut"},
+     "text": {"zh": "突破时，侧翼从防守人身后切篮下。", "en": "As the ball is driven, the wing cuts behind his defender to the rim."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "第一突破手", "en": "First driver"},
+     "job": {"zh": "从弧顶打双空隙，目标是踩进禁区", "en": "Attacks the double gap from the top, aiming to get a foot in the paint"},
+     "must": ["drive", "finish"],
+     "plus": ["pass"]
+    },
+    {
+     "title": {"zh": "补位射手", "en": "Filling shooter"},
+     "job": {"zh": "跟着突破方向补到弧顶", "en": "Fills behind the drive at the top"},
+     "must": ["three", "drive"],
+     "plus": ["pass"]
+    },
+    {
+     "title": {"zh": "强侧底角", "en": "Strong-side corner"},
+     "job": {"zh": "接分球，能投，也能迎着扑防再突", "en": "Takes the kick-out to shoot or drive past the closeout"},
+     "must": ["catch", "drive"],
+     "plus": ["finish"]
+    },
+    {
+     "title": {"zh": "弱侧底角", "en": "Weak-side corner"},
+     "job": {"zh": "拉开宽度，偶尔切身后", "en": "Keeps the width, and cuts behind now and then"},
+     "must": ["catch"],
+     "plus": ["cut"]
+    },
+    {
+     "title": {"zh": "弱侧篮下", "en": "Dunker spot"},
+     "job": {"zh": "护框人一走就接空接", "en": "Catches the lob the moment the rim protector leaves"},
+     "must": ["finish", "oreb"],
+     "plus": ["roll"]
+    }
+   ],
+   "players": {"1": [5, 28], "2": [-12, 25], "3": [23, 2], "4": [-23, 3], "5": [-8, 1]},
+   "ball": 1,
+   "steps": [
+    {
+     "text": {"zh": "1 号不等掩护，直接打右侧的双空隙", "en": "The 1 doesn't wait for a screen and attacks the double gap on the right"},
+     "moves": {"1": ["dribble", 8, 10]}
+    },
+    {
+     "text": {"zh": "禁区被踩塌，分给右底角 3 号；2 号补到弧顶", "en": "The paint collapses and the kick-out goes to the 3 in the corner; the 2 fills the top"},
+     "moves": {"2": ["cut", 3, 27]},
+     "passes": [[1, 3]]
+    },
+    {
+     "text": {"zh": "3 号迎着扑防再突一次，1 号退到底角", "en": "The 3 drives past the closeout and the 1 drops to the corner"},
+     "moves": {"1": ["cut", 22, 0], "3": ["dribble", 15, 9]}
+    },
+    {
+     "text": {"zh": "护框人还在找人，球回到弧顶 2 号", "en": "The rim protector is still finding a man, and the ball goes back to the 2 at the top"},
+     "passes": [[3, 2]],
+     "shot": 2
+    }
+   ]
+  }
+ ],
+ "defense": [
+  {
+   "id": "drop-coverage",
+   "name": {"zh": "沉退防守", "en": "Drop Coverage"},
+   "kind": {"zh": "人盯人", "en": "Man-to-man"},
+   "tag": {"zh": "大个子守家，别的都可以商量", "en": "The big stays home; everything else is negotiable"},
+   "intro": {
+    "zh": "挡拆来的时候，中锋不上去，退在罚球线附近等着。后卫从上面追，把持球人赶进中距离。保住篮下和三分，让出效率最低的那一块。",
+    "en": "When the screen comes, the center stays back around the free-throw line. The guard fights over the top and chases the handler into the midrange. The rim and the three are covered, and the least efficient shot on the floor is given away."
+   },
+   "good": {"zh": "有顶级护框中锋，后卫会追掩护。", "en": "You have an elite rim protector and a guard who gets over screens."},
+   "bad": {"zh": "碰上急停跳投准的后卫，或会投三分的中锋。", "en": "You meet a guard with a good pull-up, or a center who shoots threes."},
+   "rep": {"zh": "布鲁克·洛佩斯的雄鹿、戈贝尔的爵士", "en": "Brook Lopez's Bucks, Rudy Gobert's Jazz"},
+   "variants": [
+    {
+     "name": {"zh": "深沉退", "en": "Deep Drop"},
+     "text": {"zh": "中锋几乎站在篮下，篮下最稳，中距离全放。", "en": "The center waits almost under the rim. Safest at the basket, with the whole midrange open."}
+    },
+    {
+     "name": {"zh": "平行站位", "en": "At the Level"},
+     "text": {"zh": "中锋上到掩护处拖一步再退，逼对手多传一次。", "en": "The center meets the ball at the screen for a step before backing off, so it takes one more pass."}
+    },
+    {
+     "name": {"zh": "弱侧提前收", "en": "Early Tag"},
+     "text": {"zh": "弱侧底角的人先收进来碰顺下，再回去扑三分。", "en": "The weak-side corner defender bumps the roller early, then runs back out to the shooter."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "追防后卫", "en": "Chasing guard"},
+     "job": {"zh": "从掩护上方挤过去，贴在持球人身后", "en": "Squeezes over the screen and stays on the handler's back"},
+     "must": ["poa", "speed"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "弱侧收缩", "en": "Weak-side tagger"},
+     "job": {"zh": "先碰一下顺下的人，再扑回底角", "en": "Bumps the roller, then recovers to the corner"},
+     "must": ["closeout", "speed"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "强侧守角", "en": "Strong-side corner"},
+     "job": {"zh": "不收，守死强侧底角", "en": "Doesn't help; stays with the strong-side corner"},
+     "must": ["closeout"],
+     "plus": ["switch"]
+    },
+    {
+     "title": {"zh": "二次协防", "en": "Second line of help"},
+     "job": {"zh": "中锋被吸引时，补他身后的篮下", "en": "Covers the rim behind the center when he is drawn out"},
+     "must": ["rim", "dreb"],
+     "plus": ["switch"]
+    },
+    {
+     "title": {"zh": "护框中锋", "en": "Rim-protecting center"},
+     "job": {"zh": "退到罚球线以下，一个人看球和顺下", "en": "Backs up below the free-throw line, watching both ball and roller"},
+     "must": ["rim", "size"],
+     "plus": ["dreb"]
+    }
+   ],
+   "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [6, 16]},
+   "ball": 1,
+   "defenders": {"1": [1, 24], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [4, 12]},
+   "weak": [{"at": [9, 15], "r": 5, "label": {"zh": "中距离", "en": "Midrange"}}, {"at": [-1, 26], "r": 4.5, "label": {"zh": "外弹三分", "en": "Popping three"}}],
+   "steps": [
+    {
+     "text": {"zh": "对方 5 号上提掩护，我方 5 号不跟出来", "en": "Their 5 comes up to screen and our 5 stays back"},
+     "moves": {"5": ["screen", 4, 25]},
+     "defenders": {"1": [0.7, 23.9], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [4, 13]}
+    },
+    {
+     "text": {"zh": "1 号从上方追，5 号退着看两个人，2 号先收进来碰顺下", "en": "The 1 chases from behind, the 5 plays two men, and the 2 comes in to bump the roller"},
+     "moves": {"1": ["dribble", 11, 16], "5": ["cut", 2, 6]},
+     "defenders": {"1": [8, 20], "2": [-6, 4], "3": [18, 6], "4": [-10, 14], "5": [5, 9]}
+    }
+   ]
+  },
+  {
+   "id": "switch-everything",
+   "name": {"zh": "无限换防", "en": "Switch Everything"},
+   "kind": {"zh": "人盯人", "en": "Man-to-man"},
+   "tag": {"zh": "掩护来了就换人，一步都不追", "en": "Screen comes, swap men, never chase"},
+   "intro": {
+    "zh": "五个人身高和脚步差不多，遇到掩护就直接交换对手。对方跑半天也跑不出空位，只能停下来打一对一。",
+    "en": "All five are close enough in size and speed to trade men on every screen. The offense can run all it likes without getting anyone open, and ends up standing still to play one-on-one."
+   },
+   "good": {"zh": "五个位置都是能守一到四号位的侧翼。", "en": "All five spots are filled by wings who can guard one through four."},
+   "bad": {"zh": "阵容里有一个守不住的人，会被反复点名。", "en": "One man in the lineup can't hold up, and gets picked on again and again."},
+   "rep": {"zh": "2017-18 赛季的火箭、2021-22 赛季的凯尔特人", "en": "The 2017-18 Rockets, the 2021-22 Celtics"},
+   "variants": [
+    {
+     "name": {"zh": "同尺寸换", "en": "Like-size Switch"},
+     "text": {"zh": "只有身材接近的才换，中锋不换。", "en": "Only players of similar size switch, and the center stays out of it."}
+    },
+    {
+     "name": {"zh": "提前换走", "en": "Scram Switch"},
+     "text": {"zh": "小个子被留在低位时，弱侧队友抢先把他换走。", "en": "When a small is stuck in the post, a weak-side teammate takes that man before the pass comes."}
+    },
+    {
+     "name": {"zh": "抢前换", "en": "Switch to Deny"},
+     "text": {"zh": "换的同时抢到接球人前面，直接断传球线。", "en": "Switch and step into the passing lane at the same time."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "换防后卫", "en": "Switching guard"},
+     "job": {"zh": "换到大个子时，抢前绕、别让球进来", "en": "Stuck on a big, fronts him and keeps the ball out"},
+     "must": ["switch", "size"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "换防侧翼", "en": "Switching wing"},
+     "job": {"zh": "谁来守谁，说话要快", "en": "Guards whoever comes, and calls it early"},
+     "must": ["switch", "poa"],
+     "plus": ["closeout"]
+    },
+    {
+     "title": {"zh": "换防侧翼", "en": "Switching wing"},
+     "job": {"zh": "同上，多半去顶对方主攻手", "en": "The same, and usually takes the other team's best scorer"},
+     "must": ["poa", "switch"],
+     "plus": ["size"]
+    },
+    {
+     "title": {"zh": "清道夫", "en": "Cleaner"},
+     "job": {"zh": "负责把错位的小个子换走，补篮下", "en": "Rescues a small from a mismatch and covers the rim"},
+     "must": ["switch", "rim"],
+     "plus": ["dreb"]
+    },
+    {
+     "title": {"zh": "会挪步的中锋", "en": "Center who can slide"},
+     "job": {"zh": "在三分线外守住后卫，不被一步过", "en": "Stays in front of guards at the arc"},
+     "must": ["switch", "speed"],
+     "plus": ["rim"]
+    }
+   ],
+   "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [6, 16]},
+   "ball": 1,
+   "defenders": {"1": [1, 24], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [6, 19.5]},
+   "weak": [
+    {"at": [7, 5], "r": 4.5, "label": {"zh": "低位错位", "en": "Post mismatch"}},
+    {"at": [14, 19], "r": 4.5, "label": {"zh": "慢脚单防", "en": "Slow feet on an island"}}
+   ],
+   "steps": [
+    {
+     "text": {"zh": "对方掩护，我方 5 号贴着一起上来", "en": "They screen, and our 5 comes up with it"},
+     "moves": {"5": ["screen", 4, 25]},
+     "defenders": {"1": [0.7, 23.9], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [6, 22]}
+    },
+    {
+     "text": {"zh": "1、5 号当场交换：5 号接持球人，1 号接顺下", "en": "The 1 and 5 trade on the spot: the 5 takes the ball, the 1 takes the roller"},
+     "moves": {"1": ["dribble", 12, 18], "5": ["cut", 3, 8]},
+     "defenders": {"1": [1.9, 4.7], "2": [-17, 5], "3": [18, 5], "4": [-13, 16], "5": [10, 14]}
+    },
+    {
+     "text": {"zh": "对方要低位错位，4 号抢先把小个子换出去", "en": "They look for the post mismatch, and the 4 gets the small out of there first"},
+     "moves": {"5": ["cut", 8, 4]},
+     "defenders": {"1": [-11, 13], "2": [-17, 5], "3": [18, 5], "4": [4.9, 2.4], "5": [10, 14]}
+    }
+   ]
+  },
+  {
+   "id": "hedge-and-blitz",
+   "name": {"zh": "延误与夹击", "en": "Hedge / Blitz"},
+   "kind": {"zh": "人盯人", "en": "Man-to-man"},
+   "tag": {"zh": "先把球从最强的人手里逼出来", "en": "Get the ball out of the best player's hands"},
+   "intro": {
+    "zh": "挡拆一来，掩护人的防守人冲出去，和后卫一起堵住持球人，逼他把球传走。剩下三个人用跑动补四个人的位置。赌的是对方其他人处理不好。",
+    "en": "On the ball screen, the screener's defender jumps out and joins the guard to wall off the handler until he gives it up. The other three run to cover four. The bet is that everyone else will handle the ball badly."
+   },
+   "good": {"zh": "对手只有一个会处理球的人，而我方轮转很快。", "en": "They have one man who can run a play, and your rotations are fast."},
+   "bad": {"zh": "掩护人会在罚球线接球再传，就是 4 打 3。", "en": "The screener catches at the free-throw line and passes: that is 4-on-3."},
+   "rep": {"zh": "詹姆斯、波什时期的热火", "en": "The Heat with LeBron James and Chris Bosh"},
+   "variants": [
+    {
+     "name": {"zh": "延误", "en": "Hard Hedge"},
+     "text": {"zh": "冲出去挡一两步，拖住持球人就跑回去。", "en": "Jump out for a step or two to slow the handler, then sprint back."}
+    },
+    {"name": {"zh": "夹击", "en": "Blitz / Trap"}, "text": {"zh": "两个人不退，一直夹到球传出来。", "en": "Neither defender leaves until the ball does."}},
+    {
+     "name": {"zh": "末节点名夹", "en": "Late-clock Trap"},
+     "text": {"zh": "平时不夹，关键回合才夹主攻手。", "en": "Don't trap all night; save it for their star on the possessions that matter."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "夹击后卫", "en": "Trapping guard"},
+     "job": {"zh": "封住往中间的路，手要高", "en": "Shuts off the middle with high hands"},
+     "must": ["hands", "poa"],
+     "plus": ["speed"]
+    },
+    {
+     "title": {"zh": "弱侧轮转", "en": "Weak-side rotator"},
+     "job": {"zh": "一个人看两个，猜第一传去哪", "en": "Plays two men and guesses where the first pass goes"},
+     "must": ["hands", "speed"],
+     "plus": ["closeout"]
+    },
+    {
+     "title": {"zh": "强侧轮转", "en": "Strong-side rotator"},
+     "job": {"zh": "守住篮下，再扑底角", "en": "Covers the rim, then closes out to the corner"},
+     "must": ["closeout", "speed"],
+     "plus": ["charge"]
+    },
+    {
+     "title": {"zh": "补短顺下", "en": "Short-roll helper"},
+     "job": {"zh": "抢在掩护人接球转身前顶上", "en": "Meets the screener before he can catch and turn"},
+     "must": ["switch", "charge"],
+     "plus": ["rim"]
+    },
+    {
+     "title": {"zh": "延误大个", "en": "Hedging big"},
+     "job": {"zh": "冲得出去，也跑得回来", "en": "Fast enough to jump out and to get back"},
+     "must": ["speed", "hands"],
+     "plus": ["switch"]
+    }
+   ],
+   "players": {"1": [0, 28], "2": [-23, 2], "3": [23, 2], "4": [-19, 17], "5": [6, 16]},
+   "ball": 1,
+   "defenders": {"1": [1, 24], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [6, 19.5]},
+   "weak": [{"at": [0, 15], "r": 5, "label": {"zh": "罚球线短顺下", "en": "Short roll"}}, {"at": [-23, 3], "r": 4, "label": {"zh": "底角", "en": "Corner"}}],
+   "steps": [
+    {
+     "text": {"zh": "对方掩护，我方 5 号提前站到掩护同一高度", "en": "They screen, and our 5 is already level with it"},
+     "moves": {"5": ["screen", 4, 25]},
+     "defenders": {"1": [0.7, 23.9], "2": [-17, 6], "3": [18, 6], "4": [-13, 16], "5": [7, 23]}
+    },
+    {
+     "text": {"zh": "1、5 号一起夹住持球人；4 号补掩护人，2、3 号守篮下", "en": "The 1 and 5 trap the ball; the 4 takes the screener while the 2 and 3 guard the rim"},
+     "moves": {"1": ["dribble", 10, 27], "5": ["cut", 0, 16]},
+     "defenders": {"1": [7, 24], "2": [-9, 4], "3": [12, 4], "4": [-4, 13], "5": [13, 24]}
+    },
+    {
+     "text": {"zh": "球传到罚球线，变成 4 打 3：4 号顶上，2 号补篮下", "en": "The pass reaches the free-throw line for a 4-on-3: the 4 steps up, the 2 covers the rim"},
+     "passes": [[1, 5]],
+     "defenders": {"1": [3, 20], "2": [-3, 4], "3": [12, 4], "4": [-1, 12], "5": [8, 19]}
+    }
+   ]
+  },
+  {
+   "id": "ice",
+   "name": {"zh": "逼底线", "en": "ICE / No Middle"},
+   "kind": {"zh": "人盯人", "en": "Man-to-man"},
+   "tag": {"zh": "中路关门，边线就是第六个防守人", "en": "The middle is closed, and the sideline is a sixth defender"},
+   "intro": {
+    "zh": "侧翼打挡拆时，后卫站到持球人和掩护之间，不让他往中间走，只留底线。中锋在底线一侧等着。边线和底线帮你守人，传球角度也变小。",
+    "en": "On a side pick-and-roll, the guard gets between the handler and the screen, takes away the middle and leaves only the baseline. The center waits on that side. The sideline and baseline do some of the guarding and narrow the passing angles."
+   },
+   "good": {"zh": "对手常在侧翼打挡拆，我方中锋站位好。", "en": "They run a lot of side pick-and-roll and your center positions well."},
+   "bad": {"zh": "对手改到弧顶正面打，或掩护人会外弹投三分。", "en": "They move it to the top, or the screener can pop for three."},
+   "rep": {"zh": "锡伯杜执教的公牛", "en": "Tom Thibodeau's Bulls"},
+   "variants": [
+    {
+     "name": {"zh": "逼边", "en": "ICE / Down"},
+     "text": {"zh": "只针对侧翼挡拆，喊一声就换站位。", "en": "Side pick-and-rolls only: one call and the guard jumps into position."}
+    },
+    {
+     "name": {"zh": "全员不给中路", "en": "No Middle"},
+     "text": {"zh": "不管有没有掩护，所有人都把球往底线赶。", "en": "Screen or no screen, everyone sends the ball to the baseline."}
+    },
+    {
+     "name": {"zh": "弱侧压进", "en": "Strong-side Overload"},
+     "text": {"zh": "弱侧两人提前站进禁区，等球被赶下来。", "en": "Two weak-side defenders are already in the paint when the ball is forced down."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "封中路后卫", "en": "Middle stopper"},
+     "job": {"zh": "横着站，身体挡住掩护那一侧", "en": "Turns sideways to cut off the side with the screen"},
+     "must": ["poa"],
+     "plus": ["hands", "speed"]
+    },
+    {
+     "title": {"zh": "弱侧提前站", "en": "Early helper"},
+     "job": {"zh": "一只脚踩在禁区，看两个人", "en": "One foot in the paint, watching two men"},
+     "must": ["closeout", "hands"],
+     "plus": ["speed"]
+    },
+    {
+     "title": {"zh": "底线协防", "en": "Baseline helper"},
+     "job": {"zh": "持球人走到底线时第一个到", "en": "First to arrive when the handler gets to the baseline"},
+     "must": ["charge", "switch"],
+     "plus": ["closeout"]
+    },
+    {
+     "title": {"zh": "弱侧护框", "en": "Weak-side rim help"},
+     "job": {"zh": "补在篮下，抢弱侧篮板", "en": "Covers the rim and the weak-side glass"},
+     "must": ["rim", "dreb"],
+     "plus": ["switch"]
+    },
+    {
+     "title": {"zh": "底线中锋", "en": "Baseline center"},
+     "job": {"zh": "在底线侧拦住球，再回去找掩护人", "en": "Stops the ball on the baseline side, then finds the screener again"},
+     "must": ["rim", "speed"],
+     "plus": ["size"]
+    }
+   ],
+   "players": {"1": [17, 23], "2": [-5, 27], "3": [-23, 2], "4": [-20, 16], "5": [6, 15]},
+   "ball": 1,
+   "defenders": {"1": [14, 20], "2": [-3, 21], "3": [-14, 5], "4": [-12, 13], "5": [6, 11]},
+   "weak": [
+    {"at": [8, 23], "r": 4.5, "label": {"zh": "掩护人外弹", "en": "Screener's pop"}},
+    {"at": [-22, 3], "r": 4, "label": {"zh": "弱侧底角", "en": "Weak-side corner"}}
+   ],
+   "steps": [
+    {
+     "text": {"zh": "对方 5 号来侧翼掩护；1 号跳到中路一侧，不让走掩护", "en": "Their 5 comes to screen on the wing; the 1 jumps to the middle side and takes the screen away"},
+     "moves": {"5": ["screen", 12, 22]},
+     "defenders": {"1": [13, 26], "2": [-3, 21], "3": [-14, 5], "4": [-12, 13], "5": [15, 13]}
+    },
+    {
+     "text": {"zh": "持球人只能走底线，5 号迎上，3 号提前站到篮下", "en": "The handler can only go baseline, where the 5 is waiting and the 3 is already at the rim"},
+     "moves": {"1": ["dribble", 20, 9]},
+     "defenders": {"1": [18, 14], "2": [2, 17], "3": [1, 3], "4": [-7, 9], "5": [15, 5]}
+    }
+   ]
+  },
+  {
+   "id": "ball-pressure",
+   "name": {"zh": "领防压迫", "en": "Ball Pressure & Deny"},
+   "kind": {"zh": "人盯人", "en": "Man-to-man"},
+   "tag": {"zh": "从过半场开始，每一次运球都难受", "en": "Every dribble hurts from half court on"},
+   "intro": {
+    "zh": "最好的领防人提到半场就贴住持球人，其他人抢在接球人前面断传球线。目的不是抢断一次，而是让对手晚五六秒才能开始进攻，还换个不会持球的人来打。",
+    "en": "The best on-ball defender picks up the handler at half court, while everyone else plays in front of the receivers and denies the pass. The point isn't one steal. It is making the offense start five or six seconds late, with the wrong man handling the ball."
+   },
+   "good": {"zh": "有一两个脚步极快、体力好的领防人，板凳够深。", "en": "You have one or two quick, tireless on-ball defenders and a deep bench."},
+   "bad": {"zh": "被掩护挂住，或一步被过，身后就是空篮。", "en": "The stopper gets caught on a screen or beaten off the dribble, with nobody behind him."},
+   "rep": {"zh": "多尔特、卡鲁索的雷霆", "en": "The Thunder with Luguentz Dort and Alex Caruso"},
+   "variants": [
+    {"name": {"zh": "半场领防", "en": "Pick-up at Half"}, "text": {"zh": "过半场就贴，不夹，只消耗时间。", "en": "Pick up at half court, don't trap, just burn clock."}},
+    {"name": {"zh": "全场一领一", "en": "Full-court Man"}, "text": {"zh": "从后场底线开始一对一跟。", "en": "Follow your man one-on-one from the far baseline."}},
+    {
+     "name": {"zh": "断第一传", "en": "Deny One Pass"},
+     "text": {"zh": "离球一步远的人都抢前，逼对手打第二选择。", "en": "Everyone one pass away plays in front, so they must go to the second option."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "领防人", "en": "Point-of-attack stopper"},
+     "job": {"zh": "贴身逼方向，把球赶到边上", "en": "Turns the dribbler and pushes the ball to the sideline"},
+     "must": ["poa", "hands"],
+     "plus": ["speed"]
+    },
+    {
+     "title": {"zh": "抢前侧翼", "en": "Denying wing"},
+     "job": {"zh": "站在传球线上，随时能断", "en": "Stands in the passing lane, ready to pick it off"},
+     "must": ["hands", "speed"],
+     "plus": ["poa"]
+    },
+    {
+     "title": {"zh": "抢前侧翼", "en": "Denying wing"},
+     "job": {"zh": "同上，被反跑时转头要快", "en": "The same, and quick to turn when his man goes backdoor"},
+     "must": ["hands", "closeout"],
+     "plus": ["speed"]
+    },
+    {
+     "title": {"zh": "身后保险", "en": "Insurance"},
+     "job": {"zh": "领防人被过后第一个补上", "en": "First to step up when the stopper gets beaten"},
+     "must": ["switch", "charge"],
+     "plus": ["rim"]
+    },
+    {
+     "title": {"zh": "最后一道", "en": "Last line"},
+     "job": {"zh": "身后全是空当，得护得住框", "en": "Everything behind the press is open, so he has to protect the rim"},
+     "must": ["rim", "speed"],
+     "plus": ["dreb"]
+    }
+   ],
+   "players": {"1": [0, 31], "2": [-19, 18], "3": [19, 18], "4": [-22, 3], "5": [8, 5]},
+   "ball": 1,
+   "defenders": {"1": [1.1, 27.7], "2": [-14, 21], "3": [14, 21], "4": [-13, 5], "5": [6, 8]},
+   "weak": [
+    {"at": [19, 7], "r": 4.5, "label": {"zh": "反跑空当", "en": "Backdoor space"}},
+    {"at": [-1, 13], "r": 4.5, "label": {"zh": "突破身后", "en": "Behind the pressure"}}
+   ],
+   "steps": [
+    {
+     "text": {"zh": "1 号贴身，把运球逼向右边；两侧侧翼都抢在传球线上", "en": "The 1 crowds the ball and turns it right; both wings are in the passing lanes"},
+     "moves": {"1": ["dribble", 9, 29]},
+     "defenders": {"1": [7, 26], "2": [-11, 21], "3": [15, 22], "4": [-13, 5], "5": [6, 8]}
+    },
+    {
+     "text": {"zh": "第一传断了，只剩 5 号上来接应，进攻已经晚了几秒", "en": "The first pass is denied, only the 5 can come and help, and the offense starts seconds late"},
+     "moves": {"5": ["cut", 10, 18]},
+     "passes": [[1, 5]],
+     "defenders": {"1": [8, 24], "2": [-11, 21], "3": [15, 22], "4": [-6, 6], "5": [9, 14]}
+    }
+   ]
+  },
+  {
+   "id": "2-3-zone",
+   "name": {"zh": "2-3 联防", "en": "2-3 Zone"},
+   "kind": {"zh": "联防", "en": "Zone"},
+   "tag": {"zh": "守地方，不守人", "en": "Guard an area, not a man"},
+   "intro": {
+    "zh": "上面两个人看弧顶和侧翼，下面三个人护住篮下和两个底角。不用追人，省体力，也能把慢脚的人藏起来。逼对手靠外线投进来。",
+    "en": "Two on top take the point and the wings; three at the back guard the rim and both corners. Nobody chases, so it saves legs and hides slow feet. The offense has to shoot over it."
+   },
+   "good": {"zh": "对手外线不准，或我方中锋犯规多、需要保护。", "en": "They can't shoot, or your center is in foul trouble and needs cover."},
+   "bad": {"zh": "球进罚球线，或连续快速转移后的 45 度三分。", "en": "The ball gets to the free-throw line, or swings fast enough for a wing three."},
+   "rep": {"zh": "博海姆的雪城大学；热火是近年 NBA 用联防最多的球队之一", "en": "Jim Boeheim's Syracuse; the Heat have used zone as much as almost any recent NBA team"},
+   "variants": [
+    {
+     "name": {"zh": "长人站上线", "en": "Wings on Top"},
+     "text": {"zh": "两个长臂侧翼站上面，专门封弧顶三分。", "en": "Two long wings play up top to take away the above-the-break three."}
+    },
+    {
+     "name": {"zh": "对位联防", "en": "Matchup Zone"},
+     "text": {"zh": "站位是联防，球到自己这片就按人盯人贴上去。", "en": "It looks like a zone, but the man whose area the ball enters guards it man-to-man."}
+    },
+    {
+     "name": {"zh": "暂停后一回合", "en": "One-possession Zone"},
+     "text": {"zh": "只用一两个回合，打乱对手布置。", "en": "A possession or two, just to scramble the play they drew up."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "上线后卫", "en": "Top guard"},
+     "job": {"zh": "迎弧顶和侧翼的球，不让传进罚球线", "en": "Meets the ball at the top and wing and keeps it out of the free-throw line"},
+     "must": ["speed", "hands"],
+     "plus": ["closeout"]
+    },
+    {
+     "title": {"zh": "上线后卫", "en": "Top guard"},
+     "job": {"zh": "球到自己一侧就顶，另一侧沉下去", "en": "Steps up when the ball is on his side, drops when it isn't"},
+     "must": ["closeout", "hands"],
+     "plus": ["size"]
+    },
+    {
+     "title": {"zh": "底线侧翼", "en": "Back-line wing"},
+     "job": {"zh": "管底角和短角，来回跑得最多", "en": "Corner and short corner: the most running of all"},
+     "must": ["closeout", "speed"],
+     "plus": ["dreb"]
+    },
+    {
+     "title": {"zh": "底线前锋", "en": "Back-line forward"},
+     "job": {"zh": "同上，还要抢弱侧篮板", "en": "The same, plus the weak-side rebound"},
+     "must": ["dreb", "closeout"],
+     "plus": ["size"]
+    },
+    {
+     "title": {"zh": "篮下中锋", "en": "Center"},
+     "job": {"zh": "守住罚球线以下，指挥全队移动", "en": "Holds everything below the free-throw line and directs the others"},
+     "must": ["rim", "dreb"],
+     "plus": ["size"]
+    }
+   ],
+   "players": {"1": [0, 28], "2": [-20, 17], "3": [20, 17], "4": [23, 1], "5": [0, 14]},
+   "ball": 1,
+   "defenders": {"1": [-6, 20], "2": [6, 20], "3": [-14, 6], "4": [14, 6], "5": [0, 6]},
+   "weak": [
+    {"at": [0, 14], "r": 4.5, "label": {"zh": "罚球线", "en": "High post"}},
+    {"at": [-20, 15], "r": 4.5, "label": {"zh": "弱侧 45°", "en": "Weak-side wing"}}
+   ],
+   "steps": [
+    {
+     "text": {"zh": "球到右侧翼：2 号迎球，1 号沉下来守罚球线", "en": "The ball goes to the right wing: the 2 meets it and the 1 drops to the free-throw line"},
+     "passes": [[1, 3]],
+     "defenders": {"1": [2.5, 16.5], "2": [16, 16], "3": [-7, 6], "4": [15, 5], "5": [4, 5]}
+    },
+    {
+     "text": {"zh": "球到底角：4 号扑出去，5 号补低位，3 号守篮下", "en": "The ball goes to the corner: the 4 runs out, the 5 takes the block and the 3 the rim"},
+     "passes": [[3, 4]],
+     "defenders": {"1": [3.5, 14], "2": [14, 12], "3": [-2, 4], "4": [20, 3], "5": [9, 4]}
+    }
+   ]
+  },
+  {
+   "id": "3-2-zone",
+   "name": {"zh": "3-2 联防", "en": "3-2 Zone"},
+   "kind": {"zh": "联防", "en": "Zone"},
+   "tag": {"zh": "把三分线先围起来", "en": "Fence off the three-point line first"},
+   "intro": {
+    "zh": "三个人站在上面盖住弧顶和两翼，两个大个子守底线。它是 2-3 的反面：外线封得紧，但底角和禁区中间比较空。",
+    "en": "Three on top cover the point and both wings, and two bigs hold the baseline. It is a 2-3 turned upside down: tight outside, with gaps in the corners and in the middle of the paint."
+   },
+   "good": {"zh": "对手靠弧顶和两翼的三分吃饭，内线一般。", "en": "They live on threes from the top and the wings and have little inside."},
+   "bad": {"zh": "底角有射手，或低位有能要位的大个子。", "en": "They have a corner shooter, or a big who can seal in the post."},
+   "rep": {"zh": "NCAA 和国际赛场常见，NBA 多当变招用", "en": "Common in college and international play; a change-up in the NBA"},
+   "variants": [
+    {
+     "name": {"zh": "1-2-2 起手", "en": "1-2-2"},
+     "text": {"zh": "顶上一个人先压持球人，两翼在后面等。", "en": "One man steps up to bother the ball first, with two wings waiting behind."}
+    },
+    {
+     "name": {"zh": "3-2 变 2-3", "en": "Drop to 2-3"},
+     "text": {"zh": "球一到底角，弧顶的人沉下去，变成 2-3。", "en": "When the ball reaches the corner, the man on top drops and it becomes a 2-3."}
+    },
+    {
+     "name": {"zh": "四分之三场", "en": "3/4 Court 1-2-2"},
+     "text": {"zh": "在前场先拖几秒，再退回 3-2。", "en": "Slow them down for a few seconds up the floor, then fall back into a 3-2."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "左翼", "en": "Left wing"},
+     "job": {"zh": "封左侧 45 度，球在对面就沉进来", "en": "Takes the left wing, and sinks in when the ball is on the other side"},
+     "must": ["closeout", "speed"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "右翼", "en": "Right wing"},
+     "job": {"zh": "封右侧 45 度", "en": "Takes the right wing"},
+     "must": ["closeout", "speed"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "弧顶长人", "en": "Long man up top"},
+     "job": {"zh": "最长的侧翼站中间，干扰弧顶传球", "en": "The longest wing plays the middle and bothers passes at the top"},
+     "must": ["size", "hands"],
+     "plus": ["closeout"],
+     "height": [200, 214]
+    },
+    {
+     "title": {"zh": "底线大个", "en": "Baseline big"},
+     "job": {"zh": "管左边底角到篮下一大片", "en": "Everything from the left corner to the rim"},
+     "must": ["dreb", "speed"],
+     "plus": ["rim"]
+    },
+    {
+     "title": {"zh": "底线大个", "en": "Baseline big"},
+     "job": {"zh": "管右边，两人不能同时出去", "en": "The right side; the two can't both leave at once"},
+     "must": ["rim", "dreb"],
+     "plus": ["size"]
+    }
+   ],
+   "players": {"1": [0, 29], "2": [-20, 17], "3": [20, 17], "4": [23, 1], "5": [-5, 8]},
+   "ball": 1,
+   "defenders": {"1": [-14, 18], "2": [14, 18], "3": [0, 23], "4": [-7, 5], "5": [7, 5]},
+   "weak": [{"at": [23, 2], "r": 4, "label": {"zh": "底角", "en": "Corner"}}, {"at": [0, 11], "r": 4.5, "label": {"zh": "禁区中间", "en": "Middle of the paint"}}],
+   "steps": [
+    {
+     "text": {"zh": "球到右侧翼：2 号迎球，3 号沉到罚球线", "en": "The ball goes to the right wing: the 2 meets it and the 3 drops to the free-throw line"},
+     "passes": [[1, 3]],
+     "defenders": {"1": [-7, 14], "2": [16.5, 17], "3": [5, 17], "4": [-2, 5], "5": [10, 4]}
+    },
+    {
+     "text": {"zh": "球到底角：5 号被拉出去，4 号一个人守篮下", "en": "The ball goes to the corner: the 5 is pulled out and the 4 guards the rim alone"},
+     "passes": [[3, 4]],
+     "defenders": {"1": [-7.5, 10.5], "2": [17, 11], "3": [4, 12], "4": [3, 4], "5": [20, 3]}
+    }
+   ]
+  },
+  {
+   "id": "1-3-1-zone",
+   "name": {"zh": "1-3-1 联防", "en": "1-3-1 Zone"},
+   "kind": {"zh": "联防", "en": "Zone"},
+   "tag": {"zh": "用长臂织网，专等高吊球", "en": "A net of long arms, waiting for the lob pass"},
+   "intro": {
+    "zh": "一个人在最前面骚扰，三个人横着拦在中间，一个人在底线来回跑。球一到边路就夹，逼对手用又慢又高的长传。风险大，抢断也多。",
+    "en": "One man harasses the ball in front, three stretch across the middle, and one runs the whole baseline. When the ball reaches the sideline it gets trapped, and the only way out is a slow, high pass. High risk, plenty of steals."
+   },
+   "good": {"zh": "阵容臂展长、跑得快，对手传球一般。", "en": "Your lineup is long and fast and they don't pass well."},
+   "bad": {"zh": "对手沉得住气，快速转到两个底角。", "en": "They stay calm and swing the ball quickly to both corners."},
+   "rep": {"zh": "贝莱因的西弗吉尼亚大学", "en": "John Beilein's West Virginia"},
+   "variants": [
+    {
+     "name": {"zh": "边路夹击", "en": "Wing Trap"},
+     "text": {"zh": "球过半场到边路，立刻两人夹。", "en": "The ball crosses half court on the side and two men trap at once."}
+    },
+    {"name": {"zh": "保守 1-3-1", "en": "Soft 1-3-1"}, "text": {"zh": "不夹，只挡传球线，拖时间。", "en": "No trap, just hands in the lanes to run down the clock."}},
+    {"name": {"zh": "暂停后突变", "en": "Change-up"}, "text": {"zh": "打几个回合就换回人盯人。", "en": "Play it for a few possessions, then go back to man."}}
+   ],
+   "roles": [
+    {
+     "title": {"zh": "底线跑动人", "en": "Baseline runner"},
+     "job": {"zh": "一个人管两个底角，全队最累", "en": "Both corners belong to one man, the most tired on the team"},
+     "must": ["speed", "charge"],
+     "plus": ["closeout"],
+     "height": [0, 199]
+    },
+    {
+     "title": {"zh": "左翼", "en": "Left wing"},
+     "job": {"zh": "球到自己这边就参与夹击", "en": "Joins the trap when the ball comes to his side"},
+     "must": ["hands", "closeout"],
+     "plus": ["size"]
+    },
+    {
+     "title": {"zh": "最前面的人", "en": "Man in front"},
+     "job": {"zh": "臂展最长，骚扰弧顶和高吊球", "en": "The longest arms on the team, bothering the top and every lob"},
+     "must": ["size", "hands"],
+     "plus": ["speed"],
+     "height": [200, 214]
+    },
+    {
+     "title": {"zh": "右翼", "en": "Right wing"},
+     "job": {"zh": "弱侧时看住斜长传", "en": "Watches the long diagonal pass when he is on the weak side"},
+     "must": ["hands", "size"],
+     "plus": ["dreb"]
+    },
+    {
+     "title": {"zh": "中轴", "en": "Middle man"},
+     "job": {"zh": "站在罚球线，挡住中路接球", "en": "Stands at the free-throw line and denies the catch in the middle"},
+     "must": ["rim", "size"],
+     "plus": ["dreb"]
+    }
+   ],
+   "players": {"1": [-8, 28], "2": [9, 28], "3": [-21, 15], "4": [22, 2], "5": [2, 8]},
+   "ball": 1,
+   "defenders": {"1": [0, 2], "2": [-15, 16], "3": [-3, 25], "4": [15, 16], "5": [0, 13]},
+   "weak": [{"at": [22, 3], "r": 4.5, "label": {"zh": "对侧底角", "en": "Far corner"}}, {"at": [-22, 3], "r": 4.5, "label": {"zh": "底角", "en": "Corner"}}],
+   "steps": [
+    {
+     "text": {"zh": "球到左侧翼：3 号和 2 号一起夹，1 号跑向左底角", "en": "The ball goes to the left wing: the 3 and 2 trap and the 1 runs to the left corner"},
+     "passes": [[1, 3]],
+     "defenders": {"1": [-14, 3], "2": [-16, 12], "3": [-18, 20], "4": [5.5, 8], "5": [-4, 9]}
+    },
+    {
+     "text": {"zh": "对方斜长传到右底角：1 号要横穿整条底线", "en": "They skip it to the right corner: the 1 has the whole baseline to cross"},
+     "passes": [[3, 4]],
+     "defenders": {"1": [14, 2], "2": [-6, 9], "3": [-3, 18], "4": [17, 7], "5": [5, 6]}
+    }
+   ]
+  },
+  {
+   "id": "box-and-one",
+   "name": {"zh": "盒子一", "en": "Box-and-One"},
+   "kind": {"zh": "混合与紧逼", "en": "Hybrid & press"},
+   "tag": {"zh": "四个人守区域，一个人只跟着他", "en": "Four guard the area, one follows him everywhere"},
+   "intro": {
+    "zh": "对方只有一个得分点时用：一名后卫全程贴着他，剩下四人站成方形守篮下。能让头号球星碰不到球，但等于告诉另外四个人随便投。",
+    "en": "For a team with one scorer. A guard goes everywhere with him while the other four form a box around the rim. It can keep a superstar from touching the ball, and it tells the other four to shoot all they want."
+   },
+   "good": {"zh": "对手其他人受伤或手感差，只剩一个人能得分。", "en": "The rest of the team is hurt or cold and only one man can score."},
+   "bad": {"zh": "另外四人里有两个能投三分，就撑不住了。", "en": "Two of the other four can hit threes, and it falls apart."},
+   "rep": {"zh": "2019 年总决赛第二场末段，猛龙对库里", "en": "The Raptors on Stephen Curry, late in Game 2 of the 2019 Finals"},
+   "variants": [
+    {
+     "name": {"zh": "三角二", "en": "Triangle-and-Two"},
+     "text": {"zh": "两个人跟人，三个人守三角，对付双核心。", "en": "Two men shadow, three guard a triangle: the answer to two stars."}
+    },
+    {
+     "name": {"zh": "菱形一", "en": "Diamond-and-One"},
+     "text": {"zh": "剩下四人站成菱形，弧顶多一个人。", "en": "The other four stand in a diamond, with an extra man at the top."}
+    },
+    {"name": {"zh": "末段奇招", "en": "Late-game Junk"}, "text": {"zh": "只用几分钟，让对手来不及调整。", "en": "Only for a few minutes, so they never get to adjust."}}
+   ],
+   "roles": [
+    {
+     "title": {"zh": "贴身人", "en": "The shadow"},
+     "job": {"zh": "不看球，只看他，掩护也要追过去", "en": "Watches the man, not the ball, and chases him through every screen"},
+     "must": ["poa", "speed"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "盒子左上", "en": "Top left of the box"},
+     "job": {"zh": "守弧顶左侧到肘区", "en": "From the left of the arc to the elbow"},
+     "must": ["closeout", "hands"],
+     "plus": ["speed"]
+    },
+    {
+     "title": {"zh": "盒子右上", "en": "Top right of the box"},
+     "job": {"zh": "守弧顶右侧到肘区", "en": "From the right of the arc to the elbow"},
+     "must": ["closeout", "hands"],
+     "plus": ["size"]
+    },
+    {
+     "title": {"zh": "盒子左下", "en": "Bottom left of the box"},
+     "job": {"zh": "守左侧篮下和底角", "en": "The left of the rim and the corner"},
+     "must": ["dreb", "closeout"],
+     "plus": ["rim"]
+    },
+    {
+     "title": {"zh": "盒子右下", "en": "Bottom right of the box"},
+     "job": {"zh": "守右侧篮下，最后一道", "en": "The right of the rim, and the last line"},
+     "must": ["rim", "dreb"],
+     "plus": ["size"]
+    }
+   ],
+   "players": {"1": [0, 28], "2": [-19, 18], "3": [20, 17], "4": [-22, 2], "5": [4, 10]},
+   "ball": 1,
+   "defenders": {"1": [-15.5, 18], "2": [-7, 17], "3": [7, 17], "4": [-7, 5], "5": [7, 5]},
+   "weak": [
+    {"at": [20, 17], "r": 4.5, "label": {"zh": "被放开的射手", "en": "Shooter left open"}},
+    {"at": [0, 11], "r": 4, "label": {"zh": "盒子中间", "en": "Middle"}}
+   ],
+   "steps": [
+    {
+     "text": {"zh": "对方主攻手绕掩护跑出来，1 号一步不离地跟着", "en": "Their star comes off a screen and the 1 never leaves him"},
+     "moves": {"2": ["cut", 10, 25]},
+     "defenders": {"1": [8.9, 21.7], "2": [-7, 17], "3": [7, 17], "4": [-7, 5], "5": [7, 5]}
+    },
+    {
+     "text": {"zh": "球只能给别人：3 号扑出去，盒子跟着移", "en": "The ball has to go to someone else: the 3 runs out and the box shifts with it"},
+     "passes": [[1, 3]],
+     "defenders": {"1": [8.9, 21.7], "2": [1, 14], "3": [16, 16], "4": [-2, 5], "5": [10, 5]}
+    }
+   ]
+  },
+  {
+   "id": "full-court-press",
+   "name": {"zh": "全场紧逼", "en": "Full-court Press"},
+   "kind": {"zh": "混合与紧逼", "en": "Hybrid & press"},
+   "tag": {"zh": "从对方发球那一刻开始防守", "en": "Defense starts with the inbounds pass"},
+   "intro": {
+    "zh": "得分后立刻在对方后场布防，专等球进底角就夹。能抢断、能逼八秒，也能单纯把比赛速度拉起来。图里画的是对方的后场，发球人在底线。",
+    "en": "After a basket, set up in their backcourt, wait for the ball to go to the corner and trap it. It can force steals or an eight-second violation, or just speed the game up. The diagram shows the other team's backcourt, with the inbounder on the baseline."
+   },
+   "good": {"zh": "落后要追分，或对手替补控球弱。", "en": "You are chasing a lead, or their backup ball handlers are weak."},
+   "bad": {"zh": "第一道被传穿，身后就是二打一。", "en": "The first line is passed through and it is two-on-one behind."},
+   "rep": {"zh": "皮蒂诺的肯塔基大学", "en": "Rick Pitino's Kentucky"},
+   "variants": [
+    {
+     "name": {"zh": "1-2-1-1", "en": "Diamond Press"},
+     "text": {"zh": "贴住发球人，球一进场就夹，最激进。", "en": "On the inbounder and an instant trap. The most aggressive version."}
+    },
+    {
+     "name": {"zh": "2-2-1", "en": "2-2-1 Press"},
+     "text": {"zh": "不急着抢，慢慢把球赶到边上，主要耗时间。", "en": "No hurry to steal; herd the ball to the sideline and burn clock."}
+    },
+    {
+     "name": {"zh": "一领一紧逼", "en": "Man Press"},
+     "text": {"zh": "全场人盯人，换防少，体力消耗大。", "en": "Man-to-man over the full court: less switching, more running."}
+    }
+   ],
+   "roles": [
+    {
+     "title": {"zh": "夹击后卫", "en": "Trapping guard"},
+     "job": {"zh": "球进底角就和 4 号一起夹", "en": "Traps with the 4 when the ball goes to the corner"},
+     "must": ["hands", "speed"],
+     "plus": ["poa"]
+    },
+    {
+     "title": {"zh": "中路拦截", "en": "Middle interceptor"},
+     "job": {"zh": "守住罚球线，不让球从中间出去", "en": "Holds the free-throw line so the ball can't get out through the middle"},
+     "must": ["hands", "speed"],
+     "plus": ["switch"]
+    },
+    {
+     "title": {"zh": "边线拦截", "en": "Sideline interceptor"},
+     "job": {"zh": "抢边线的长传", "en": "Goes for the long pass up the sideline"},
+     "must": ["hands", "speed"],
+     "plus": ["size"]
+    },
+    {
+     "title": {"zh": "贴发球人", "en": "Man on the inbounder"},
+     "job": {"zh": "手举高影响发球，再转身去夹", "en": "Hands high to bother the pass, then turns to trap"},
+     "must": ["size", "speed"],
+     "plus": ["hands"]
+    },
+    {
+     "title": {"zh": "最后一人", "en": "Last man"},
+     "job": {"zh": "留在后面，一个人挡快攻", "en": "Stays back and stops the break alone"},
+     "must": ["rim", "charge"],
+     "plus": ["speed"]
+    }
+   ],
+   "players": {"1": [-5, 9], "2": [9, 9], "3": [-1, 22], "4": [4, -3], "5": [14, 31]},
+   "ball": 4,
+   "defenders": {"1": [-6, 13], "2": [9, 13], "3": [0, 18], "4": [4, 1], "5": [4, 30]},
+   "weak": [
+    {"at": [0, 12], "r": 4.5, "above": true, "label": {"zh": "中路接应", "en": "Outlet in the middle"}},
+    {"at": [16, 22], "r": 4.5, "label": {"zh": "身后长传", "en": "Long pass over the top"}}
+   ],
+   "opening": {"zh": "起始站位。这是对方的后场，他们要从这里把球运过半场", "en": "Starting spots. This is the other team's backcourt; they have to bring the ball past half court"},
+   "steps": [
+    {
+     "text": {"zh": "球发到底角：4 号和 1 号立刻夹，2 号堵中路", "en": "The inbounds pass goes to the corner: the 4 and 1 trap at once and the 2 plugs the middle"},
+     "moves": {"1": ["cut", -17, 2]},
+     "passes": [[4, 1]],
+     "defenders": {"1": [-15, 6], "2": [-2, 8], "3": [-13, 17], "4": [-13, 0], "5": [2, 29]}
+    },
+    {
+     "text": {"zh": "只剩高吊球：谁的手先碰到，球就是谁的", "en": "Only a lob is left, and it belongs to whoever gets a hand on it first"},
+     "moves": {"2": ["cut", 12, 18], "3": ["cut", -2, 14]},
+     "defenders": {"1": [-15, 6], "2": [1, 10], "3": [-9, 15], "4": [-13, 0], "5": [7, 26]}
+    }
+   ]
+  }
+ ],
+ "verdicts": {
+  "0": {"zh": "看人", "en": "Depends on the players"},
+  "1": {"zh": "进攻小优", "en": "Slight offensive edge"},
+  "2": {"zh": "进攻大优", "en": "Big offensive edge"},
+  "-1": {"zh": "防守小优", "en": "Slight defensive edge"},
+  "-2": {"zh": "防守大优", "en": "Big defensive edge"}
+ },
+ "note": {"zh": "这张表按战术原理判断，不是比赛数据算出来的。球员够强，格子会翻。", "en": "This table is basketball judgment, not game data. Good enough players flip any cell."},
+ "counters": {
+  "pick-and-roll": {
+   "drop-coverage": {
+    "score": 1,
+    "why": {
+     "zh": "沉退让出中距离和外弹三分。持球人急停跳投准，就一直有得投；不准，就正好掉进对方的算计。",
+     "en": "Drop gives up the midrange and the popping three. If the handler hits pull-ups the shot is always there; if not, that is exactly what the defense wants."
+    }
+   },
+   "switch-everything": {
+    "score": -1,
+    "why": {
+     "zh": "掩护被直接换掉，顺下没有空当。得改打换防后的错位才有出路。",
+     "en": "The screen is switched and the roll goes nowhere. The way out is to attack the mismatch the switch leaves behind."
+    }
+   },
+   "hedge-and-blitz": {
+    "score": 0,
+    "why": {
+     "zh": "夹击能逼主控出球。胜负看掩护人：罚球线接球会传就是 4 打 3，不会传就断了。",
+     "en": "The trap gets the ball out of the star's hands. It comes down to the screener: a good passer at the free-throw line is a 4-on-3, a bad one is a dead end."
+    }
+   },
+   "ice": {
+    "score": -1,
+    "why": {
+     "zh": "逼底线就是为侧翼挡拆设计的，掩护根本用不上。把挡拆搬到弧顶正面可以绕开。",
+     "en": "ICE was built for the side pick-and-roll, so the screen is never used. Running it at the top gets around that."
+    }
+   },
+   "ball-pressure": {
+    "score": 1,
+    "why": {
+     "zh": "贴得越紧，越容易一头撞上掩护。领防人掉队一步，就是 5 打 4。",
+     "en": "The tighter the pressure, the easier it is to run the stopper into a screen. One step behind and it is 5-on-4."
+    }
+   },
+   "2-3-zone": {
+    "score": 0,
+    "why": {
+     "zh": "联防不追人，掩护挡不到谁。但在上线两人中间打挡拆，能逼两个人守一个球。",
+     "en": "A zone doesn't follow anyone, so there is nobody to screen. But a pick-and-roll between the two top defenders makes both guard one ball."
+    }
+   },
+   "3-2-zone": {
+    "score": -1,
+    "why": {
+     "zh": "弧顶正好站着人，正面挡拆展不开。要从侧翼发起，把球往底角送。",
+     "en": "There is already a man at the top, so the middle pick-and-roll never opens up. Start it on the wing and work the ball to the corner."
+    }
+   },
+   "1-3-1-zone": {
+    "score": 0,
+    "why": {
+     "zh": "持球人一停就会被夹。过掩护后马上出球，中路和底角都有机会。",
+     "en": "Pick up your dribble and you get trapped. Give it up right after the screen and the middle and corners are there."
+    }
+   },
+   "box-and-one": {
+    "score": -1,
+    "why": {
+     "zh": "主攻手被专人贴死，这套打法的主角拿不到球，得让二号持球人来打。",
+     "en": "The star has a full-time shadow, so the lead role of this play never gets the ball. A second handler has to run it."
+    }
+   },
+   "full-court-press": {
+    "score": 0,
+    "why": {
+     "zh": "紧逼发生在挡拆之前。先把球运过半场，过去了往往就是多打少。",
+     "en": "The press comes before any screen does. Get the ball over half court first; after that you are often up a man."
+    }
+   }
+  },
+  "delay": {
+   "drop-coverage": {
+    "score": 2,
+    "why": {
+     "zh": "对方中锋一沉退，弧顶的发牌人就没人管：自己投，或手递手后射手面前没人。",
+     "en": "If their center drops, nobody is on the hub at the top: shoot it, or hand it off to a shooter with nobody in front of him."
+    }
+   },
+   "switch-everything": {
+    "score": 0,
+    "why": {
+     "zh": "手递手会被换掉，但换的人一抢前就漏反跑。看发牌人读得快不快。",
+     "en": "Handoffs get switched, but a switcher who jumps too early gives up the backdoor. It depends how fast the hub reads it."
+    }
+   },
+   "hedge-and-blitz": {
+    "score": 1,
+    "why": {
+     "zh": "夹住接手递手的人，球回到弧顶就是 4 打 3，拿球的正好是最会传的人。",
+     "en": "Trap the man taking the handoff and the ball goes back to the top for a 4-on-3, in the hands of the best passer on the floor."
+    }
+   },
+   "ice": {
+    "score": 1,
+    "why": {
+     "zh": "发起点在正中间，没有边线可以逼，这套规则基本用不上。",
+     "en": "It starts in the middle of the floor. There is no sideline to push it to, so most of these rules never come up."
+    }
+   },
+   "ball-pressure": {
+    "score": 1,
+    "why": {
+     "zh": "抢传球线抢得越凶，反跑越多，弧顶的传球人就等着这一下。",
+     "en": "The harder they deny, the more backdoor cuts there are, and that is just what the passer at the top is waiting for."
+    }
+   },
+   "2-3-zone": {
+    "score": 0,
+    "why": {
+     "zh": "中锋站弧顶，联防反而舒服。让他下到罚球线，从联防肚子里发牌才有用。",
+     "en": "A center at the top suits a zone fine. Move him to the free-throw line and run it from inside the zone instead."
+    }
+   },
+   "3-2-zone": {
+    "score": -1,
+    "why": {
+     "zh": "弧顶那名长人正好挡在手递手的路上，反跑的终点还有两个大个子。",
+     "en": "The long man up top stands right in the path of the handoff, and two bigs wait where the backdoor cuts end."
+    }
+   },
+   "1-3-1-zone": {
+    "score": 0,
+    "why": {
+     "zh": "弧顶持球会碰到最长的手臂。传得快能转到底角，慢了就被断。",
+     "en": "Holding the ball at the top meets the longest arms. Quick passes reach the corner; slow ones get stolen."
+    }
+   },
+   "box-and-one": {
+    "score": 1,
+    "why": {"zh": "主攻手被贴住也不要紧，发牌的是中锋，另外三个人照样跑。", "en": "Shadowing the star matters less here: the center runs the show and the other three keep moving."}
+   },
+   "full-court-press": {"score": 1, "why": {"zh": "大个子能运能传，等于多一个破紧逼的接应点。", "en": "A big who can dribble and pass is one more outlet against the press."}}
+  },
+  "horns": {
+   "drop-coverage": {
+    "score": 1,
+    "why": {
+     "zh": "一个顺、一个弹，沉退的中锋只能管一个，外弹的大个子容易空。",
+     "en": "One rolls, one pops, and a dropping center can only take one of them. The popping big tends to be open."
+    }
+   },
+   "switch-everything": {
+    "score": 0,
+    "why": {
+     "zh": "两侧都能换，起手的优势不大。连走两个掩护，或直接打错位来找补。",
+     "en": "Both sides can switch it, so the set itself gains little. Use both screens in a row, or go straight at the mismatch."
+    }
+   },
+   "hedge-and-blitz": {"score": 1, "why": {"zh": "夹了持球人，另一个大个子就在旁边，一传就是 4 打 3。", "en": "Trap the handler and the other big is right there. One pass and it is 4-on-3."}},
+   "ice": {
+    "score": 1,
+    "why": {
+     "zh": "正中起手，左右都能走，防守没法提前决定往哪边逼。",
+     "en": "It starts in the middle and can go either way, so the defense can't decide in advance where to send it."
+    }
+   },
+   "ball-pressure": {
+    "score": 1,
+    "why": {"zh": "两个掩护同时上来，贴身的领防人躲得开一个，躲不开第二个。", "en": "Two screens come up at once. The stopper may dodge the first, but not the second."}
+   },
+   "2-3-zone": {
+    "score": 1,
+    "why": {"zh": "肘区正是 2-3 的缝。两个大个子一站，上线两人就得往里缩。", "en": "The elbows are the seams of a 2-3. Two bigs standing there pull the top two defenders in."}
+   },
+   "3-2-zone": {
+    "score": 0,
+    "why": {
+     "zh": "上线三人挡住弧顶起手，但球只要进了肘区，下面就只剩两个人。",
+     "en": "Three men on top crowd the start of the set, but once the ball is at the elbow only two are left below."
+    }
+   },
+   "1-3-1-zone": {
+    "score": 0,
+    "why": {"zh": "中轴一个人看不住两个肘区，但弧顶起手会先碰到骚扰。", "en": "One man in the middle can't watch both elbows, but the set starts right where the front man is."}
+   },
+   "box-and-one": {
+    "score": 0,
+    "why": {"zh": "肘区两个点还在，可是主攻手绕不出来，终结的人得换。", "en": "The two elbow spots still work, but the star can't get free, so someone else has to finish."}
+   },
+   "full-court-press": {"score": 0, "why": {"zh": "它是半场站位，帮不上破紧逼，过了半场再说。", "en": "This is a half-court set. It won't help you beat a press; get past half court first."}}
+  },
+  "triangle-offense": {
+   "drop-coverage": {
+    "score": 0,
+    "why": {
+     "zh": "三角很少打挡拆，沉退没有发挥的地方。回到传切和一对一的硬功夫。",
+     "en": "The triangle runs few ball screens, so drop never comes into play. It is down to cutting and one-on-one skill."
+    }
+   },
+   "switch-everything": {
+    "score": 1,
+    "why": {
+     "zh": "换得越多，低位越容易小防大，三角的下一传正好送到那里。",
+     "en": "The more they switch, the more often a small ends up guarding the post, which is where the next pass goes."
+    }
+   },
+   "hedge-and-blitz": {
+    "score": 1,
+    "why": {
+     "zh": "低位被夹时，底角、侧翼、弧顶都在一传之内，三角天生就会解包夹。",
+     "en": "Double the post and the corner, wing and top are all one pass away. The triangle was made to beat a double."
+    }
+   },
+   "ice": {
+    "score": 0,
+    "why": {"zh": "没有侧翼挡拆可以逼，双方的招都用不上。", "en": "There is no side pick-and-roll to push anywhere. Neither side gets to use its best idea."}
+   },
+   "ball-pressure": {
+    "score": -1,
+    "why": {
+     "zh": "第一步就是传侧翼，这条线被断，三角搭不起来，只能靠反跑解围。",
+     "en": "The first pass goes to the wing. Deny it and the triangle never forms, leaving only the backdoor release."
+    }
+   },
+   "2-3-zone": {
+    "score": 1,
+    "why": {
+     "zh": "强侧三个人打联防的两个人，底角和低位来回传，总会漏一个。",
+     "en": "Three on the strong side play against two zone defenders. Work it between corner and post and someone is left open."
+    }
+   },
+   "3-2-zone": {
+    "score": 1,
+    "why": {"zh": "底角加低位，正好打在 3-2 最薄的底线两个人身上。", "en": "The corner and the post attack exactly where a 3-2 is thinnest: the two men on the baseline."}
+   },
+   "1-3-1-zone": {
+    "score": 0,
+    "why": {"zh": "站位自然占住底角，但侧翼接球的位置也正是夹击点。", "en": "The corner is filled from the start, but the wing catch is also where the trap comes."}
+   },
+   "box-and-one": {"score": 1, "why": {"zh": "谁都可以是得分点，锁住一个，另外四个照样读球。", "en": "Anyone can be the scorer. Lock one up and the other four keep reading the game."}},
+   "full-court-press": {
+    "score": -1,
+    "why": {"zh": "落位慢，被紧逼耗掉八秒，剩下的时间不够读完一轮。", "en": "It sets up slowly. Lose eight seconds to the press and there isn't time to read through it."}
+   }
+  },
+  "princeton-offense": {
+   "drop-coverage": {
+    "score": 0,
+    "why": {
+     "zh": "高位中锋没人贴，传球很从容；但沉退的护框人就等在反跑的终点。",
+     "en": "Nobody pressures the high-post passer, but the dropping rim protector is waiting exactly where the backdoor cuts end."
+    }
+   },
+   "switch-everything": {
+    "score": 1,
+    "why": {
+     "zh": "换人的一瞬间，常有两个人都往前抢，反跑直通篮下。",
+     "en": "At the moment of a switch, two defenders often jump the same way, and the backdoor cut goes straight to the rim."
+    }
+   },
+   "hedge-and-blitz": {"score": 1, "why": {"zh": "球在四五个人手里转，没有固定的人可以夹。", "en": "The ball moves through four or five pairs of hands, so there is no fixed man to trap."}},
+   "ice": {"score": 0, "why": {"zh": "几乎不打侧翼挡拆，这套防守没有对象。", "en": "It hardly ever runs a side pick-and-roll, so this coverage has nothing to cover."}},
+   "ball-pressure": {
+    "score": 2,
+    "why": {"zh": "整套体系就是为惩罚压迫而生：你抢传球线，我切你身后。", "en": "The whole system was built to punish pressure: you jump the lane, we cut behind you."}
+   },
+   "2-3-zone": {
+    "score": -1,
+    "why": {
+     "zh": "反跑没有身后空当，因为联防守的是地方。只能靠高位策应加三分。",
+     "en": "There is no space behind to cut into, since a zone guards areas. All that is left is the high post and threes."
+    }
+   },
+   "3-2-zone": {
+    "score": -1,
+    "why": {"zh": "外线倒球的路上都有人，底线两人还守着反跑终点。", "en": "There is a man in the way of every perimeter pass, and two more guarding where the cuts end."}
+   },
+   "1-3-1-zone": {
+    "score": 0,
+    "why": {
+     "zh": "高位策应点和对方中轴正面相撞。沉住气多转几次，底角会空。",
+     "en": "The high-post hub runs straight into their middle man. Be patient, swing it a few more times and the corner opens."
+    }
+   },
+   "box-and-one": {
+    "score": 0,
+    "why": {"zh": "不靠头号得分手，不怕锁人；但四个人守着篮下，空切也难。", "en": "No single star to lock up, but with four men around the rim there is little to cut into either."}
+   },
+   "full-court-press": {
+    "score": 0,
+    "why": {"zh": "传球功底能破压迫，可是慢节奏会被拖进对手要的混战。", "en": "Good passing beats pressure, but a slow team can get dragged into the scramble the press wants."}
+   }
+  },
+  "seven-seconds-or-less": {
+   "drop-coverage": {
+    "score": 1,
+    "why": {
+     "zh": "中锋还没退到位，拖车掩护已经来了，外弹的射手面前是空的。",
+     "en": "The drag screen arrives before the center has dropped, and the popping shooter has nobody in front of him."
+    }
+   },
+   "switch-everything": {
+    "score": 0,
+    "why": {
+     "zh": "退防时先抓谁都行，换防反而省事；但仓促换防常留下小防大。",
+     "en": "Switching is simple when everyone just grabs the nearest man, but a rushed switch often leaves a small on a big."
+    }
+   },
+   "hedge-and-blitz": {"score": 1, "why": {"zh": "夹击要先站好位。跑起来以后，后面的人轮转不过来。", "en": "A trap needs people in place. On the run, the rotations behind it can't keep up."}},
+   "ice": {"score": 1, "why": {"zh": "掩护在行进间、在正中间，防守来不及喊逼边。", "en": "The screen comes on the move, in the middle of the floor, before anyone can call ICE."}},
+   "ball-pressure": {
+    "score": 0,
+    "why": {"zh": "压迫会把比赛带快，正合心意，但失误也跟着变多。", "en": "Pressure speeds the game up, which suits this team fine, but the turnovers go up too."}
+   },
+   "2-3-zone": {
+    "score": 2,
+    "why": {"zh": "联防最怕没站好位：三个人还在往回跑，三分已经出手。", "en": "A zone's worst fear is not being set: three men are still running back when the three goes up."}
+   },
+   "3-2-zone": {"score": 1, "why": {"zh": "上线三人要从前场退回来，两个底角最先空出来。", "en": "The top three have to get back from the frontcourt, and the corners come open first."}},
+   "1-3-1-zone": {
+    "score": 1,
+    "why": {
+     "zh": "站位跨度最大、退得最慢，底线那个人顾不过来两个底角。",
+     "en": "It is the most spread out and the slowest to get back, and one baseline man can't cover both corners."
+    }
+   },
+   "box-and-one": {
+    "score": 1,
+    "why": {"zh": "盒子要四个人先到位，跑起来连认人都来不及。", "en": "A box needs four men in place first. On the run there isn't even time to find your man."}
+   },
+   "full-court-press": {
+    "score": 1,
+    "why": {
+     "zh": "传过第一道就是多打少，正想要这种局面。代价是失误风险。",
+     "en": "Get past the first line and you have the numbers, which is what this team wants. The price is turnovers."
+    }
+   }
+  },
+  "split-cut-motion": {
+   "drop-coverage": {
+    "score": 2,
+    "why": {"zh": "护框人不出来，绕出掩护的射手就有整整一拍的时间出手。", "en": "The rim protector won't come out, so a shooter coming off a screen has a full beat to let it go."}
+   },
+   "switch-everything": {
+    "score": -1,
+    "why": {
+     "zh": "每个掩护都被换掉，绕出来面前还是有人。要靠假掩护直接切。",
+     "en": "Every screen is switched, so there is still a man in front of the shooter. Slip the screen and cut instead."
+    }
+   },
+   "hedge-and-blitz": {
+    "score": 1,
+    "why": {"zh": "夹住射手，球到低位传球手手里，一传就是 4 打 3。", "en": "Trap the shooter and the ball goes to the post passer: one pass and it is 4-on-3."}
+   },
+   "ice": {
+    "score": 1,
+    "why": {
+     "zh": "掩护大多不带球，方向随时变，预设的逼边帮不上忙。",
+     "en": "Most of the screens are off the ball and the direction keeps changing, so a preset coverage doesn't help."
+    }
+   },
+   "ball-pressure": {
+    "score": 0,
+    "why": {"zh": "抢得凶能打断节奏，也会送出反跑。看谁先犯错。", "en": "Heavy denial can break the rhythm, and it also gives up backdoor cuts. The first mistake decides it."}
+   },
+   "2-3-zone": {
+    "score": 0,
+    "why": {"zh": "无球掩护在联防里没有人可挡。得改成站住空当、快速转移。", "en": "There is nobody to screen in a zone. Stand in the gaps and move the ball fast instead."}
+   },
+   "3-2-zone": {"score": -1, "why": {"zh": "上线三人正好守着射手最想去的弧顶和两翼。", "en": "The top three stand right where the shooters want to go: the top and both wings."}},
+   "1-3-1-zone": {"score": 0, "why": {"zh": "传得快就拉开了，传得慢就被长臂断掉。", "en": "Pass fast and it stretches open; pass slowly and long arms take it away."}},
+   "box-and-one": {
+    "score": -1,
+    "why": {
+     "zh": "头号射手被一个人贴到底，另外四人不跟着跑，跑位的诱饵作用少一半。",
+     "en": "One man sticks to the lead shooter for good and the other four don't follow, so his running draws half as much attention."
+    }
+   },
+   "full-court-press": {
+    "score": 0,
+    "why": {
+     "zh": "控球点多，不怕被夹；但体系要到半场落位才开始。",
+     "en": "There are plenty of ball handlers, so traps are no worry. But the system doesn't start until everyone is set in the half court."
+    }
+   }
+  },
+  "isolation": {
+   "drop-coverage": {"score": 0, "why": {"zh": "没有掩护，沉退不会触发，就看单防的人顶不顶得住。", "en": "No screen, no drop. It comes down to whether the man on the ball can hold up."}},
+   "switch-everything": {
+    "score": 1,
+    "why": {
+     "zh": "换防会主动送出错位，点名最弱的人打就行。没有顶级单打手的话，反而会被拖进低效出手。",
+     "en": "Switching hands over the mismatch: go at the weakest man. Without an elite one-on-one scorer, though, you end up settling for bad shots."
+    }
+   },
+   "hedge-and-blitz": {
+    "score": -1,
+    "why": {
+     "zh": "一拉开就来夹，球被迫离手。四个射手投不进，后面就没有招了。",
+     "en": "Clear out and the double comes at once, and the ball has to go. If the four shooters miss, there is no plan B."
+    }
+   },
+   "ice": {
+    "score": -1,
+    "why": {
+     "zh": "一直被往底线赶，选择少了一半，协防人就等在禁区边上。",
+     "en": "The scorer is always sent to the baseline with half the options gone, and the help is waiting at the edge of the paint."
+    }
+   },
+   "ball-pressure": {
+    "score": 0,
+    "why": {
+     "zh": "顶级领防人就是第一道题：过了他是 5 打 4，过不了时间就耗光。",
+     "en": "An elite stopper is the first exam question. Get past and it is 5-on-4; fail and the clock runs out."
+    }
+   },
+   "2-3-zone": {
+    "score": -2,
+    "why": {"zh": "没有真正的一对一可打：过了第一个人，后面还有两层。", "en": "There is no real one-on-one here: beat the first man and there are two more layers behind."}
+   },
+   "3-2-zone": {
+    "score": -1,
+    "why": {"zh": "单打起手的弧顶和侧翼都有人，突进去还有两个大个子。", "en": "There are men at the top and on the wings where isolations begin, and two bigs waiting inside."}
+   },
+   "1-3-1-zone": {"score": -1, "why": {"zh": "在侧翼停球，就是对方夹击的信号。", "en": "Holding the ball on the wing is their signal to trap."}},
+   "box-and-one": {"score": -2, "why": {"zh": "这套防守就是为锁住单个得分手而设的。", "en": "This defense exists to lock up a single scorer."}},
+   "full-court-press": {
+    "score": -1,
+    "why": {"zh": "一个人运过半场最容易被夹，体力也耗在后场。", "en": "One man bringing it up alone is the easiest to trap, and it burns his legs in the backcourt."}
+   }
+  },
+  "post-up": {
+   "drop-coverage": {
+    "score": -1,
+    "why": {"zh": "沉退的球队通常有一名真中锋坐镇，低位没有错位可打。", "en": "A team that plays drop usually has a true center, so there is no mismatch in the post."}
+   },
+   "switch-everything": {
+    "score": 2,
+    "why": {"zh": "换防会留下小个子顶大个子，低位拿到球不是得分就是逼出包夹。", "en": "Switching leaves a small on a big. The post touch is either a basket or a double-team."}
+   },
+   "hedge-and-blitz": {"score": 0, "why": {"zh": "夹低位很常见，关键看能不能从包夹里传出来。", "en": "Post doubles are common; the question is whether the pass gets out."}},
+   "ice": {
+    "score": 0,
+    "why": {"zh": "这套防守针对挡拆。低位要位时，双方各打各的。", "en": "This coverage is aimed at ball screens. In the post, both teams just play their own game."}
+   },
+   "ball-pressure": {"score": -1, "why": {"zh": "侧翼接球点被断，低位又有人抢前，球喂不进去。", "en": "The wing entry is denied and the post is fronted, so the ball never gets in."}},
+   "2-3-zone": {
+    "score": -1,
+    "why": {"zh": "中锋加两个底线侧翼把低位围死，外线投不准就没办法。", "en": "The center and two baseline wings surround the post. If the threes don't fall there is nothing left."}
+   },
+   "3-2-zone": {
+    "score": 1,
+    "why": {"zh": "底线只有两个人，低位要到位以后，协防来得慢。", "en": "Only two men play the baseline, so once the big has position the help is slow to come."}
+   },
+   "1-3-1-zone": {
+    "score": 0,
+    "why": {
+     "zh": "篮下只剩一名底线人，球吊进去就有；难在怎么越过中间三个人。",
+     "en": "There is only one man left on the baseline, so a lob over the top scores. Getting it over the middle three is the hard part."
+    }
+   },
+   "box-and-one": {"score": 0, "why": {"zh": "篮下空间很小，但外线多一个没人管的射手。", "en": "It is crowded at the rim, but there is a shooter outside nobody is guarding."}},
+   "full-court-press": {"score": -1, "why": {"zh": "推进慢的大个子阵容，最怕被逼着跑。", "en": "A big lineup that comes up slowly hates being made to run."}}
+  },
+  "dribble-drive": {
+   "drop-coverage": {
+    "score": 0,
+    "why": {
+     "zh": "没有掩护，中锋本来就在篮下等着。底角投不投得进，决定一切。",
+     "en": "There are no screens and the center is waiting at the rim anyway. It all depends on the corner threes."
+    }
+   },
+   "switch-everything": {"score": 0, "why": {"zh": "不打掩护，就没有东西可换，比的是谁的脚步快。", "en": "No screens means nothing to switch. It comes down to who has the quicker feet."}},
+   "hedge-and-blitz": {"score": 1, "why": {"zh": "没有掩护就没有夹击的信号；真来夹，就是分球的机会。", "en": "No screen, no signal to trap. If they double anyway, that is a kick-out."}},
+   "ice": {"score": -1, "why": {"zh": "中路关门，正好堵住突破最想走的那条缝。", "en": "The middle is closed, and that is the very gap the drive wants."}},
+   "ball-pressure": {"score": 1, "why": {"zh": "贴身压迫会把身后让出来，第一步过了就是 5 打 4。", "en": "Tight pressure leaves space behind it. Win the first step and it is 5-on-4."}},
+   "2-3-zone": {
+    "score": 0,
+    "why": {
+     "zh": "要打上线两人之间的缝，踩到罚球线就分；硬冲篮下会撞墙。",
+     "en": "Attack the gap between the top two, get a foot on the free-throw line and kick it out. Driving into the paint hits a wall."
+    }
+   },
+   "3-2-zone": {
+    "score": 1,
+    "why": {
+     "zh": "突破口在两侧，分球点在底角，正是 3-2 最薄的地方。",
+     "en": "The driving gaps are on the sides and the kick-outs go to the corners, right where a 3-2 is thinnest."
+    }
+   },
+   "1-3-1-zone": {
+    "score": 1,
+    "why": {"zh": "最前面的人一旦被过，罚球线到底角一片空。", "en": "Once the front man is beaten, everything from the free-throw line to the corner is open."}
+   },
+   "box-and-one": {"score": 0, "why": {"zh": "有三个突破手就不怕锁一个；只有一个就停摆。", "en": "With three drivers, one man can be locked up. With only one, it stops dead."}},
+   "full-court-press": {"score": 1, "why": {"zh": "人人能运球突破，是最自然的破紧逼阵容。", "en": "Everyone can handle it, which makes this the most natural press breaker of all."}}
+  }
+ }
+}

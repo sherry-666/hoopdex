@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from ballstats import ai_arena as ai_model, compare as compare_model, config, db, indexnow, live, names as player_names, powers, predict as game_model, privacy, roles, seo, share
+from ballstats import ai_arena as ai_model, compare as compare_model, config, db, indexnow, live, names as player_names, playbook, powers, predict as game_model, privacy, roles, seo, share
 from ballstats import ai_models, arena_rank, athleticism, career, featured, opportunity, push, recent, review, shot_zones, teams as team_model
 
 app = FastAPI(title="ballstats")
@@ -1108,6 +1108,27 @@ def privacy_policy(lang: str = "en") -> dict:
     return privacy.policy(lang)
 
 
+@app.get("/api/tactics")
+def tactics(lang: str = "en") -> dict:
+    """The Tactics Lab's text and diagrams (playbook.py); the server-rendered /tactics pages show the same."""
+    return playbook.book("zh" if lang == "zh" else "en")
+
+
+@lru_cache(maxsize=2)
+def _tactic_fits(hour: int) -> dict:
+    season = compare_season(default_season())
+    rows = q("SELECT s.player_id, s.name, s.gp, s.minutes, s.stats, r.off, r.def FROM feat.player_stats s"
+             " JOIN feat.player_rating r ON r.season = s.season AND r.player_id = s.player_id"
+             " WHERE s.season = %s AND s.minutes >= %s", (season, roles.MIN_MINUTES))
+    return {"season": season, "fits": playbook.fits(rows)}
+
+
+@app.get("/api/tactics/fits")
+def tactic_fits() -> dict:
+    """The players who come closest to what each position of each tactic needs, by this season's numbers."""
+    return _tactic_fits(int(time.time() // 3600))
+
+
 @app.get("/api/player/{player_id}/seasons")
 def player_seasons(player_id: int) -> list[str]:
     """Seasons this player has style and role data for, newest first."""
@@ -1192,6 +1213,19 @@ def page_for(path: str, params: dict, lang: str) -> seo.Page:
         return seo.privacy_page(lang)
     if path == "/roles":
         return seo.roles_lab(lang, explicit)
+    if path == "/tactics":
+        return seo.tactics(lang, playbook.book(lang))
+    if path == f"/tactics/{playbook.COUNTERS}":
+        return seo.tactic_counters(lang, playbook.book(lang))
+    if m := re.fullmatch(r"/tactics/([a-z0-9-]+)", path):
+        if m.group(1) not in playbook.BY_ID:
+            return seo.not_found(lang, path)
+        try:
+            found = tactic_fits()
+        except Exception:
+            log.exception("No player fits for %s", path)
+            found = {"season": None, "fits": {}}
+        return seo.tactic(lang, m.group(1), playbook.book(lang), found["season"], found["fits"].get(m.group(1)))
     if path == "/players":
         return seo.roster(lang, season, player_list(season), bool(explicit))
     if path == "/teams":
@@ -1363,6 +1397,7 @@ def sitemap_pages(part: str) -> list[tuple]:
     played = {r["team"]: r["day"].isoformat() for r in q("SELECT team, max(game_date) AS day FROM live.game WHERE completed GROUP BY team")}
     newest = max(played.values(), default=None)
     pages = [("/", {}, newest), ("/roles", {}), ("/players", {}, newest), ("/teams", {}, newest), ("/rankings", {}, newest)]
+    pages += [(path, {}) for path in ("/tactics", f"/tactics/{playbook.COUNTERS}", *(f"/tactics/{t}" for t in playbook.BY_ID))]
     pages += [(f"/teams/{r['team']}", {}, played.get(r["team"])) for r in q("SELECT DISTINCT team FROM feat.team_profile ORDER BY team")]
     pages += [("/predict", {}, today), (seo.AI_RANKING, {}, today), ("/predict/record", {}, today)]
     pages += [(f"/ai/{slug}", {}, today) for slug in ai_models.BY_SLUG]

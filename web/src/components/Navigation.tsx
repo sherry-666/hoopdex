@@ -28,7 +28,8 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
   const board = section === "ai-ranking" || section === "ai";
   const games = section === "predict" || board;
   const data = ["players","teams","rankings"].includes(section);
-  const lab = section === "roles";
+  const lab = section === "roles" || section === "tactics";
+  const map = "/roles" + (section === "roles" ? search : "");     // keeps the season picked there
   const [searching, setSearching] = useState(false);
   const box = useRef<HTMLInputElement>(null);
   const more = useRef<HTMLDialogElement>(null);
@@ -55,7 +56,8 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
   const hall = link("/#hall", t("名人堂"), !section && hash === "#hall");
   const results = link("/predict/record", t("预测战绩"), record);
   const leaderboard = link("/ai-ranking", zh ? "AI 排行榜" : "AI leaderboard", board);
-  const roles = link("/roles", t("定位实验室"), lab && !hash);
+  const roles = link("/roles", t("定位实验室"), section === "roles" && !hash);
+  const tactics = link("/tactics", t("战术实验室"), section === "tactics");
   return <>
     <header className="masthead">
       <div className="brand-row">
@@ -88,8 +90,8 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
       <nav className="secondary-nav" aria-label={zh ? "栏目导航" : "Section navigation"}>
         {games ? <>{link("/predict", zh ? "赛程与预测" : "Schedule & picks", !record && !board)}{leaderboard}{results}</>
           : data ? <>{link("/players", t("球员名册"), section === "players")}{teams}{ranks}{hall}</>
-          : lab ? <>{roles}{link("/roles" + search + "#map", t("风格地图"), hash === "#map")}
-            {link("/roles" + search + "#profile", t("原型画像"), hash === "#profile")}</>
+          : lab ? <>{roles}{link(map + "#map", t("风格地图"), hash === "#map")}
+            {link(map + "#profile", t("原型画像"), hash === "#profile")}{tactics}</>
           : <>{link("/predict", t("比赛预测"), false)}{leaderboard}{results}{ranks}{hall}</>}
       </nav>
     </header>
@@ -104,7 +106,7 @@ export default function Navigation({ dark, toggle }: { dark: boolean; toggle: ()
     <dialog className="more-links" ref={more} aria-label={zh ? "更多" : "More"}
       onClick={e => { if (e.target === e.currentTarget) more.current?.close(); }}>
       <div><button aria-label={zh ? "关闭" : "Close"} onClick={() => more.current?.close()}><Icon kind="close" /></button>
-        {teams}{ranks}{roles}{hall}</div>
+        {teams}{ranks}{roles}{tactics}{hall}</div>
     </dialog>
   </>;
 }
