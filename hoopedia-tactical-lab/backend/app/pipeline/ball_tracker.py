@@ -17,7 +17,7 @@ import numpy as np
 
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
-from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights
+from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights, _in_reach
 from app.pipeline.tracker import ActiveTrack
 
 
@@ -49,6 +49,70 @@ class BallEvent:
     is_estimated: bool
     confidence: float
     evidence: str
+
+
+def _recover_jump_pass(samples, observations, players, start, passer, receiver):
+    """A tentative shot was superseded by a teammate's verified release.
+
+    Use actual hand contacts at both ends of the discarded flight. Never
+    transfer possession just because a projected path crosses a player's box.
+    """
+    if not 0 <= start < len(samples) or samples[-1].timestamp - samples[start].timestamp > 1.25:
+        return
+
+    def contact(i, num):
+        ball = observations.get(samples[i].timestamp)
+        if ball is None or ball.label != "basketball" or ball.score < 0.32:
+            return None
+        pt = next((p for p in players.get(samples[i].timestamp, []) if p[0] == num), None)
+        if pt is None or None in pt[2:4] or not _in_reach(ball, pt[1], raised=True):
+            return None
+        # Require the ball to be above or inside the torso width, not just
+        # inside the expanded reach of an adjacent player.
+        margin = (pt[1][2] - pt[1][0]) * 0.1
+        if pt[1][0] - margin <= ball.center[0] <= pt[1][2] + margin:
+            return pt
+        return None
+
+    release = start
+    for i in range(start + 1, len(samples)):
+        if not contact(i, passer) or contact(i, receiver):
+            break
+        release = i
+    catch = len(samples)
+    for i in range(len(samples) - 1, release, -1):
+        if not contact(i, receiver) or contact(i, passer):
+            break
+        catch = i
+    for i in range(start, len(samples)):
+        bf = samples[i]
+        if i <= release or i >= catch:
+            num = passer if i <= release else receiver
+            player = contact(i, num)
+            if player is not None:
+                bf.ball_handler_track_num = num
+                bf.estimated_court_x, bf.estimated_court_y = player[2:4]
+                bf.observation_state = "observed"
+                bf.confidence = round(observations[bf.timestamp].score, 4)
+            bf.ball_state = "held" if bf.ball_handler_track_num is not None else "unknown"
+            bf.is_airborne_estimated = False
+        else:
+            bf.ball_handler_track_num = None
+            bf.ball_state = "passing"
+            bf.is_airborne_estimated = True
+            bf.observation_state = "estimated"
+            bf.confidence = min(bf.confidence, 0.5)
+
+
+def _pass_confidence(frames: list[BallFrame], release: int, catch: int) -> float:
+    """Score support for both touches, not the length of an inferred pass."""
+    def support(i: int) -> float:
+        frame = frames[i]
+        return frame.confidence if frame.observation_state == "observed" else min(0.35, frame.confidence)
+
+    weakest = min(support(release), support(catch))
+    gap = frames[catch].timestamp - frames[release].timestamp
+    return round(min(0.85, 0.2 + 0.8 * weakest) / max(1.0, gap / 0.75), 4)
 
 
 def _detect_orange_ball_candidates(
@@ -370,6 +434,7 @@ def track_basketball_and_events(
     last_shot_end_ts: float = -10.0
     offense_nums = {num for num, side in team_side_by_num.items() if side == "offense"}
     rim_flights = find_rim_flights(detections_by_ts, players_at_ts, offense_nums)
+    observations: dict[float, Detection] = {}
     flight_ball = {t: det for f in rim_flights for t, det in f.path.items()}
 
     for ts, _fidx, frame, scale_to_orig in frames:
@@ -467,6 +532,16 @@ def track_basketball_and_events(
             else:
                 if not in_court_band and not near_rim and p_dist > 2.2:
                     continue
+            # Reject weak jumps to a distant jersey during a dribble.
+            # Strong neural detections and verified flights can reacquire.
+            if (has_native_basketball_detector and last_handler_num is not None
+                    and last_obs_ts is not None and ts - last_obs_ts <= 0.55
+                    and state is not None and active_shot is None
+                    and not near_poss_action
+                    and (d.label == "basketball_orange" or d.score < 0.45)):
+                jump = math.hypot(d.center[0] - state[0], d.center[1] - state[1])
+                if jump > hf_orig * max(0.12, dt * 1.4):
+                    continue
             valid_dets.append((d, p_dist, near_off, near_poss_action))
         prev_gray = cur_gray
 
@@ -514,6 +589,8 @@ def track_basketball_and_events(
                 )[0]
 
         chosen = flight_ball.get(ts, chosen)
+        if chosen is not None:
+            observations[ts] = chosen
         px: float | None = None
         py: float | None = None
         conf = 0.0
@@ -562,7 +639,11 @@ def track_basketball_and_events(
                 active_shot["net_drop_confirmed"] = flight.through_net
                 flight = None
             else:
-                # The ball left other hands, or later, than the pose said: that pose was not the shot
+                if (active_shot is not None and active_shot["action_kind"] == "kinematic_shot"
+                        and not active_shot["reaches_rim"]
+                        and active_shot["shooter_num"] in offense_nums and flight.shooter_num in offense_nums):
+                    _recover_jump_pass(ball_frames, observations, players_at_ts, active_shot["release_idx"],
+                                       active_shot["shooter_num"], flight.shooter_num)
                 active_shot = None
                 if locked_shots and flight.release_ts - float(locked_shots[-1]["end_ts"]) < 1.0 and not (
                     locked_shots[-1]["rim_arrived"] or locked_shots[-1]["blocked_by"] is not None
@@ -771,6 +852,9 @@ def track_basketball_and_events(
             has_offense_on_court = any(team_side_by_num.get(p[0]) == "offense" for p in frame_players)
             best_score = 1e9
             for tnum, side, raw_dist, p_court, atag, asc in cands:
+                # A prediction can continue a dribble, never start a new touch.
+                if chosen is None and (tnum != last_handler_num or missed_gap > 0.45):
+                    continue
                 # Basketball Domain Hard Constraint (Offensive Possession Lock):
                 # During a live offensive possession, a defender NEVER gets the ball-handler halo unless
                 # the ball is literally held tightly in their hands (<0.65 norm dist), moving slowly (<110px/s),
@@ -1325,7 +1409,7 @@ def track_basketball_and_events(
                         end_court_x=p2x,
                         end_court_y=p2y,
                         is_estimated=True,
-                        confidence=round(min(0.85, 0.55 + 0.03 * min(10.0, dist_ft)), 4),
+                        confidence=_pass_confidence(ball_frames, e1, s2),
                         evidence=f"Ball handler transitioned from track #{h1} to teammate #{h2} over {t_end - t_start:.2f}s (~{dist_ft:.1f} ft, airborne path estimated).",
                     )
                 )
