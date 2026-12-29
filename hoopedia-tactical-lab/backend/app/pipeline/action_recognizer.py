@@ -22,7 +22,7 @@ from app.pipeline.tracker import ActiveTrack
 
 
 LAYER2_MODEL_NAME = "Hoopedia-Layer2-ActionRecognizer"
-LAYER2_MODEL_VERSION = "2.1.0"
+LAYER2_MODEL_VERSION = "2.2.0"
 
 ACTION_TYPES: tuple[str, ...] = (
     "hold_ball",
@@ -277,7 +277,7 @@ def classify_shot_type(
 
     # 1. Rim finishes (Alley-Oop / Dunk / Driving Layup)
     if (has_layup or is_rim_finish) and d <= 10.5:
-        if time_since_catch_s is not None and time_since_catch_s <= 0.65 and d <= 8.5 and (near_rim_elev or is_rim_finish):
+        if time_since_catch_s is not None and time_since_catch_s <= 0.65 and d <= 8.5 and (near_rim_elev or is_rim_finish) and can_be_dunk:
             return "Alley-Oop"
         if d <= 8.8 and near_rim_elev and can_be_dunk:
             return "Dunk"
@@ -324,6 +324,32 @@ def _ball_can_be_dunked(detections_by_ts: dict[float, list[Detection]], release_
         if any(abs(b.center[0] - rim.center[0]) <= 1.4 * size and abs(b.center[1] - rim.center[1]) <= 1.4 * size for b in balls):
             return True
     return not seen
+
+
+def _close_scoring_possession(frames: list[BallFrame], shot: RecognizedShot) -> None:
+    """Preserve image detections but stop attributing control after release."""
+    for bf in frames:
+        if bf.timestamp < shot.timestamp:
+            continue
+        if bf.timestamp == shot.timestamp:
+            bf.ball_handler_track_num = shot.shooter_track_num
+            bf.ball_state = "shooting"
+            continue
+        bf.ball_handler_track_num = None
+        if bf.timestamp > shot.end_time:
+            bf.ball_state = "dead_ball"
+            bf.is_airborne_estimated = False
+            bf.estimated_court_x = bf.estimated_court_y = None
+            continue
+        bf.ball_state = "shooting"
+        bf.is_airborne_estimated = True
+        bf.observation_state = "estimated"
+        if shot.court_x is None or shot.court_y is None:
+            bf.estimated_court_x = bf.estimated_court_y = None
+            continue
+        fraction = (bf.timestamp - shot.timestamp) / (shot.end_time - shot.timestamp)
+        bf.estimated_court_x = shot.court_x + fraction * (shot.hoop_x - shot.court_x)
+        bf.estimated_court_y = shot.court_y + fraction * (shot.hoop_y - shot.court_y)
 
 
 def recognize_layer2_actions(
@@ -405,8 +431,8 @@ def recognize_layer2_actions(
         t_rel = float(se.start_time)
         t_end = float(se.end_time)
         # Never record a dead-ball post-make inbound/catch phantom shot after a confirmed made basket!
-        if first_made_end_ts is not None and t_rel >= first_made_end_ts + 0.35:
-            continue
+        if first_made_end_ts is not None:
+            break
         shooter_num = se.actor_track_num
         shooter_tr = track_by_num.get(shooter_num) if shooter_num is not None else None
         hoop_xy = (
@@ -592,13 +618,19 @@ def recognize_layer2_actions(
             )
         )
 
+    if first_made_end_ts is not None:
+        made = recognized_shots[-1]
+        _close_scoring_possession(ball_frames, made)
+        # The final flight cannot also be a pass, rebound or change of possession.
+        raw_turnovers = [e for e in raw_turnovers if e.end_time <= made.timestamp]
+        raw_passes = [e for e in raw_passes if e.end_time <= made.timestamp]
+        raw_blocks = [e for e in raw_blocks if e.start_time < made.timestamp]
+        raw_rebounds = [e for e in raw_rebounds if e.start_time < made.timestamp]
+
     # 8. Distinguish Live-Ball Steals from generic Turnovers
     steals: list[BallEvent] = []
     turnovers_clean: list[BallEvent] = []
     for to in raw_turnovers:
-        # Ignore dead-ball possession changes occurring after a confirmed made basket
-        if first_made_end_ts is not None and to.start_time >= first_made_end_ts + 0.15:
-            continue
         dist_to = (
             math.hypot(float(to.end_court_x) - float(to.court_x), float(to.end_court_y) - float(to.court_y))
             if (to.court_x is not None and to.end_court_x is not None and to.court_y is not None and to.end_court_y is not None)
@@ -625,8 +657,6 @@ def recognize_layer2_actions(
     # 9. Scrub fake passes occurring during shot flights OR after a confirmed made basket (dead-ball inbound)
     cleaned_passes: list[BallEvent] = []
     for pe in raw_passes:
-        if first_made_end_ts is not None and pe.start_time >= first_made_end_ts + 0.15:
-            continue
         overlaps_shot = any(
             (rs.timestamp - 0.20) <= pe.start_time <= (rs.end_time + 0.45)
             for rs in recognized_shots
@@ -635,11 +665,7 @@ def recognize_layer2_actions(
             continue
         cleaned_passes.append(pe)
 
-    # Also scrub post-make dead-ball rebounds
-    cleaned_rebounds = [
-        rb for rb in raw_rebounds
-        if not (first_made_end_ts is not None and rb.start_time >= first_made_end_ts + 0.15)
-    ]
+    cleaned_rebounds = raw_rebounds
 
     # Rebuild enriched shot BallEvents so downstream DB & Exporter immediately carry Shot Type / Zone / Outcome
     enriched_shot_events: list[BallEvent] = []
@@ -664,8 +690,7 @@ def recognize_layer2_actions(
     # Drop false closeout block events on shots that were confirmed MADE (e.g. scorebug +2/+3!)
     cleaned_blocks = [
         b for b in raw_blocks
-        if not (first_made_end_ts is not None and b.start_time >= first_made_end_ts + 0.15)
-        and not any(
+        if not any(
             rs.shot_made is True and rs.shooter_track_num == b.target_track_num and abs(b.start_time - rs.timestamp) <= 0.70
             for rs in recognized_shots
         )
@@ -856,12 +881,10 @@ def build_action_sequence(
         sx, sy = standardize_offense_right(x, y, offensive_direction, court_standard)
         return sx >= (L - float(spec["paint_length"])) and (W / 2.0 - float(spec["paint_width"]) / 2.0) <= sy <= (W / 2.0 + float(spec["paint_width"]) / 2.0)
 
-    # Identify first confirmed made shot end_time to prevent dead-ball post-make steps
-    first_made_end_ts: float | None = None
-    for ev in sorted(events, key=lambda e: float(e.get("start_time") or 0.0)):
-        if ev.get("event_type") == "shot" and ev.get("shot_made") is True:
-            first_made_end_ts = float(ev.get("end_time") or ev.get("start_time") or 0.0)
-            break
+    # A made shot ends offensive control at release. This also applies
+    # when rebuilding a sequence from older, untrimmed tracking payloads.
+    scored_at = min((float(e["start_time"]) for e in events
+                     if e.get("event_type") == "shot" and e.get("shot_made") is True), default=None)
 
     steps: list[ActionStep] = []
     drive_windows_by_actor: dict[Any, list[tuple[float, float]]] = {}
@@ -871,7 +894,7 @@ def build_action_sequence(
     runs: list[tuple[Any, list[dict[str, Any]]]] = []
     for bf in sorted_ball:
         ts = float(bf["timestamp"])
-        if first_made_end_ts is not None and ts > first_made_end_ts + 0.15:
+        if scored_at is not None and ts > scored_at:
             break
         hk = bf.get("handler_key")
         if hk is None:
@@ -887,10 +910,10 @@ def build_action_sequence(
         dur = t1 - t0
         if len(run_bfs) < 2 and dur < 0.15:
             continue
-        # Pull handler trajectory points inside [t0 - 0.12, t1 + 0.12]
+        # Exclude movement before the catch or after the pass.
         h_pts = [
             pt for pt in trajectories_by_key.get(hk, [])
-            if (t0 - 0.12) <= pt[0] <= (t1 + 0.12)
+            if t0 - 1e-5 <= pt[0] <= t1 + 1e-5
         ]
         if not h_pts:
             h_pts = [
@@ -974,7 +997,7 @@ def build_action_sequence(
                 math.hypot(h_pts[k][1] - h_pts[k - 1][1], h_pts[k][2] - h_pts[k - 1][2])
                 for k in range(1, len(h_pts))
             )
-            hold_lbl = "持球运球" if travel >= 4.0 else "持球"
+            hold_lbl = "持球运球" if dur >= 0.25 and travel >= 4.0 else "持球"
             steps.append(
                 ActionStep(
                     seq=0,
@@ -1002,7 +1025,7 @@ def build_action_sequence(
         if team_side_by_key.get(pk) != "offense" or len(pts_all) < 5:
             continue
         # Only inspect frames before a confirmed made basket
-        pts_live = [p for p in pts_all if first_made_end_ts is None or p[0] <= first_made_end_ts]
+        pts_live = [p for p in pts_all if scored_at is None or p[0] <= scored_at]
         cut_burst = _find_best_attacking_burst(
             pts_live,
             hoop_xy,
@@ -1229,7 +1252,6 @@ def build_action_sequence(
             )
 
     # The play is over once the scoring shot is in the air
-    scored_at = min((float(e["start_time"]) for e in events if e.get("event_type") == "shot" and e.get("shot_made") is True), default=None)
     if scored_at is not None:
         steps = [s for s in steps if s.start_time <= scored_at + 0.05]
     steps.sort(key=lambda s: (round(s.start_time, 3), _ACTION_SORT_ORDER.get(s.action, 99), round(s.end_time, 3)))

@@ -88,10 +88,10 @@ def _trace_back(frames: list[list[_Ball]], i: int, end: _Ball) -> list[_Ball]:
     return chain
 
 
-def _in_reach(ball: Detection, box: tuple[float, float, float, float]) -> bool:
+def _in_reach(ball: Detection, box: tuple[float, float, float, float], *, raised: bool = False) -> bool:
     (cx, cy), (x1, y1, x2, y2) = ball.center, box
     w, h = x2 - x1, y2 - y1
-    return x1 - 0.3 * w <= cx <= x2 + 0.3 * w and y1 - 0.15 * h <= cy <= y1 + 0.75 * h
+    return x1 - 0.3 * w <= cx <= x2 + 0.3 * w and y1 - (0.28 if raised else 0.15) * h <= cy <= y1 + 0.75 * h
 
 
 def ball_near_hands(

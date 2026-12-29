@@ -58,6 +58,33 @@ def _classify_shot_zone(x: float, y: float, rules: dict[str, Any]) -> str:
     return "Mid-Range"
 
 
+def _post_touch(group: pd.DataFrame, tid: str, handlers: dict[float, str],
+                supported: set[float], cfg: dict) -> tuple[float, float] | None:
+    """Only count uninterrupted low-post control anchored by real observations."""
+    best = None
+    start = previous = last_support = None
+    count = 0
+    for p in group.itertuples():
+        ts = float(p.timestamp)
+        in_post = p.std_court_x >= cfg["postup_x_min"] and 12 <= p.std_court_y <= 38
+        if (not in_post or handlers.get(ts) != tid
+                or (previous is not None and ts - previous > 0.35)
+                or (last_support is not None and ts - last_support > 0.45)):
+            start = last_support = None
+            count = 0
+        previous = ts
+        if not in_post or handlers.get(ts) != tid or ts not in supported:
+            continue
+        if start is None:
+            start = ts
+        last_support = ts
+        count += 1
+        if count >= 3 and ts - start >= cfg["postup_min_duration_s"] - 1e-6:
+            if best is None or ts - start > best[1] - best[0]:
+                best = start, ts
+    return best
+
+
 def analyze_possession_rules(
     *,
     possession_id: str,
@@ -87,6 +114,15 @@ def analyze_possession_rules(
 
     missing_evidence: list[str] = []
 
+    # Ignore inbound movement and defensive transition after a scoring shot.
+    # Keep the full raw trajectories available to replay/export.
+    release = min((float(e["start_time"]) for e in ball_events
+                   if e.get("event_type") == "shot" and e.get("shot_made") is True), default=None)
+    if release is not None:
+        if not tracks_df.empty:
+            tracks_df = tracks_df[tracks_df["timestamp"] <= release + 1e-5]
+        ball_frames = [b for b in ball_frames if b["timestamp"] <= release + 1e-5]
+        ball_events = [e for e in ball_events if e["start_time"] <= release]
     if tracks_df.empty or tracks_df["std_court_x"].dropna().empty:
         missing_evidence.append("No calibrated 2D court coordinates available for this possession.")
         return _empty_analysis(
@@ -142,8 +178,12 @@ def analyze_possession_rules(
     # Map timestamp -> handler track_id
     handler_by_ts: dict[float, str] = {}
     ball_pos_by_ts: dict[float, tuple[float, float]] = {}
+    supported = set()
     for bf in ball_frames:
         ts = float(bf["timestamp"])
+        if (bf.get("observation_state", "observed") in ("observed", "manual")
+                and bf.get("ball_state") not in ("passing", "shooting", "dead_ball")):
+            supported.add(ts)
         if bf.get("ball_handler_track_id"):
             handler_by_ts[ts] = str(bf["ball_handler_track_id"])
         if bf.get("std_court_x") is not None and bf.get("std_court_y") is not None:
@@ -508,6 +548,7 @@ def analyze_possession_rules(
                 )
 
     # Detect Basket / Backdoor Cuts & Drives
+    interior_feed = False
     for tid, grp in off_df.groupby("track_id"):
         grp = grp.sort_values("timestamp")
         if len(grp) < 4:
@@ -519,11 +560,22 @@ def analyze_possession_rules(
         d_start = _dist((xs[0], ys[0]), right_hoop)
         d_min_idx = int(np.argmin([_dist((x, y), right_hoop) for x, y in zip(xs, ys)]))
         d_min = _dist((xs[d_min_idx], ys[d_min_idx]), right_hoop)
-        max_spd = float(np.max(speeds)) if len(speeds) else 0.0
+        max_spd = float(np.max(speeds[:d_min_idx + 1])) if len(speeds) else 0.0
 
         if (d_start - d_min) >= act_cfg["cut_min_basket_approach_ft"] and max_spd >= act_cfg["cut_min_speed_fps"] * 0.75:
             is_handler = any(handler_by_ts.get(float(t)) == str(tid) for t in ts_arr[: d_min_idx + 1])
-            act_name = "Drive and Kick" if (is_handler and any(be.get("actor_track_id") == str(tid) and be.get("event_type") == "pass" for be in ball_events)) else ("Basket Cut" if not is_handler else "Isolation")
+            feed = next((e for e in pass_events_sorted if e.get("actor_track_id") == str(tid)
+                         and ts_arr[0] <= e["start_time"] <= ts_arr[d_min_idx] + 0.3), None)
+            if is_handler and feed:
+                # End the drive at release, not at the passer's eventual position.
+                d_min_idx = int(np.argmin(np.abs(ts_arr - feed["start_time"])))
+                d_min = _dist((xs[d_min_idx], ys[d_min_idx]), right_hoop)
+                target = feed.get("end_court_x"), feed.get("end_court_y")
+                inside = None not in target and _dist(target, right_hoop) <= 10.0
+                interior_feed |= inside
+                act_name = "Drive and Dish" if inside else "Drive and Kick"
+            else:
+                act_name = "Isolation" if is_handler else "Basket Cut"
             actions.append(
                 {
                     "type": act_name,
@@ -556,21 +608,20 @@ def analyze_possession_rules(
             )
 
         # Post-up check
-        post_pts = grp[(grp["std_court_x"] >= act_cfg["postup_x_min"]) & (grp["std_court_y"].between(12.0, 38.0))]
-        if len(post_pts) >= 3:
-            pt0, pt1 = float(post_pts["timestamp"].iloc[0]), float(post_pts["timestamp"].iloc[-1])
-            if pt1 - pt0 >= act_cfg["postup_min_duration_s"] and any(handler_by_ts.get(float(t)) == str(tid) for t in post_pts["timestamp"]):
-                actions.append(
-                    {
-                        "type": "Post-Up",
-                        "start_time": round(pt0, 2),
-                        "end_time": round(pt1, 2),
-                        "participants": [str(tid)],
-                        "outcome": None,
-                        "confidence": 0.71,
-                        "evidence": f"{track_meta.get(str(tid), {}).get('display_name', tid)} held possession in low-post zone for {pt1 - pt0:.1f}s.",
-                    }
-                )
+        touch = _post_touch(grp, str(tid), handler_by_ts, supported, act_cfg)
+        if touch is not None:
+            pt0, pt1 = touch
+            actions.append(
+                {
+                    "type": "Post-Up",
+                    "start_time": round(pt0, 2),
+                    "end_time": round(pt1, 2),
+                    "participants": [str(tid)],
+                    "outcome": None,
+                    "confidence": 0.71,
+                    "evidence": f"{track_meta.get(str(tid), {}).get('display_name', tid)} held possession in low-post zone for {pt1 - pt0:.1f}s.",
+                }
+            )
 
     # Check Spain Pick and Roll strictly: ball screen + 3rd player sets back-screen specifically on the
     # screener's defender (NOT just any weak-side player standing near their own matchup!)
@@ -1321,6 +1372,9 @@ def analyze_possession_rules(
     elif screen_events and scr_cov_label in ("Blitz", "Trap", "Hedge"):
         key_advantage = f"防守上提夹击/延误（{scr_cov_label}）导致强侧形成 4 打 3 短顺下窗口。"
         possible_adjustment = "进攻反制：掩护人迅速 Short Roll 到罚球线钉子位接球作为二传中转点，寻找弱侧底角空位射手；防守调整：弱侧 Low Man 需果断轮转并执行 X-Out 补位。"
+    elif interior_feed:
+        key_advantage = "持球人突破后传给篮下队友。"
+        possible_adjustment = "复核协防上提时，弱侧防守人是否及时补到篮下。"
     elif any(a["type"] == "Drive and Kick" for a in actions):
         key_advantage = f"突破压缩禁区防线（向篮筐推进 {rim_approach:.1f} ft），迫使协防收缩后分球创造外线出手机会。"
         possible_adjustment = "防守调整：持球突破时优先用 Nail Help 短促掏球干扰（Stunt and Recover），避免底角防守人过度收缩（Overhelp）漏掉底角三分。"

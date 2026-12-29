@@ -27,7 +27,7 @@ from scipy.optimize import linear_sum_assignment
 from app.config import PROJECT_ROOT, get_settings
 from app.pipeline.court_calibration import COURT_SPECS, standardize_offense_right
 from app.pipeline.jersey_numbers import number_of
-from app.pipeline.tracker import ActiveTrack, TrackPoint, _lab_distance
+from app.pipeline.tracker import ActiveTrack, TrackPoint, _bbox_iou, _lab_distance
 
 
 FEATURE_DIM = 24
@@ -240,6 +240,48 @@ class SpatioTemporalRecoveryStats:
     model_version: str = "hermite-fallback-v1"
 
 
+def _repair_occlusion_boundaries(tracks: list[ActiveTrack], sides: dict[int, str]) -> None:
+    """Restore stray first detections to their unique matching opponent gap."""
+    gaps = {}
+    for host in tracks:
+        side, team = sides.get(host.track_num), host.team
+        if side not in ("offense", "defense") or team is None:
+            continue
+        for i, p in enumerate(host.points):
+            if p.observation_state == "interpolated" and 0 < i < len(host.points) - 1:
+                gaps.setdefault((p.timestamp, team, side), []).append((host, i))
+
+    for tr in tracks:
+        side = sides.get(tr.track_num)
+        if side not in ("offense", "defense"):
+            continue
+        observed = [p for p in tr.points if p.observation_state == "observed"]
+        if not observed:
+            continue
+        # Extrapolated tails lack a second anchor. They must not block
+        # reconnection, produce ghost players, or participate in actions.
+        start, end = observed[0].timestamp, observed[-1].timestamp
+        while len(observed) >= 4:
+            first, second = observed[:2]
+            if first.team_vote is None or second.timestamp - first.timestamp < 0.4:
+                break
+            votes = [p.team_vote for p in observed[1:] if p.team_vote is not None]
+            if len(votes) < 3 or votes.count(first.team_vote) > len(votes) * 0.25:
+                break
+            opposite = "defense" if side == "offense" else "offense"
+            matches = [(h, i) for h, i in gaps.get((first.timestamp, first.team_vote, opposite), [])
+                       if h.points[i].observation_state == "interpolated"
+                       and _bbox_iou(h.points[i].bbox, first.bbox) >= 0.7]
+            if len(matches) != 1:
+                break
+            host, idx = matches[0]
+            host.points[idx] = first
+            observed.pop(0)
+            start = second.timestamp
+        tr.points = [p for p in tr.points if start <= p.timestamp <= end]
+        tr.last_timestamp = end
+
+
 def reconnect_and_impute_tracks(
     tracks: list[ActiveTrack],
     team_side_by_num: dict[int, str],
@@ -278,6 +320,7 @@ def reconnect_and_impute_tracks(
     # longer host track while strictly preserving opposing-team players guarding each other!
     merged_map: dict[int, int] = {}  # old_track_num -> surviving_track_num
     work = list(tracks)
+    _repair_occlusion_boundaries(work, team_side_by_num)
     work.sort(key=lambda t: len(t.points), reverse=True)
     deduped: list[ActiveTrack] = []
     for cand in work:

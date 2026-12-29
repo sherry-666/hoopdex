@@ -84,6 +84,7 @@
       {"id": "Cross Screen", "zh": "横掩护", "en": "Cross Screen"},
       {"id": "Off-Ball Screen", "zh": "无球掩护", "en": "Off-Ball Screen"},
       {"id": "Screen the Screener", "zh": "掩护掩护人", "en": "Screen the Screener"},
+      {"id": "Drive and Dish", "zh": "突破分球至篮下", "en": "Drive and Dish"},
       {"id": "Drive and Kick", "zh": "突破分球", "en": "Drive and Kick"},
       {"id": "Extra Pass", "zh": "多传一步", "en": "Extra Pass"},
       {"id": "Skip Pass", "zh": "跨场大范围转移球", "en": "Skip Pass"},
