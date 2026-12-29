@@ -27,6 +27,16 @@
     "possession_complete": {"type": ["boolean", "null"]},
     "offensive_team": {"type": ["string", "null"]},
     "defensive_team": {"type": ["string", "null"]},
+    "screen_diagnostics": {
+      "type": "object",
+      "required": ["handler_frames", "frontcourt_frames", "proximity_frames"],
+      "properties": {
+        "handler_frames": {"type": "integer", "minimum": 0},
+        "frontcourt_frames": {"type": "integer", "minimum": 0},
+        "proximity_frames": {"type": "integer", "minimum": 0}
+      }
+    },
+    "screen_reads": {"type": "array", "items": {"$ref": "#/$defs/screen_read"}},
     "offense": {
       "type": "object",
       "required": ["alignment", "system", "actions", "finishing_play_type"],
@@ -150,6 +160,31 @@
     }
   },
   "$defs": {
+    "screen_read": {
+      "type": "object",
+      "required": ["action", "handler", "screener", "on_ball_defender", "screen_defender", "start_time", "end_time",
+                   "before_time", "contact_time", "after_time", "movement", "coverage", "reason"],
+      "properties": {
+        "action": {"type": "string"},
+        "handler": {"type": "string"},
+        "screener": {"type": "string"},
+        "on_ball_defender": {"type": ["string", "null"]},
+        "screen_defender": {"type": ["string", "null"]},
+        "start_time": {"type": "number"},
+        "end_time": {"type": "number"},
+        "before_time": {"type": "number"},
+        "contact_time": {"type": "number"},
+        "after_time": {"type": "number"},
+        "movement": {"enum": ["Roll", "Pop", null]},
+        "coverage": {"enum": ["Switch", "Blitz", "Hedge", "At The Level", "Drop Coverage", "Deep Drop", null]},
+        "navigation": {"enum": ["Over", "Under", "Switch", null]},
+        "reason": {"enum": ["unclear_before", "unclear_contact", "incomplete_after", "ambiguous_response", null]},
+        "response_time": {"type": "number"},
+        "duration": {"type": "number", "minimum": 0},
+        "sample_count": {"type": "integer", "minimum": 2},
+        "depth_ft": {"type": "number"}
+      }
+    },
     "labeled_judgment": {
       "type": "object",
       "required": ["label", "confidence", "evidence"],

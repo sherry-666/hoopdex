@@ -209,7 +209,31 @@ export interface LabeledJudgment {
   evidence: string;
 }
 
+export interface ScreenDiagnostics {
+  handler_frames: number;
+  frontcourt_frames: number;
+  proximity_frames: number;
+}
+
+export interface ScreenRead {
+  action: string;
+  handler: string;
+  screener: string;
+  on_ball_defender: string | null;
+  screen_defender: string | null;
+  coverage: string | null;
+  reason: 'unclear_before' | 'unclear_contact' | 'incomplete_after' | 'ambiguous_response' | null;
+  before_time: number;
+  contact_time: number;
+  after_time: number;
+  end_time: number;
+  response_time?: number;
+  duration?: number;
+}
+
 export interface TacticalStructured {
+  screen_reads?: ScreenRead[];
+  screen_diagnostics?: ScreenDiagnostics;
   possession_id: string;
   source_type: string;
   start_time: number;

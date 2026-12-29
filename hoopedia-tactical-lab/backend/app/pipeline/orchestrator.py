@@ -1418,10 +1418,10 @@ def run_possession_tactical_analysis(
             db,
             component="tactical_rules",
             name="Hoopedia-Geometric-Rules",
-            version="1.0.0",
+            version="1.1.0",
             license_name="Project Internal (MIT)",
         )
-        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.0.0")
+        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.1.0")
 
     gemini_out: dict[str, Any] | None = None
     if use_gemini:

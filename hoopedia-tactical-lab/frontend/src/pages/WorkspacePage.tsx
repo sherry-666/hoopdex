@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ScreenReads } from '../components/ScreenReads';
 import { NbaContext, PlaybookLinks } from '../components/NbaContext';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -916,6 +917,7 @@ export const WorkspacePage: React.FC = () => {
           </div>
         </div>
         <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang} onJump={jumpToAction} />
+        {tracking && <ScreenReads diagnostics={structured?.screen_diagnostics} reads={structured?.screen_reads ?? []} tracks={tracking.tracks} lang={lang} onJump={jumpToAction} />}
         {tracking && <PlayBreakdowns tracking={tracking} lang={lang} onJump={jumpToAction}
           onLoop={play => {
             setSelectedTrackId(null);
