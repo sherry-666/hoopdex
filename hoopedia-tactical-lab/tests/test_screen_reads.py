@@ -142,3 +142,20 @@ def test_kickout_and_return_does_not_count_as_handler_finish():
     ])
     assert result["screen_reads"]
     assert result["offense"]["finishing_play_type"]["label"] != "PRBallHandler"
+
+
+def test_short_occlusion_needs_same_matchup_and_real_observations_on_both_sides():
+    df, handlers = sequence()
+    occluded = {t: handlers.pop(t) for t in [1.1, 1.2]}
+    rules = load_tactical_rules()
+    assert not read_screens(df, handlers, rules)
+    read, = read_screens(df, handlers, rules, occluded_handlers=occluded)
+    assert read["contact_gap_s"] == .3
+    assert read["contact_samples"] == sum(read["start_time"] <= t <= read["end_time"] for t in handlers)
+    assert not read_screens(df, handlers, rules, stops=[1.15], occluded_handlers=occluded)
+    assert not read_screens(df, handlers, rules, occluded_handlers={1.1: "s", 1.2: "h"})
+    away = df.copy()
+    away.loc[(df.track_id == "a") & (df.timestamp == 1.1), "std_court_x"] = 88
+    assert not read_screens(away, handlers, rules, occluded_handlers=occluded)
+    df.loc[(df.track_id == "a") & (df.timestamp >= 1.2), "track_id"] = "replacement"
+    assert not read_screens(df, handlers, rules, occluded_handlers=occluded)

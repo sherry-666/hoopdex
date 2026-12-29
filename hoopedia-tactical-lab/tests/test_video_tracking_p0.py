@@ -1,0 +1,128 @@
+"""Contracts for raw highlight tracking. No cloud or per-game corrections."""
+from pathlib import Path
+import sys
+
+import cv2
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from app.pipeline.ball_contact import supported_contacts
+from app.pipeline.ball_tracker import track_basketball_and_events
+from app.pipeline.detector import Detection
+from app.pipeline.possession_context import offense_evidence
+from app.pipeline.scene_detector import _splice_time
+from app.pipeline.team_classifier import classify_tracks_by_team
+from app.pipeline.tracker import ActiveTrack, TrackPoint, project_and_smooth_tracks
+from app.pipeline.video_ingest import sample_video_frames
+
+
+def track(n, xs, *, start=0., tag=None, y=50):
+    points = []
+    for i, x in enumerate(xs):
+        p = TrackPoint(round(start + i * .1, 3), i, (x-20, y, x+20, y+100), x, y+100,
+                       .95, "observed", court_x=55., court_y=20., action_tag=tag, action_score=.9)
+        points.append(p)
+    return ActiveTrack(n, None, np.zeros(4), None, points[-1].timestamp, points=points)
+
+
+def ball(x, y=90):
+    return Detection(bbox=(x-6, y-6, x+6, y+6), score=.89, class_id=1, label="basketball")
+
+
+def run(players, dets, sides):
+    frames = []
+    for i, (ts, found) in enumerate(dets.items()):
+        frame = np.zeros((240, 320, 3), dtype=np.uint8)
+        for d in found:
+            cv2.circle(frame, tuple(map(int, d.center)), 7, (30, 70, 180), -1)
+        frames.append((ts, i, frame, 1.))
+    return track_basketball_and_events(frames, dets, players, {}, team_side_by_num=sides,
+                                      has_native_basketball_detector=True)[0]
+
+
+def test_hand_contact_can_overlap_another_players_shoe():
+    player = track(1, [90, 102, 110], tag="in_possession")
+    defender = track(2, [90, 102, 110], y=-8)
+    ds = {0.: [ball(90)], .1: [ball(102)], .2: [ball(110)]}
+    frames = run([player, defender], ds, {1: "offense", 2: "defense"})
+    assert all(b.ball_handler_track_num == 1 and b.observation_state == "observed" for b in frames)
+    assert [b.pixel_y for b in frames] == [90] * 3
+
+
+def test_no_contact_from_ambiguous_still_or_interpolated_detections():
+    player = track(1, [90, 100], tag="in_possession")
+    other = track(2, [90, 100], tag="in_possession")
+    sides = {1: "offense", 2: "defense"}
+    ds = {0.: [ball(90)], .1: [ball(100)]}
+    assert not supported_contacts([player, other], sides, ds)
+    assert not supported_contacts([player], sides, {0.: [ball(90)], .1: [ball(90)]})
+    player.points[1].observation_state = "interpolated"
+    assert not supported_contacts([player], sides, ds)
+
+
+def test_predictions_and_pose_only_are_not_observations():
+    pose = track(1, [90] * 3, tag="in_possession")
+    assert all(b.observation_state != "observed" for b in run([pose], {0.: [], .1: [], .2: []}, {1: "offense"}))
+    player = track(1, [90] * 15)
+    ds = {p.timestamp: ([ball(90)] if p.timestamp < .2 else []) for p in player.points}
+    frames = run([player], ds, {1: "offense"})
+    assert frames[0].ball_handler_track_num == 1
+    assert all(b.ball_handler_track_num is None for b in frames if b.timestamp >= 1.)
+
+
+def test_highlight_inbound_does_not_reverse_earlier_control():
+    player = track(1, [90, 100], tag="in_possession")
+    inbound = track(2, [200] * 10, start=4., tag="in_possession")
+    sides = {1: "offense", 2: "defense"}
+    ds = {0.: [ball(90)], .1: [ball(100)], **{p.timestamp: [ball(200)] for p in inbound.points}}
+    assert offense_evidence([player, inbound], sides, ds, "right", highlight=True) > 0
+    assert offense_evidence([player, inbound], sides, ds, "right") < 0
+
+
+def test_jersey_distributions_separate_teams_with_shared_logos():
+    players = [track(n, [90]*5) for n in range(4)]
+    for i, tr in enumerate(players):
+        tr.player_votes = 5
+        crop = np.full((50, 30, 3), 200, np.uint8)
+        crop[16:32, 7:22] = (140, 40, 15) if i < 2 else (20, 45, 150)
+        tr.torso_crops = [crop] * 3
+    teams = classify_tracks_by_team(players, has_native_basketball_classes=True)
+    assert teams[0].team_side == teams[1].team_side != teams[2].team_side == teams[3].team_side
+
+
+def test_projection_repairs_a_spike_without_moving_neighbors():
+    player = track(1, [30, 31, 32, 70, 34, 35, 36])
+    maps = {p.timestamp: (np.diag([1., .1, 1.]), .9) for p in player.points}
+    project_and_smooth_tracks([player], maps, offensive_direction="right")
+    assert [p.court_x for p in player.points] == pytest.approx(list(range(30, 37)))
+    assert [i for i, p in enumerate(player.points) if p.observation_state == "interpolated"] == [3]
+
+
+def test_delayed_clock_jump_refines_to_first_new_frame_and_excludes_it_from_previous(tmp_path):
+    path = tmp_path / "splice.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 20, (192, 108))
+    assert writer.isOpened()
+    for i in range(60):
+        writer.write(np.full((108, 192, 3), 30 if i < 32 else 160, np.uint8))
+    writer.release()
+    assert _splice_time(path, 20, 0, 1.) == 1.
+    t = _splice_time(path, 20, 1., 2.)
+    assert t == 1.6
+    before = sample_video_frames(path, start_time=0, end_time=t, sample_fps=20, max_width=192)
+    after = sample_video_frames(path, start_time=t, end_time=3, sample_fps=20, max_width=192)
+    assert before[-1][1] == 31 and after[0][1] == 32
+
+
+def test_unassigned_highlight_can_use_a_unique_visible_shot_but_not_a_contested_pose():
+    shooter = track(1, [300] * 6, tag="jump_shot", y=240)
+    bystander = track(2, [300] * 6, tag="shot_block", y=240)
+    arc = [(300 + 30*k, 235 - 34*k + 2.8*k*k) for k in range(1, 10)]
+    rim = Detection((580, 140, 620, 160), .9, 6, "rim")
+    ds = {i/10: [rim, ball(x, y)] for i, (x, y) in enumerate([(300, 250)] * 6 + arc)}
+    sides = {1: "defense", 2: "offense"}
+    from app.pipeline.possession_context import _release_side
+    assert _release_side([shooter, bystander], sides, ds) == -1.
+    for point in bystander.points:
+        point.action_tag = "jump_shot"
+    assert _release_side([shooter, bystander], sides, ds) == 0.

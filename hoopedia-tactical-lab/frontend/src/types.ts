@@ -216,6 +216,8 @@ export interface ScreenDiagnostics {
 }
 
 export interface ScreenRead {
+  contact_gap_s?: number;
+  contact_samples?: number;
   action: string;
   handler: string;
   screener: string;

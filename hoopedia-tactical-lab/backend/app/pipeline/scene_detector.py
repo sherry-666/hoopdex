@@ -253,6 +253,40 @@ def _hsv_hist(frame: np.ndarray) -> np.ndarray:
     return hist
 
 
+def _splice_time(path: Path, fps: float, previous: float, current: float) -> float:
+    """Refine an OCR jump only when a single frame discontinuity stands out.
+
+    A late clock reading can otherwise put the next basket in the set of
+    calibration keyframes. Ignore the scorebug itself and ordinary camera pans.
+    """
+    if fps < 10 or current - previous < 4 / fps:
+        return current
+    first = round(max(previous, current - 2.0) * fps)
+    last = round(current * fps)
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened() or not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
+            return current
+        changes = []
+        prev = None
+        for _ in range(first, last + 1):
+            ok, frame = cap.read()
+            if not ok:
+                return current
+            crop = cv2.resize(frame, (192, 108), interpolation=cv2.INTER_AREA)[10:89]
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            if prev is not None:
+                changes.append(float(cv2.absdiff(gray, prev).mean()))
+            prev = gray
+    finally:
+        cap.release()
+    peak = int(np.argmax(changes))
+    runner_up = sorted(changes)[-2]
+    if changes[peak] >= max(32, 2.1 * float(np.median(changes)), 1.55 * runner_up):
+        return round((first + peak + 1) / fps, 3)
+    return current
+
+
 def detect_scenes_and_possessions(
     video_path: Path,
     *,
@@ -387,6 +421,7 @@ def detect_scenes_and_possessions(
     for s in samples:
         is_visual_cut = s["hist_diff"] >= cut_threshold
         is_broadcast_jump = False
+        prior_read = last_clock_ts
         hud: ScorebugReading | None = s["hud"]
         continuous_clock = False
         if hud is not None:
@@ -416,7 +451,11 @@ def detect_scenes_and_possessions(
             # A running broadcast clock is stronger evidence of continuity.
             is_visual_cut = False
         if (is_visual_cut or is_broadcast_jump) and (s["ts"] - cut_times[-1]) >= min_segment_sec:
-            cut_times.append(s["ts"])
+            boundary = s["ts"]
+            if highlight_teams and is_broadcast_jump and prior_read is not None:
+                boundary = _splice_time(video_path, fps, prior_read, boundary)
+            if boundary - cut_times[-1] >= min_segment_sec:
+                cut_times.append(boundary)
 
     min_tail = min_segment_sec if highlight_teams else 0.8
     if end_t - cut_times[-1] >= min_tail or len(cut_times) == 1:
@@ -442,10 +481,13 @@ def detect_scenes_and_possessions(
             live_idxs = [k for k, s in enumerate(seg_samples) if s["vis"] >= 0.18]
             if len(live_idxs) >= 2:
                 first_l, last_l = live_idxs[0], live_idxs[-1]
-                if first_l > 0 or last_l < len(seg_samples) - 1:
+                trim_tail = last_l < len(seg_samples) - 1
+                if first_l > 0 or trim_tail:
                     seg_samples = seg_samples[first_l : last_l + 1]
-                    st = seg_samples[0]["ts"]
-                    et = seg_samples[-1]["ts"]
+                    if first_l > 0:
+                        st = seg_samples[0]["ts"]
+                    if trim_tail:
+                        et = min(et, round(seg_samples[-1]["ts"] + step / fps, 3))
         dur = max(0.1, et - st)
         avg_vis = float(np.mean([s["vis"] for s in seg_samples])) if seg_samples else 0.0
         avg_motion = float(np.mean([s["motion"] for s in seg_samples])) if seg_samples else 0.0

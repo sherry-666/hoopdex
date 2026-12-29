@@ -134,6 +134,7 @@ def test_upload_handoff_and_recoverable_queue(tmp_path, monkeypatch):
     url = f"/api/videos/{vid}"
     detail = client.get(url).json()
     assert detail["possessions"] == []  # no placeholder blocking segmentation
+    assert detail["game"]["home_jersey_color"] is None and detail["game"]["away_jersey_color"] is None
     assert detail["game"]["nba_game_id"] == "0021500675" and len(detail["roster"]) == 14
     assert client.get(url + "/lineup?period=1&clock=8:00").json()["lineup"]["home"] == [20, 21, 22, 23, 24]
     assert client.get(url + "/lineup?period=1&clock=8:63").status_code == 422

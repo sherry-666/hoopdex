@@ -142,7 +142,8 @@ def _reaction(read, frames, handlers, cfg, hoop, since, until):
                 depth_ft=round(median(r[2][0] for r in run), 1))
 
 
-def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, stops=(), *, diagnostics: dict | None = None) -> list[dict]:
+def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, stops=(), *, diagnostics: dict | None = None,
+                 occluded_handlers: dict[float, str] | None = None) -> list[dict]:
     """Find separate, observed screen windows, then evaluate each same-time matchup."""
     action, defense = rules["actions"], rules["defense"]
     hoop = tuple(rules["court_nba"]["right_hoop"])
@@ -179,13 +180,43 @@ def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, 
 
     reads = []
     for (h, s), hits in windows.items():
-        # A change of possession or a missing frame breaks the candidate even
-        # when the same two players come together again later.
+        # A short occlusion is not a new action. Bridge at most one gap
+        # between two pairs of real observations, never a visible rejection.
+        # Verify the same defender at the pick before and after the gap.
         times = {row[0] for row in hits}
-        stream = sorted(hits + [(ts, None) for ts in frames if hits[0][0] < ts < hits[-1][0] and ts not in times])
-        for run in _runs(stream, gap):
+        stream = []
+        hidden = set()
+        for ts, (off, _) in frames.items():
+            if not hits[0][0] <= ts <= hits[-1][0] or ts in times:
+                continue
+            same_handler = (occluded_handlers or {}).get(ts) == h or (handlers.get(ts) == h and h not in off)
+            if same_handler and s in off and (h not in off or dist(off[s], off[h]) <= action["screen_handler_pass_dist_ft"]):
+                hidden.add(ts)
+            else:
+                stream.append((ts, None))
+        for run in _runs(sorted(hits + stream), gap):
             if run[0][1] is None or len(run) < 3:
                 continue
+            contact_gap = 0.
+            holes = [i for i in range(1, len(run)) if any(run[i-1][0] < ts < run[i][0] for ts in hidden)]
+            if holes:
+                i = holes[0]
+                if len(holes) > 1 or min(i, len(run) - i) < 2:
+                    continue
+                left, right = run[i-1], run[i]
+                near = [{n for n, pt in frames[row[0]][1].items()
+                         if dist(pt, row[2]) <= action["screen_defender_dist_ft"]} for row in (left, right)]
+                shared = near[0].intersection(near[1])
+                for ts in hidden:
+                    if left[0] < ts < right[0]:
+                        off, d = frames[ts]
+                        if dist(off[s], left[2]) > 3.5:
+                            shared.clear()
+                            break
+                        shared = {n for n in shared if n not in d or dist(d[n], off[s]) <= action["screen_defender_dist_ft"]}
+                if not shared:
+                    continue
+                contact_gap = round(right[0] - left[0], 3)
             first, last = run[0], run[-1]
             dt = last[0] - first[0]
             if dt < action["screen_min_duration_s"] - 1e-6:
@@ -201,7 +232,9 @@ def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, 
             if not 1 <= advance <= dist(first[3], last[3]) - 1:
                 continue
             reads.append(dict(handler=h, screener=s, start_time=first[0], end_time=last[0],
-                              contact_time=t, x=pos[0], y=pos[1], before_time=first[0], after_time=last[0],
+                              contact_time=t, x=pos[0], y=pos[1], contact_samples=len(run),
+                              contact_gap_s=contact_gap,
+                              before_time=first[0], after_time=last[0],
                               on_ball_defender=None, screen_defender=None, coverage=None, navigation=None,
                               reason="unclear_before", movement=None))
 

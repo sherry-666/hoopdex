@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models import ManualCorrection
 from app.pipeline.court_calibration import COURT_SPECS, standardize_offense_right
 from app.pipeline.detector import Detection
+from app.pipeline.shot_flight import SHOT_POSES, _in_reach, find_rim_flights
 from app.pipeline.tracker import ActiveTrack
 
 CONTEXT_CORRECTION = "possession_context"  # ManualCorrection.target_type for sides a person has set
@@ -69,18 +70,95 @@ def restandardize(tracks: list[ActiveTrack], direction: str, court_standard: str
                 p.std_court_x, p.std_court_y = standardize_offense_right(p.court_x, p.court_y, direction, court_standard)
 
 
+def _opening_control(tracks, sides, detections) -> float:
+    """A highlight can end with the *other* team inbounding the ball.
+
+    Look for two unambiguous dribble poses on the same track with a ball
+    visibly at hand. Never infer home/away from an anonymous jersey cluster.
+    """
+    if not detections:
+        return 0.
+    start = min(detections)
+    end = min((ts for ts, items in detections.items()
+               if any(d.label == "ball_in_basket" and d.score >= .34 for d in items)),
+              default=start + 2.5)
+    by_time = {}
+    for tr in tracks:
+        if sides.get(tr.track_num) not in OTHER_SIDE:
+            continue
+        for p in tr.points:
+            if (p.timestamp >= end or p.timestamp > start + 2.5
+                    or p.observation_state != "observed" or p.action_tag != "in_possession"
+                    or p.action_score < .45):
+                continue
+            balls = [d for d in detections.get(p.timestamp, [])
+                     if d.label == "basketball" and d.score >= .55 and _in_reach(d, p.bbox)]
+            if len(balls) == 1:
+                by_time.setdefault(p.timestamp, []).append((tr.track_num, balls[0], p.action_score))
+
+    previous = {}
+    votes = set()
+    for ts, candidates in sorted(by_time.items()):
+        if len(candidates) != 1:
+            previous.clear()
+            continue
+        num, ball, pose = candidates[0]
+        if num in previous:
+            then, old, old_pose = previous[num]
+            displacement = math.dist(ball.center, old.center)
+            width = max(ball.bbox[2] - ball.bbox[0], 1.)
+            if (.075 <= ts - then <= .85 and max(pose, old_pose) >= .65
+                    and .10 * width <= displacement <= width * (2 + 24 * (ts - then))):
+                votes.add(sides[num])
+        previous = {num: (ts, ball, pose)}
+    if len(votes) != 1:
+        return 0.
+    return 1. if "offense" in votes else -1.
+
+
+def _release_side(tracks, sides, detections) -> float:
+    """Resolve an otherwise unassigned highlight only for a unique, visible release."""
+    players = {}
+    eligible = {num for num, side in sides.items() if side in OTHER_SIDE}
+    for tr in tracks:
+        if tr.track_num not in eligible:
+            continue
+        for p in tr.points:
+            if p.observation_state == "observed":
+                players.setdefault(p.timestamp, []).append(
+                    (tr.track_num, p.bbox, p.court_x, p.court_y, p.action_tag, p.action_score)
+                )
+    # Search both teams. Feeding an assumed offensive side into the search
+    # would make this evidence circular.
+    flights = find_rim_flights(detections, players, eligible)
+    if len(flights) != 1 or len(flights[0].path) < 4:
+        return 0.
+    shot = flights[0]
+    release = shot.path[shot.release_ts]
+    shooting = [n for n, box, _, _, tag, score in players[shot.release_ts]
+                if tag in SHOT_POSES and score >= .60 and _in_reach(release, box)]
+    if shooting != [shot.shooter_num]:
+        return 0.
+    return 1. if sides[shot.shooter_num] == "offense" else -1.
+
+
 def offense_evidence(
     tracks: list[ActiveTrack],
     sides: dict[int, str],
     detections_by_ts: dict[float, list[Detection]],
     direction: str,
     court_standard: str = "NBA",
+    *, highlight: bool = False,
 ) -> float:
     """How well the current labels fit, from -1 (offense and defense are swapped) to 1 (they are right).
 
     Two independent signs, averaged: the attacking team has the ball, and defenders stand between
     their opponents and the basket, so the attacking team is farther from it.
     """
+    if highlight:
+        opening = _opening_control(tracks, sides, detections_by_ts)
+        if opening:
+            return opening
     spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     hoop = (spec["hoop_offset"] if direction == "left" else spec["length"] - spec["hoop_offset"], spec["width"] / 2.0)
 
@@ -123,4 +201,7 @@ def offense_evidence(
             ball.append(1.0 if best == "offense" else -1.0)
 
     signs = [float(np.mean(s)) for s in (spacing, ball) if len(s) >= 5]
-    return float(np.mean(signs)) if signs else 0.0
+    evidence = float(np.mean(signs)) if signs else 0.0
+    if highlight and abs(evidence) < MIN_EVIDENCE:
+        return _release_side(tracks, sides, detections_by_ts) or evidence
+    return evidence

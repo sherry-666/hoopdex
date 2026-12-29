@@ -277,12 +277,13 @@ def sample_video_frames(
             pos_msec = cap.get(cv2.CAP_PROP_POS_MSEC)
             # Some containers return 0 for POS_MSEC on the last/first frames; reconcile with frame index
             ts = pos_msec / 1000.0 if pos_msec > 0 else (frame_idx / native_fps)
-            if ts < start_time - 0.05:
+            if ts < start_time - 0.0005:
                 frame_idx += 1
                 continue
-            if ts > end_time + 1e-3:
+            # Clip boundaries are in milliseconds. A splice belongs only to the next clip.
+            if ts >= end_time - 0.0005:
                 break
-            if ts + 1e-4 >= next_target:
+            if ts + 0.0005 >= next_target:
                 h, w = frame.shape[:2]
                 scale_to_orig = 1.0
                 if w > max_width:

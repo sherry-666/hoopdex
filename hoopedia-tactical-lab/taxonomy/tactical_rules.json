@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "note": "All distance (feet), speed (ft/s), and duration (seconds) thresholds below are configurable heuristics for initial rule-based candidate detection. They are NOT claimed to be official NBA or industry-standard definitions and should be tuned against an annotated evaluation dataset.",
   "court_nba": {
     "length_ft": 94.0,

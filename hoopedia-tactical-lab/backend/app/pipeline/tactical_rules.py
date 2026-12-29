@@ -318,7 +318,11 @@ def analyze_possession_rules(
     screen_handlers = {t: h for t, h in handler_by_ts.items() if t in supported}
     breaks = [e["start_time"] for e in ball_events if e.get("event_type") in ("shot", "turnover", "pass")]
     screen_diagnostics = {}
-    reads = read_screens(valid_df, screen_handlers, rules, stops=breaks, diagnostics=screen_diagnostics)
+    occluded = {float(b["timestamp"]): str(b["ball_handler_track_id"]) for b in ball_frames
+                if b.get("ball_handler_track_id") and b.get("observation_state") == "interpolated"
+                and b.get("ball_state") in ("held", "dribbling")}
+    reads = read_screens(valid_df, screen_handlers, rules, stops=breaks, diagnostics=screen_diagnostics,
+                         occluded_handlers=occluded)
     if not screen_handlers:
         missing_evidence.append("No observed ball handler for on-ball screen analysis.")
     for read in reads:
@@ -345,6 +349,8 @@ def analyze_possession_rules(
             post_note = " Screener moved toward the rim."
         else:
             act_type = "Ball Screen"
+        if read["contact_gap_s"]:
+            post_note += f' Candidate across {read["contact_gap_s"]:.2f}s between observations.'
         read["action"] = act_type
         ev = {
             "type": act_type,
