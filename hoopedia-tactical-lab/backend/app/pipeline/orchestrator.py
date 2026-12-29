@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
 
+from app.pipeline import nba_game
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models import (
@@ -456,10 +457,16 @@ def run_possession_detection_and_tracking(
     # Load game rosters for OCR matching
     roster_by_team: dict[str, list[dict[str, Any]]] = {}
     if game:
+        nba = (video.metadata_json or {}).get("nba")
+        event = nba_game.match(nba, possession).get("event") if nba else None
         roster_rows = db.query(Roster).filter(Roster.game_id == game.id).all()
         for rr in roster_rows:
             pl = db.get(Player, rr.player_id)
             if pl:
+                side = "home" if rr.team_id == game.home_team_id else "away"
+                floor = event["lineup"][side] if event else None
+                if floor and pl.nba_player_id not in floor:
+                    continue
                 roster_by_team.setdefault(rr.team_id, []).append(
                     {
                         "player_id": pl.id,
@@ -1530,18 +1537,23 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
         target_possessions: list[Possession] = []
         if params.get("possession_id"):
             p = db.get(Possession, params["possession_id"])
-            if p:
-                target_possessions = [p]
+            if not p or p.video_id != video.id:
+                raise ValueError("Possession does not belong to video")
+            target_possessions = [p]
         else:
             existing_poss = db.query(Possession).filter(Possession.video_id == video.id).order_by(Possession.start_time.asc()).all()
-            if existing_poss and not params.get("auto_segment", False):
-                target_possessions = existing_poss
-            elif not existing_poss:
+            if not existing_poss:
                 update_job_progress(db, job_id, stage="scene_detect", progress=15.0, message="Detecting camera cuts & candidate possessions...", stage_status="running")
                 start_t = float(params.get("start_time") or 0.0)
                 end_t = float(params.get("end_time") or (meta.duration_seconds or 10.0))
                 if params.get("auto_segment", True) and (end_t - start_t) >= 4.0:
-                    segs = detect_scenes_and_possessions(source_path, start_time=start_t, end_time=end_t)
+                    nba = (video.metadata_json or {}).get("nba")
+                    segs = detect_scenes_and_possessions(
+                        source_path, start_time=start_t, end_time=end_t,
+                        highlight_teams=nba["teams"] if nba and video.source_type == "HIGHLIGHTS" else None,
+                    )
+                    if not any(seg.category != "dead_ball" for seg in segs):
+                        segs = []
                 else:
                     segs = []
 
@@ -1618,9 +1630,11 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
 
         # Run tracking & tactical analysis per target possession
         results_summary = []
+        nba = (video.metadata_json or {}).get("nba")
         for idx, poss in enumerate(target_possessions):
-            if poss.is_replay and len(target_possessions) > 1:
+            if poss.is_replay and not params.get("possession_id"):
                 continue
+            link = nba_game.match(nba, poss) if nba else None
             track_res = run_possession_detection_and_tracking(
                 db,
                 video,
@@ -1644,7 +1658,7 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
                     confirm_cloud_upload=params.get("confirm_cloud_upload", False),
                 )
                 update_job_progress(db, job_id, stage="tactical_analysis", progress=98.0, message=f"Tactical analysis complete for {poss.code}.", stage_status="completed")
-            results_summary.append({"possession_id": poss.id, "code": poss.code, "tracking": track_res, "analyzed": tactic_res is not None})
+            results_summary.append({"possession_id": poss.id, "code": poss.code, "tracking": track_res, "nba_match": link, "analyzed": tactic_res is not None})
 
         video.status = "ready"
         job.status = "completed"
@@ -1661,6 +1675,7 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
     except PipelineCancelledError:
         pass
     except Exception as exc:
+        db.rollback()
         job = db.get(ProcessingJob, job_id)
         if job:
             job.status = "failed"

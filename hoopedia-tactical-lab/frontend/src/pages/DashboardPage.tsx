@@ -41,10 +41,11 @@ export const DashboardPage: React.FC = () => {
 
   const handleUploaded = async (video: any, autoProcess: boolean) => {
     setShowUpload(false);
+    let job;
     if (autoProcess) {
-      await api.processVideo(video.id, {
+      job = await api.processVideo(video.id, {
         mode: video.processing_mode || 'balanced',
-        auto_segment: false,
+        auto_segment: video.source_type === 'HIGHLIGHTS',
         auto_calibrate: true,
         run_ocr: true,
         run_ball_tracking: true,
@@ -52,7 +53,7 @@ export const DashboardPage: React.FC = () => {
         run_gemini: false,
       });
     }
-    navigate(`/workspace/${video.id}`);
+    navigate(`/workspace/${video.id}`, { state: { job } });
   };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {

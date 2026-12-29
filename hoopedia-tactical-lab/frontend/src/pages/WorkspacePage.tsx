@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { NbaContext, PlaybookLinks } from '../components/NbaContext';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -90,7 +91,8 @@ export const WorkspacePage: React.FC = () => {
   const [showCalModal, setShowCalModal] = useState(false);
   const [showOverlayMenu, setShowOverlayMenu] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
-  const [activeJob, setActiveJob] = useState<JobStatus | null>(null);
+  const { state } = useLocation();
+  const [activeJob, setActiveJob] = useState<JobStatus | null>(state?.job ?? null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [processMode, setProcessMode] = useState<'fast' | 'balanced' | 'high'>('balanced');
 
@@ -575,6 +577,12 @@ export const WorkspacePage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {activePoss && videoDetail?.nba_matches?.[activePoss.id] && (
+        <NbaContext match={videoDetail.nba_matches[activePoss.id]} roster={videoDetail.roster}
+          teams={{ home: homeTeam?.abbreviation, away: awayTeam?.abbreviation }} />
+      )}
+      {structured && <PlaybookLinks play={structured} />}
 
       {/* Live Job Progress & Status Banner */}
       {(activeJob && ['queued', 'running'].includes(activeJob.status)) && (

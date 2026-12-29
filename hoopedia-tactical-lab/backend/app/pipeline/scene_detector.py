@@ -113,7 +113,7 @@ def _clock_to_seconds(clock_str: str | None) -> float | None:
         return None
 
 
-def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> ScorebugReading:
+def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None, region: str = "center") -> ScorebugReading:
     """Read quarter, game clock, and team score from broadcast bottom HUD strip via RapidOCR (Apache-2.0).
 
     Returns honest `None` values whenever HUD text is absent or unreadable.
@@ -129,10 +129,14 @@ def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> Sc
 
     h, w = frame.shape[:2]
     hud = frame[int(h * 0.83) :, int(w * 0.14) : int(w * 0.86)]
+    if region == "right":
+        hud = frame[int(h * 0.74):, int(w * 0.70):]
+    elif region == "wide":
+        hud = frame[int(h * 0.77):, int(w * 0.05):int(w * 0.97)]
     if hud.size == 0 or hud.shape[0] < 16 or hud.shape[1] < 40:
         return ScorebugReading()
     # Downscale tall 1080p/720p HUD strips to ~76px height for 3x faster CPU OCR without hurting legibility
-    if hud.shape[0] > 80:
+    if region == "center" and hud.shape[0] > 80:
         scale_h = 76.0 / float(hud.shape[0])
         hud = cv2.resize(hud, (int(hud.shape[1] * scale_h), 76), interpolation=cv2.INTER_AREA)
 
@@ -162,6 +166,9 @@ def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> Sc
     period_at: tuple[float, float] | None = None
 
     for idx, (_cx, _cy, txt, _sc) in enumerate(tokens):
+        # Some broadcasters place the quarter, QTR suffix and clock in one box.
+        txt = re.sub(r"^IST(?=QTR|$)", "1ST", txt, flags=re.I)
+        txt = re.sub(r"^([1-4](?:ST|ND|RD|TH))(?:QTR)?(?=\d|$)", r"\1 ", txt, flags=re.I).strip()
         if quarter is None:
             qm = QUARTER_RE.search(txt)
             if qm:
@@ -184,6 +191,8 @@ def parse_broadcast_scorebug(frame: np.ndarray, *, ocr_engine: Any = None) -> Sc
             and not txt_u.startswith("ES")
         ):
             for nxt in tokens[idx + 1 : idx + 3]:
+                if TEAM_CODE_RE.fullmatch(nxt[2].upper()):
+                    break
                 if abs(nxt[1] - _cy) > hud.shape[0] * 0.45:
                     continue
                 if SCORE_INT_RE.match(nxt[2]):
@@ -253,6 +262,7 @@ def detect_scenes_and_possessions(
     cut_threshold: float = 0.46,
     min_segment_sec: float = 1.8,
     enable_scorebug_ocr: bool = True,
+    highlight_teams: dict[str, str] | None = None,
 ) -> list[DetectedSegment]:
     """Detect HUD-masked camera cuts, score/clock jumps, court visibility, replays, and candidate possessions."""
     cap = cv2.VideoCapture(str(video_path))
@@ -289,6 +299,9 @@ def detect_scenes_and_possessions(
     last_ocr_ts = -999.0
     ocr_interval_s = 4.0 if (end_t - start_time) > 25.0 else 2.5
 
+    if highlight_teams:
+        ocr_interval_s = 1.0
+
     try:
         while idx <= end_frame:
             if (idx - start_frame) % step != 0:
@@ -316,7 +329,14 @@ def detect_scenes_and_possessions(
 
             hud: ScorebugReading | None = None
             if ocr_engine is not None and (ts - last_ocr_ts >= ocr_interval_s or hist_diff >= cut_threshold):
-                hud = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine)
+                if highlight_teams:
+                    hud = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine, region="right")
+                    if not (hud.quarter_int and hud.game_clock):
+                        wide = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine, region="wide")
+                        if wide.game_clock:
+                            hud = wide
+                else:
+                    hud = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine)
                 last_ocr_ts = ts
 
             samples.append(
@@ -364,10 +384,11 @@ def detect_scenes_and_possessions(
     last_clock_s: float | None = None
     last_clock_ts: float | None = None
 
-    for s in samples[1:]:
+    for s in samples:
         is_visual_cut = s["hist_diff"] >= cut_threshold
         is_broadcast_jump = False
         hud: ScorebugReading | None = s["hud"]
+        continuous_clock = False
         if hud is not None:
             sc_tup = _parse_score_tuple(hud.score)
             if sc_tup is not None:
@@ -375,22 +396,30 @@ def detect_scenes_and_possessions(
                     d1 = sc_tup[1] - last_score_tup[1]
                     d2 = sc_tup[3] - last_score_tup[3]
                     # Only split on monotonic score increase (avoids OCR glitch splits)
-                    if (d1 > 0 or d2 > 0) and (d1 >= 0 and d2 >= 0) and (d1 + d2 <= 25):
+                    # A normal basket within a highlight is not itself a splice.
+                    if d1 >= 0 and d2 >= 0 and (3 if highlight_teams else 0) < d1 + d2 <= 25:
                         is_broadcast_jump = True
                 last_score_tup = sc_tup
             if hud.clock_seconds is not None:
                 if last_clock_s is not None and last_clock_ts is not None:
                     elapsed_video = s["ts"] - last_clock_ts
                     clock_delta = last_clock_s - hud.clock_seconds
-                    if clock_delta > max(25.0, elapsed_video + 18.0) or clock_delta < -10.0:
+                    continuous_clock = -1 <= clock_delta <= elapsed_video + 2
+                    jump = elapsed_video + 6.0 if highlight_teams else max(25.0, elapsed_video + 18.0)
+                    if clock_delta > jump or clock_delta < -10.0:
                         is_broadcast_jump = True
                 last_clock_s = hud.clock_seconds
                 last_clock_ts = s["ts"]
 
+        if highlight_teams and is_visual_cut and continuous_clock:
+            # A quick pan across the floor can change the entire color histogram.
+            # A running broadcast clock is stronger evidence of continuity.
+            is_visual_cut = False
         if (is_visual_cut or is_broadcast_jump) and (s["ts"] - cut_times[-1]) >= min_segment_sec:
             cut_times.append(s["ts"])
 
-    if end_t - cut_times[-1] >= 0.8 or len(cut_times) == 1:
+    min_tail = min_segment_sec if highlight_teams else 0.8
+    if end_t - cut_times[-1] >= min_tail or len(cut_times) == 1:
         cut_times.append(round(end_t, 3))
     else:
         cut_times[-1] = round(end_t, 3)
@@ -407,7 +436,7 @@ def detect_scenes_and_possessions(
 
     for ci in range(len(cut_times) - 1):
         st, et = cut_times[ci], cut_times[ci + 1]
-        seg_samples = [s for s in samples if st <= s["ts"] <= et]
+        seg_samples = [s for s in samples if st <= s["ts"] < et]
         # Trim leading/trailing low-visibility close-up reaction shots (vis < 0.18) from live court clips
         if len(seg_samples) >= 4:
             live_idxs = [k for k, s in enumerate(seg_samples) if s["vis"] >= 0.18]
@@ -430,6 +459,14 @@ def detect_scenes_and_possessions(
         seg_score = hud_with_score.score if hud_with_score else None
         seg_score_away = hud_with_score.score_left if hud_with_score else None
         seg_score_home = hud_with_score.score_right if hud_with_score else None
+        if highlight_teams:
+            # Only use scores with a known orientation and from the clock reading.
+            first = next((h for h in seg_huds if h.game_clock), None)
+            seg_score_away = seg_score_home = None
+            if first and first.team_left and first.team_right:
+                scores = {first.team_left: first.score_left, first.team_right: first.score_right}
+                seg_score_home = scores.get(highlight_teams["home"])
+                seg_score_away = scores.get(highlight_teams["away"])
         seg_has_hud: bool | None = (
             any(h.has_scorebug for h in seg_huds) if seg_huds else None
         )

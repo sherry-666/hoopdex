@@ -35,6 +35,7 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
   const [awayName, setAwayName] = useState('Los Angeles Lakers');
   const [awayColor, setAwayColor] = useState('#dc2626');
   const [courtStandard, setCourtStandard] = useState('NBA');
+  const [bundle, setBundle] = useState<File | null>(null);
   const [rosterText, setRosterText] = useState('');
   const [autoProcess, setAutoProcess] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -63,7 +64,9 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
       fd.append('away_team_name', awayName);
       fd.append('away_jersey_color', awayColor);
       fd.append('court_standard', courtStandard);
-      if (rosterText.trim()) fd.append('roster_json', rosterText.trim());
+      if (sourceType === 'HIGHLIGHTS' && autoProcess) fd.append('segment_highlights', 'true');
+      if (bundle) fd.append('nba_bundle', bundle);
+      else if (rosterText.trim()) fd.append('roster_json', rosterText.trim());
       const video = await api.uploadVideo(fd);
       onUploaded(video, autoProcess);
     } catch (err: any) {
@@ -148,7 +151,7 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
             </div>
             <div>
               <label className="mb-1 block text-slate-400">球场标准</label>
-              <select value={courtStandard} onChange={(e) => setCourtStandard(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100">
+              <select disabled={!!bundle} value={courtStandard} onChange={(e) => setCourtStandard(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100">
                 <option value="NBA">NBA (94×50 ft)</option>
                 <option value="FIBA">FIBA (28×15 m)</option>
               </select>
@@ -163,28 +166,56 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
             </div>
           </div>
 
+          <label className="block space-y-1 text-slate-300">
+            <span>可选 · Hoopedia 比赛数据包 JSON（逐回合记录和球员名单）</span>
+            <input type="file" accept=".json" className="block w-full text-xs" onChange={async e => {
+              const input = e.currentTarget;
+              const next = input.files?.[0];
+              setBundle(null);
+              setError(null);
+              if (!next) return;
+              try {
+                if (next.size > 4000000) throw new Error();
+                const data = JSON.parse(await next.text());
+                const box = data.box.boxScoreTraditional;
+                if (!box.homeTeam?.teamTricode || !box.awayTeam?.teamTricode || box.gameId !== data.pbp.game.gameId) throw new Error();
+                setCourtStandard('NBA');
+                setHomeAbbr(box.homeTeam.teamTricode);
+                setHomeName(box.homeTeam.teamName || box.homeTeam.teamTricode);
+                setAwayAbbr(box.awayTeam.teamTricode);
+                setAwayName(box.awayTeam.teamName || box.awayTeam.teamTricode);
+                const day = box.gameCode?.slice(0, 8);
+                if (/^\d{8}$/.test(day)) setGameDate(day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6));
+                setBundle(next);
+              } catch {
+                input.value = '';
+                setError('请使用 Hoopedia 导出的同一场比赛的 JSON，最大 4 MB。');
+              }
+            }} />
+            {bundle && <span className="block text-amber-300">已采用比赛名单，请核对赛季、日期和球衣颜色。</span>}
+          </label>
+
           {/* Teams & Jersey Colors */}
           <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-800 bg-slate-900/50 p-3 sm:grid-cols-2">
             <div className="space-y-2">
               <div className="font-medium text-blue-300">主队 / 进攻方默认队</div>
               <div className="flex gap-2">
-                <input value={homeAbbr} onChange={(e) => setHomeAbbr(e.target.value)} placeholder="DEN" className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
-                <input value={homeName} onChange={(e) => setHomeName(e.target.value)} placeholder="Team Name" className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
+                <input disabled={!!bundle} value={homeAbbr} onChange={(e) => setHomeAbbr(e.target.value)} placeholder="DEN" className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
+                <input disabled={!!bundle} value={homeName} onChange={(e) => setHomeName(e.target.value)} placeholder="Team Name" className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
                 <input type="color" value={homeColor} onChange={(e) => setHomeColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent" title="主队球衣颜色" />
               </div>
             </div>
             <div className="space-y-2">
               <div className="font-medium text-rose-300">客队 / 防守方默认队</div>
               <div className="flex gap-2">
-                <input value={awayAbbr} onChange={(e) => setAwayAbbr(e.target.value)} placeholder="LAL" className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
-                <input value={awayName} onChange={(e) => setAwayName(e.target.value)} placeholder="Team Name" className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
+                <input disabled={!!bundle} value={awayAbbr} onChange={(e) => setAwayAbbr(e.target.value)} placeholder="LAL" className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
+                <input disabled={!!bundle} value={awayName} onChange={(e) => setAwayName(e.target.value)} placeholder="Team Name" className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
                 <input type="color" value={awayColor} onChange={(e) => setAwayColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent" title="客队球衣颜色" />
               </div>
             </div>
           </div>
 
-          {/* Optional Roster JSON */}
-          <div>
+          {!bundle && <div>
             <div className="mb-1 flex items-center justify-between">
               <label className="text-slate-400">可选：球员名单 JSON（用于球衣号码自动匹配，也可上传后导入 CSV 或手动绑定）</label>
               <button
@@ -202,11 +233,11 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
               placeholder='[{"team":"home","full_name":"Nikola Jokic","jersey_number":"15"}]'
               className="w-full rounded-md border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] text-slate-200"
             />
-          </div>
+          </div>}
 
           <label className="flex items-center gap-2 text-slate-300">
             <input type="checkbox" checked={autoProcess} onChange={(e) => setAutoProcess(e.target.checked)} className="rounded" />
-            上传后立即运行本地检测、ByteTrack 追踪、球衣聚类与规则分析（不上传云端，零 API 费用）
+            上传后{sourceType === 'HIGHLIGHTS' ? '自动切分集锦并' : '立即'}运行本地检测、ByteTrack 追踪、球衣聚类与规则分析（不上传云端，零 API 费用）
           </label>
 
           {error && <div className="rounded bg-rose-950/70 p-2 text-rose-300">{error}</div>}

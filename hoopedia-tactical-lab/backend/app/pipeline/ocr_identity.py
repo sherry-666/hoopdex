@@ -37,7 +37,9 @@ def _get_rapidocr():
         return None
     try:
         from rapidocr_onnxruntime import RapidOCR
-        _OCR_ENGINE = RapidOCR()
+        # Three sessions share the CPU with tracking. Default per-core worker
+        # pools oversubscribe containers with a much smaller CPU quota.
+        _OCR_ENGINE = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
     except Exception:
         _OCR_ENGINE = None
     return _OCR_ENGINE
