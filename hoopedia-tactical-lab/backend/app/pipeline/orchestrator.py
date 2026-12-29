@@ -347,7 +347,7 @@ def run_possession_detection_and_tracking(
         db,
         component="tracker",
         name="ByteTrack-Kalman-ReID",
-        version="1.2.0",
+        version="1.3.0",
         license_name="MIT (algorithm clean-room implementation)",
         config={"max_interp_gap_s": 1.2, "cielab_reid_gate": True},
     )

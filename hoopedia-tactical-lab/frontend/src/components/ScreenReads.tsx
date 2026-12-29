@@ -4,6 +4,8 @@ import { formatBilingualLabel } from '../i18n';
 const reasons = {
   unclear_before: ['掩护前的对位不明确', 'Unclear initial matchups'],
   unclear_contact: ['未看清领防人经过掩护', 'Screen contact unclear'],
+  short_window: ['持球动作结束或球权不明，观察时间不足', 'Possession ended or became unclear too soon'],
+  identity_jump: ['两名防守人的轨迹疑似互换', 'Possible defender tracking ID swap'],
   incomplete_after: ['掩护后四人轨迹不足', 'Incomplete tracks after the pick'],
   ambiguous_response: ['防守反应不够稳定', 'No stable defensive response'],
 };
@@ -40,6 +42,12 @@ export function ScreenReads({ reads, diagnostics, tracks, lang, onJump }: Props)
     </h3>
     {reads.map(r => {
       const ids = [r.handler, r.screener, r.on_ball_defender, r.screen_defender].filter((id): id is string => !!id);
+      const gap = r.rim_gap_ft;
+      const distance = Math.abs(gap ?? 0).toFixed(1);
+      const position = gap == null ? null : Math.abs(gap) < .5
+        ? (zh ? '两人距篮筐相近' : 'Similar distances to rim')
+        : (zh ? `防掩护人比掩护人距篮筐${gap > 0 ? '近' : '远'} ${distance} 英尺`
+          : `Screen defender ${distance} ft ${gap > 0 ? 'closer to' : 'farther from'} the rim than screener`);
       const stages = [
         { name: zh ? '掩护前' : 'Before', time: r.before_time },
         { name: zh ? '掩护时' : 'Pick', time: r.contact_time },
@@ -58,13 +66,23 @@ export function ScreenReads({ reads, diagnostics, tracks, lang, onJump }: Props)
           {zh ? `中间有遮挡 · 实测 ${r.contact_samples} 帧 · 两次观测间隔 ${r.contact_gap_s.toFixed(2)} 秒`
             : `Occlusion · ${r.contact_samples} observed frames · ${r.contact_gap_s.toFixed(2)}s gap`}
         </p>}
+        {r.matchup_samples != null && r.matchup_start_time != null && r.matchup_end_time != null && position &&
+          <div className="mt-2 space-y-1 rounded bg-slate-900 p-2 text-slate-300">
+            <p>{r.matchup_start_time.toFixed(2)}–{r.matchup_end_time.toFixed(2)}s · {zh
+              ? `四人同框 ${r.matchup_samples} 帧` : `${r.matchup_samples} frames with all four players`}</p>
+            <p>{position} <span className="text-slate-400">{zh ? '（中位数）' : '(median)'}</span></p>
+            {r.post_samples != null && r.post_span_s != null && <p className="text-slate-400">
+              {zh ? `掩护后连续同框 ${r.post_samples} 帧 · ${r.post_span_s.toFixed(2)} 秒`
+                : `After contact · ${r.post_samples} consecutive frames · ${r.post_span_s.toFixed(2)}s`}
+            </p>}
+          </div>}
         <div className="my-2 flex flex-wrap gap-x-5 gap-y-1">
           {ids.map((id, i) => <span key={id} className="text-slate-200">
             <span className="mr-1 text-slate-400">{roles[i]}</span>{names.get(id) ?? id}
           </span>)}
         </div>
         <div className="flex flex-wrap gap-2">
-          {stages.map(stage => <button key={stage.name} type="button"
+          {stages.slice(0, r.post_samples === 0 ? 2 : 3).map(stage => <button key={stage.name} type="button"
             className="rounded bg-slate-800 px-2.5 py-1.5 text-blue-200 hover:bg-slate-700"
             onClick={() => onJump(stage.time, ids)}>
             {stage.name} <span className="ml-1 font-mono">{stage.time.toFixed(2)}s</span>

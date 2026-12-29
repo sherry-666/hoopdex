@@ -216,6 +216,12 @@ export interface ScreenDiagnostics {
 }
 
 export interface ScreenRead {
+  matchup_samples?: number;
+  matchup_start_time?: number;
+  matchup_end_time?: number;
+  rim_gap_ft?: number;
+  post_samples?: number;
+  post_span_s?: number;
   contact_gap_s?: number;
   contact_samples?: number;
   action: string;
@@ -224,7 +230,7 @@ export interface ScreenRead {
   on_ball_defender: string | null;
   screen_defender: string | null;
   coverage: string | null;
-  reason: 'unclear_before' | 'unclear_contact' | 'incomplete_after' | 'ambiguous_response' | null;
+  reason: 'unclear_before' | 'unclear_contact' | 'incomplete_after' | 'identity_jump' | 'short_window' | 'ambiguous_response' | null;
   before_time: number;
   contact_time: number;
   after_time: number;

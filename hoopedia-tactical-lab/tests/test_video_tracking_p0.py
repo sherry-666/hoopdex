@@ -126,3 +126,27 @@ def test_unassigned_highlight_can_use_a_unique_visible_shot_but_not_a_contested_
     for point in bystander.points:
         point.action_tag = "jump_shot"
     assert _release_side([shooter, bystander], sides, ds) == 0.
+
+
+def test_rejected_match_must_not_steal_another_defenders_box():
+    from app.pipeline.tracker import _optional_matches
+    # A forced two-way assignment prefers .66 + .72 to 1.5 + .11,
+    # then rejects .72, leaving the wrong player on the first detection.
+    costs = np.array([[.66, 1.5], [.11, .72]]) - .68
+    assert _optional_matches(costs) == [(1, 0)]
+    assert _optional_matches(costs[:, ::-1]) == [(1, 1)]
+    assert _optional_matches(np.zeros((2, 1))) == []
+    assert _optional_matches(np.array([[-.2, -.1], [-.5, .1]])) == [(0, 1), (1, 0)]
+
+
+def test_interrupted_color_only_relay_needs_independent_evidence():
+    from app.pipeline.ball_tracker import BallFrame, _unsupported_touch
+    samples = [BallFrame(t, 10, 20, 70, 25, 4, "held", False, obs, .4)
+               for t, obs in [(0., "observed"), (.1, "interpolated"), (.2, "observed")]]
+    blobs = {t: Detection((4, 14, 16, 26), .4, 32, "basketball_orange") for t in (0., .2)}
+    assert _unsupported_touch(samples, blobs, {}, 4, 0, 2)
+    assert not _unsupported_touch(samples, {**blobs, .2: ball(10)}, {}, 4, 0, 2)
+    pose = {0.: [(4, (0, 0, 20, 40), 70, 25, "in_possession", .6)]}
+    assert not _unsupported_touch(samples, blobs, pose, 4, 0, 2)
+    samples[1].observation_state = 'observed'
+    assert not _unsupported_touch(samples, blobs, {}, 4, 0, 2)

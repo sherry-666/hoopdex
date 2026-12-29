@@ -105,6 +105,22 @@ def _recover_jump_pass(samples, observations, players, start, passer, receiver):
             bf.confidence = min(bf.confidence, 0.5)
 
 
+def _unsupported_touch(frames, observations, players, num, start, end):
+    """A gap between color blobs alone cannot prove a quick catch and return."""
+    if frames[end].timestamp - frames[start].timestamp > .30:
+        return False
+    interrupted = False
+    for sample in frames[start:end + 1]:
+        ts = sample.timestamp
+        det = observations.get(ts)
+        if det and det.label == "basketball":
+            return False
+        if any(p[0] == num and p[4] == "in_possession" and p[5] >= .5 for p in players.get(ts, [])):
+            return False
+        interrupted |= sample.observation_state != "observed"
+    return interrupted
+
+
 def _pass_confidence(frames: list[BallFrame], release: int, catch: int) -> float:
     """Score support for both touches, not the length of an inferred pass."""
     def support(i: int) -> float:
@@ -1247,13 +1263,21 @@ def track_basketball_and_events(
             continue
         runs.append((h, s_i, e_i))
 
-    # Nobody catches and passes on within a few frames: those are moments when the ball is seen next to someone else
+    # Filter transient touches, keeping supported quick relays and shot releases.
     k_r = 1
     while k_r < len(runs) - 1:
         before, (bh, bs, be), after = runs[k_r - 1][0], runs[k_r], runs[k_r + 1][0]
         held_s = ball_frames[be].timestamp - ball_frames[bs].timestamp
         released = any(ls["shooter_num"] == bh and bs <= ls["release_idx"] <= be + 1 for ls in locked_shots)
-        if before != bh != after and not released and held_s <= (0.35 if before == after else 0.15):
+        if before == bh or after == bh or released:
+            k_r += 1
+            continue
+        weak_relay = (
+            has_native_basketball_detector and before != after
+            and all(n in offense_nums for n in (before, bh, after))
+            and _unsupported_touch(ball_frames, observations, players_at_ts, bh, bs, be)
+        )
+        if weak_relay or held_s <= (0.35 if before == after else 0.15):
             for k in range(bs, be + 1):
                 ball_frames[k].ball_handler_track_num = None
             runs.pop(k_r)

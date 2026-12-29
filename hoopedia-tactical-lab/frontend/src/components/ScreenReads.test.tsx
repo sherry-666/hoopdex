@@ -23,3 +23,14 @@ it('renders uncertain matchups and jumps inside confirmed coverage', () => {
   const html = renderToStaticMarkup(<ScreenReads {...props} reads={[read]} />);
   for (const value of ['实测 5 帧', '0.30 秒', '换防', 'A1', 'A2', 'D1', 'D2', '0.10s', '0.80s', '1.40s']) expect(html).toContain(value);
 });
+
+it('shows measured spacing without inventing coverage or a post-screen jump', () => {
+  const read: ScreenRead = { ...pick, reason: 'short_window', matchup_samples: 4, matchup_start_time: .5,
+    matchup_end_time: .9, rim_gap_ft: 6.2, post_samples: 0, post_span_s: 0 };
+  const html = renderToStaticMarkup(<ScreenReads {...props} reads={[read]} />);
+  for (const text of ['四人同框 4 帧', '距篮筐近 6.2 英尺', '防守待确认', '观察时间不足']) expect(html).toContain(text);
+  expect(html).not.toContain('沉退');
+  expect(html.match(/<button/g)).toHaveLength(2);
+  const english = renderToStaticMarkup(<ScreenReads {...props} lang="en" reads={[{ ...read, rim_gap_ft: -2.1 }]} />);
+  expect(english).toContain('2.1 ft farther from the rim');
+});

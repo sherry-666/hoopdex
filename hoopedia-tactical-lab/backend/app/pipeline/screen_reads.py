@@ -45,7 +45,15 @@ def _runs(rows, max_gap):
         yield group
 
 
-def _reaction(read, frames, handlers, cfg, hoop, since, until):
+def _identity_jump(previous, current, dt):
+    """Reject a near-exact exchange of two distant tracks in a single step."""
+    a, b = previous
+    c, d = current
+    limit = 3 + 25 * dt
+    return min(dist(a, c), dist(b, d)) > limit and max(dist(a, d), dist(b, c)) < 2
+
+
+def _reaction(read, frames, handlers, cfg, hoop, since, until, stopped):
     h, s = read["handler"], read["screener"]
     t = read["contact_time"]
     x = read["x"]
@@ -56,32 +64,47 @@ def _reaction(read, frames, handlers, cfg, hoop, since, until):
     if not pairs or t - pairs[-1][-1][0] > .85:
         return
     a, b = pairs[-1][0][1]
-    read["reason"] = "incomplete_after"
-    # Both defenders must be visible at the pick. Require the original guard to
-    # actually encounter the screen, not just a nearby weak-side defender.
-    if not any(a in d and b in d and s in off and dist(d[a], off[s]) <= 5
-               for ts, (off, d) in frames.items() if since <= ts < until and abs(ts - t) <= .25):
-        read["reason"] = "unclear_contact"
-        return
-    read.update(on_ball_defender=a, screen_defender=b, before_time=pairs[-1][0][0])
-    rows = []
-    path = []
+    # Follow the original pair into contact. A role at the pick requires
+    # repeated simultaneous observations, even if the ball leaves immediately.
+    read["reason"] = "unclear_contact"
+    anchor = pairs[-1][-1][0]
+    last = anchor
+    prev = (frames[last][1][a], frames[last][1][b])
+    contact = []
+    continuous = []
     last_control = t
+    interrupted = False
     for ts, (off, d) in frames.items():
-        if ts < max(since, t - .2) or ts >= until:
+        if ts < anchor or ts >= until:
             continue
-        if a in d and s in off and dist(d[a], off[s]) <= 5:
-            path.append(d[a][0] - off[s][0])
-        if ts > t and handlers.get(ts) not in (None, h):
+        if handlers.get(ts) not in (None, h):
+            interrupted = True
             break
-        if handlers.get(ts) == h:
+        if ts >= t and handlers.get(ts) == h:
             last_control = ts
         if ts - last_control > gap:
+            interrupted = True
             break
-        if ts < t + .15:
+        if ts - last > gap:
+            break
+        if a not in d or b not in d:
+            if ts >= t:
+                break
             continue
-        if h not in off or s not in off or a not in d or b not in d:
-            rows.append((ts, None, None))
+        current = d[a], d[b]
+        if _identity_jump(prev, current, ts - last):
+            read["reason"] = "identity_jump"
+            return
+        prev, last = current, ts
+        if h not in off or s not in off:
+            if ts >= t:
+                break
+            continue
+        if (read["start_time"] <= ts <= read["end_time"] and handlers.get(ts) == h
+                and dist(d[a], off[s]) <= 5):
+            # Signed difference in distances to the rim, independent of wing.
+            contact.append((ts, True, dist(off[s], hoop) - dist(d[b], hoop), d[a][0] - off[s][0]))
+        if ts < t + .15:
             continue
         ah, bh = dist(d[a], off[h]), dist(d[b], off[h])
         as_, bs = dist(d[a], off[s]), dist(d[b], off[s])
@@ -98,18 +121,26 @@ def _reaction(read, frames, handlers, cfg, hoop, since, until):
             label = "show"
         elif abs(depth) <= 2 and bh <= 7 and ah <= 7:
             label = "At The Level"
-        rows.append((ts, label, (depth, dist(d[b], hoop), ah, bh, as_, bs)))
+        continuous.append((ts, label, (depth, dist(d[b], hoop), ah, bh, as_, bs)))
 
-    # Stop at a visibility break. Never connect two different stretches of video.
-    continuous = []
-    for row in rows:
-        if not row[1] or row[0] - (continuous[-1][0] if continuous else t + .15) > gap:
-            break
-        continuous.append(row)
-    if len(continuous) < 2 or continuous[-1][0] - continuous[0][0] < cfg["coverage_hold_s"]:
+    # Two defenders seen only before (or only after) the pick do not establish
+    # a matchup. Summarize just the observed stretch containing closest approach.
+    near = next((r for r in _runs(contact, gap) if any(p[0] == t for p in r)), [])
+    if len(near) < 2:
+        return
+    span = continuous[-1][0] - continuous[0][0] if continuous else 0.
+    read.update(on_ball_defender=a, screen_defender=b, before_time=pairs[-1][0][0],
+                matchup_samples=len(near), matchup_start_time=near[0][0], matchup_end_time=near[-1][0],
+                rim_gap_ft=round(median(r[2] for r in near), 1),
+                post_samples=len(continuous), post_span_s=round(span, 3))
+    if continuous:
+        read["after_time"] = continuous[-1][0]
+    if len(continuous) < 2 or span < cfg["coverage_hold_s"]:
+        early_stop = stopped and until - t <= .15 + cfg["coverage_hold_s"]
+        read["reason"] = "short_window" if interrupted or early_stop else "incomplete_after"
         return
     read["reason"] = "ambiguous_response"
-    read["after_time"] = continuous[-1][0]
+    path = [r[3] for r in near if abs(r[0] - t) <= .25]
     if len(path) >= 2 and abs(median(path)) >= .5:
         read["navigation"] = "Over" if median(path) < 0 else "Under"
     stable = [r for r in _runs(continuous, gap)
@@ -245,7 +276,7 @@ def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, 
         if i + 1 < len(reads):
             until = min(until, reads[i + 1]["contact_time"])
         since = max([t - 1.2] + [stop for stop in stops if stop <= t])
-        _reaction(read, frames, handlers, defense, hoop, since, until)
+        _reaction(read, frames, handlers, defense, hoop, since, until, until in stops)
         # A stationary screener is not a roller.
         origin = (read["x"], read["y"])
         last = t
