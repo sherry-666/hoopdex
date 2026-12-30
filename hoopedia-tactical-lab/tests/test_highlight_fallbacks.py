@@ -112,3 +112,12 @@ def test_unlinked_highlight_can_split_on_corner_scoreboard(tmp_path, monkeypatch
     assert len(segments) == 2
     assert segments[1].start_time == pytest.approx(15, abs=1.5)
     assert all(s.score is None and s.score_home is None and s.score_away is None for s in segments)
+
+
+def test_stale_transition_clock_is_dropped_only_with_two_consistent_reads():
+    samples = [dict(ts=t, hud=ScorebugReading(quarter_int=2, clock_seconds=clock, score=score))
+               for t, clock, score in [(20.5, 668, "old"), (21, 380, "new"), (25, 376, "new")]]
+    assert scene_detector._highlight_huds(samples)[0].score == "new"
+    assert scene_detector._highlight_huds(samples[:2])[0].score == "old"
+    samples[2]["hud"].quarter_int = 3
+    assert scene_detector._highlight_huds(samples)[0].score == "old"

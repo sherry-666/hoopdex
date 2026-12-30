@@ -304,6 +304,24 @@ def _consistent_clocks(samples: list[dict]) -> None:
             hud.has_scorebug = bool(hud.score)
 
 
+def _highlight_huds(samples: list[dict]) -> list[ScorebugReading]:
+    """Drop a previous shot's trailing clock at a two-cut transition."""
+    huds = [s["hud"] for s in samples if s["hud"] is not None]
+    clocks = [(i, s["ts"], s["hud"]) for i, s in enumerate(samples)
+              if s["hud"] and s["hud"].clock_seconds is not None]
+    if len(clocks) < 3:
+        return huds
+    (_, t, a), (start, u, b), (_, v, c) = clocks[:3]
+    # A visual cut and the real splice can be closer than the minimum
+    # shot length. Accept the second clock only with independent support.
+    if (u - samples[0]["ts"] <= 1.5 and v - u <= 5
+            and b.quarter_int and b.quarter_int == c.quarter_int
+            and abs(a.clock_seconds - b.clock_seconds) > u - t + 6
+            and -1 <= b.clock_seconds - c.clock_seconds <= v - u + 1.5):
+        return [s["hud"] for s in samples[start:] if s["hud"] is not None]
+    return huds
+
+
 def detect_scenes_and_possessions(
     video_path: Path,
     *,
@@ -529,7 +547,8 @@ def detect_scenes_and_possessions(
         avg_motion = float(np.mean([s["motion"] for s in seg_samples])) if seg_samples else 0.0
         rep_hash = seg_samples[len(seg_samples) // 2]["dhash"] if seg_samples else np.zeros(64, dtype=bool)
 
-        seg_huds = [s["hud"] for s in seg_samples if s["hud"] is not None]
+        seg_huds = (_highlight_huds(seg_samples) if highlight and not highlight_teams
+                    else [s["hud"] for s in seg_samples if s["hud"] is not None])
         seg_quarter = next((h.quarter for h in seg_huds if h.quarter), None)
         seg_quarter_int = next((h.quarter_int for h in seg_huds if h.quarter_int is not None), None)
         seg_clock = next((h.game_clock for h in seg_huds if h.game_clock), None)
