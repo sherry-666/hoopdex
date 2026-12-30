@@ -287,6 +287,41 @@ def _splice_time(path: Path, fps: float, previous: float, current: float) -> flo
     return current
 
 
+def _consistent_clocks(samples: list[dict]) -> None:
+    """Ignore isolated misreads from a corner scoreboard, including shot clocks."""
+    readings = [(s["ts"], s["hud"]) for s in samples if s["hud"] and s["hud"].clock_seconds is not None]
+    supported = set()
+    for (t, a), (u, b) in zip(readings, readings[1:]):
+        if u - t > 5 or max(a.clock_seconds, b.clock_seconds) > 720:
+            continue
+        if a.quarter_int and b.quarter_int and a.quarter_int != b.quarter_int:
+            continue
+        if -1 <= a.clock_seconds - b.clock_seconds <= u - t + 1.5:
+            supported.update([t, u])
+    for t, hud in readings:
+        if t not in supported:
+            hud.clock_seconds = hud.game_clock = None
+            hud.has_scorebug = bool(hud.score)
+
+
+def _highlight_huds(samples: list[dict]) -> list[ScorebugReading]:
+    """Drop a previous shot's trailing clock at a two-cut transition."""
+    huds = [s["hud"] for s in samples if s["hud"] is not None]
+    clocks = [(i, s["ts"], s["hud"]) for i, s in enumerate(samples)
+              if s["hud"] and s["hud"].clock_seconds is not None]
+    if len(clocks) < 3:
+        return huds
+    (_, t, a), (start, u, b), (_, v, c) = clocks[:3]
+    # A visual cut and the real splice can be closer than the minimum
+    # shot length. Accept the second clock only with independent support.
+    if (u - samples[0]["ts"] <= 1.5 and v - u <= 5
+            and b.quarter_int and b.quarter_int == c.quarter_int
+            and abs(a.clock_seconds - b.clock_seconds) > u - t + 6
+            and -1 <= b.clock_seconds - c.clock_seconds <= v - u + 1.5):
+        return [s["hud"] for s in samples[start:] if s["hud"] is not None]
+    return huds
+
+
 def detect_scenes_and_possessions(
     video_path: Path,
     *,
@@ -297,6 +332,7 @@ def detect_scenes_and_possessions(
     min_segment_sec: float = 1.8,
     enable_scorebug_ocr: bool = True,
     highlight_teams: dict[str, str] | None = None,
+    highlight: bool = False,
 ) -> list[DetectedSegment]:
     """Detect HUD-masked camera cuts, score/clock jumps, court visibility, replays, and candidate possessions."""
     cap = cv2.VideoCapture(str(video_path))
@@ -336,6 +372,10 @@ def detect_scenes_and_possessions(
     if highlight_teams:
         ocr_interval_s = 1.0
 
+    # A highlight without a linked NBA game may have a stacked scoreboard
+    # outside the center crop. Probe only until we locate the broadcast clock.
+    probe_corner = highlight and not highlight_teams and end_t - start_time > 25
+    corner = False
     try:
         while idx <= end_frame:
             if (idx - start_frame) % step != 0:
@@ -369,8 +409,19 @@ def detect_scenes_and_possessions(
                         wide = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine, region="wide")
                         if wide.game_clock:
                             hud = wide
+                elif corner:
+                    hud = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine, region="right")
                 else:
                     hud = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine)
+                    if probe_corner:
+                        if hud.quarter_int and hud.game_clock:
+                            probe_corner = False
+                        else:
+                            right = parse_broadcast_scorebug(frame, ocr_engine=ocr_engine, region="right")
+                            if right.quarter_int and right.game_clock and right.clock_seconds is not None and right.clock_seconds <= 720:
+                                corner = True
+                                hud = right
+                                ocr_interval_s = 1.5
                 last_ocr_ts = ts
 
             samples.append(
@@ -404,6 +455,9 @@ def detect_scenes_and_possessions(
             )
         ]
 
+    if corner:
+        _consistent_clocks(samples)
+
     # Identify shot boundaries from HUD-masked visual cuts AND verified broadcast clock/score jumps
     def _parse_score_tuple(sc_str: str | None) -> tuple[str, int, str, int] | None:
         if not sc_str:
@@ -425,7 +479,7 @@ def detect_scenes_and_possessions(
         hud: ScorebugReading | None = s["hud"]
         continuous_clock = False
         if hud is not None:
-            sc_tup = _parse_score_tuple(hud.score)
+            sc_tup = None if corner else _parse_score_tuple(hud.score)
             if sc_tup is not None:
                 if last_score_tup is not None and sc_tup[0] == last_score_tup[0] and sc_tup[2] == last_score_tup[2]:
                     d1 = sc_tup[1] - last_score_tup[1]
@@ -440,7 +494,7 @@ def detect_scenes_and_possessions(
                     elapsed_video = s["ts"] - last_clock_ts
                     clock_delta = last_clock_s - hud.clock_seconds
                     continuous_clock = -1 <= clock_delta <= elapsed_video + 2
-                    jump = elapsed_video + 6.0 if highlight_teams else max(25.0, elapsed_video + 18.0)
+                    jump = elapsed_video + 6.0 if highlight_teams or corner else max(25.0, elapsed_video + 18.0)
                     if clock_delta > jump or clock_delta < -10.0:
                         is_broadcast_jump = True
                 last_clock_s = hud.clock_seconds
@@ -452,7 +506,7 @@ def detect_scenes_and_possessions(
             is_visual_cut = False
         if (is_visual_cut or is_broadcast_jump) and (s["ts"] - cut_times[-1]) >= min_segment_sec:
             boundary = s["ts"]
-            if highlight_teams and is_broadcast_jump and prior_read is not None:
+            if (highlight_teams or corner) and is_broadcast_jump and prior_read is not None:
                 boundary = _splice_time(video_path, fps, prior_read, boundary)
             if boundary - cut_times[-1] >= min_segment_sec:
                 cut_times.append(boundary)
@@ -493,11 +547,14 @@ def detect_scenes_and_possessions(
         avg_motion = float(np.mean([s["motion"] for s in seg_samples])) if seg_samples else 0.0
         rep_hash = seg_samples[len(seg_samples) // 2]["dhash"] if seg_samples else np.zeros(64, dtype=bool)
 
-        seg_huds = [s["hud"] for s in seg_samples if s["hud"] is not None]
+        seg_huds = (_highlight_huds(seg_samples) if highlight and not highlight_teams
+                    else [s["hud"] for s in seg_samples if s["hud"] is not None])
         seg_quarter = next((h.quarter for h in seg_huds if h.quarter), None)
         seg_quarter_int = next((h.quarter_int for h in seg_huds if h.quarter_int is not None), None)
         seg_clock = next((h.game_clock for h in seg_huds if h.game_clock), None)
-        hud_with_score = next((h for h in seg_huds if h.score), None)
+        # A stacked, unlinked HUD can put fouls or timeouts beside the
+        # team abbreviation. Its clock is usable, its score order is not.
+        hud_with_score = None if corner else next((h for h in seg_huds if h.score), None)
         seg_score = hud_with_score.score if hud_with_score else None
         seg_score_away = hud_with_score.score_left if hud_with_score else None
         seg_score_home = hud_with_score.score_right if hud_with_score else None

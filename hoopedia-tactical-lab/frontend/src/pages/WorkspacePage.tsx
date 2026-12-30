@@ -44,6 +44,8 @@ import type {
   TrailMode,
 } from '../types';
 
+import { IdentityStatus, JerseyEvidence } from '../components/IdentityEvidence';
+
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 
 export const WorkspacePage: React.FC = () => {
@@ -210,7 +212,7 @@ export const WorkspacePage: React.FC = () => {
       setEditName(selectedTrack.display_name);
       setEditJersey(selectedTrack.jersey_number || '');
       setEditSide(selectedTrack.team_side);
-      setEditColor(selectedTrack.team_color_hex || (selectedTrack.team_side === 'offense' ? '#2563eb' : '#dc2626'));
+      setEditColor(selectedTrack.team_color_hex || (selectedTrack.team_side === 'offense' ? '#2563eb' : selectedTrack.team_side === 'defense' ? '#dc2626' : '#64748b'));
     }
   }, [selectedTrack]);
 
@@ -1008,16 +1010,14 @@ export const WorkspacePage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span
                       className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                      style={{ backgroundColor: tr.team_color_hex || (tr.team_side === 'offense' ? '#2563eb' : '#dc2626') }}
+                      style={{ backgroundColor: tr.team_color_hex || (tr.team_side === 'offense' ? '#2563eb' : tr.team_side === 'defense' ? '#dc2626' : '#64748b') }}
                     >
                       {tr.jersey_number || tr.track_num}
                     </span>
                     <span className="font-medium">{tr.display_name}</span>
-                    <span className="text-[10px] text-slate-400">({tr.team_side})</span>
+                    <span className="text-[10px] text-slate-400">({lang === 'zh' ? { offense: '进攻', defense: '防守', unknown: '攻防未知', referee: '裁判' }[tr.team_side] : tr.team_side})</span>
                   </div>
-                  <span className={`text-[10px] ${tr.is_confirmed ? 'text-emerald-400' : 'text-amber-400'}`}>
-                    {tr.is_confirmed ? '已确认' : `自动 ${Math.round((tr.identity_confidence || 0) * 100)}%`}
-                  </span>
+                  <IdentityStatus lang={lang} track={tr} />
                 </div>
               ))}
             </div>
@@ -1038,6 +1038,7 @@ export const WorkspacePage: React.FC = () => {
                     删除误检
                   </button>
                 </div>
+                <JerseyEvidence lang={lang} track={selectedTrack} />
                 <div className="grid grid-cols-2 gap-2">
                   <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="真实姓名" className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white" />
                   <input value={editJersey} onChange={(e) => setEditJersey(e.target.value)} placeholder="号码 #15" className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white" />

@@ -205,3 +205,12 @@ def test_orange_blobs_and_shooting_passer_do_not_establish_exchange():
     assert supported({.3: ball(100)})
     people[.1] = [(*passer[:4], "in_possession", .8)]
     assert supported({.3: orange})
+
+
+def test_contact_without_court_mapping_does_not_invent_coordinates():
+    player = track(1, [90, 102, 110], tag="in_possession")
+    for point in player.points:
+        point.court_x = point.court_y = None
+    frames = run([player], {0.: [ball(90)], .1: [ball(102)], .2: [ball(110)]}, {1: "offense"})
+    assert all(b.ball_handler_track_num == 1 and b.ball_state == "held" for b in frames)
+    assert all(b.estimated_court_x is None and b.estimated_court_y is None for b in frames)

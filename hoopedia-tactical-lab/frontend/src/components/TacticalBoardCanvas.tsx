@@ -776,7 +776,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
       ctx.setLineDash([]);
 
       // Unconfirmed identity subtle indicator dot
-      if (!p.meta.is_confirmed && (isOff || isDef)) {
+      if (!p.meta.is_confirmed && (isOff || isDef || p.meta.player_id || p.meta.jersey_number)) {
         ctx.fillStyle = '#fbbf24';
         ctx.beginPath();
         ctx.arc(px + radius * 0.72, py - radius * 0.72, 3.2, 0, Math.PI * 2);

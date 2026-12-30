@@ -1193,6 +1193,12 @@ def track_basketball_and_events(
                 ball_state = "shooting"
             else:
                 ball_state = "dribbling" if (state is not None and abs(state[3]) > 45.0) else "held"
+        elif (contact and handler_num == contact.track and chosen is contact.ball
+              and obs_state == "observed" and not shot_flight_active_this_frame
+              and handler_action not in SHOT_POSES):
+            # Two moving hand contacts with pose support are visible in
+            # image space even when the floor cannot be projected.
+            ball_state = "held"
         elif px is not None and py is not None:
             is_airborne = True
             ball_state = "passing" if (state is not None and math.hypot(state[2], state[3]) > 140.0) else "loose_ball"
