@@ -121,6 +121,29 @@ def _unsupported_touch(frames, observations, players, num, start, end):
     return interrupted
 
 
+def _supported_exchange(frames, observations, players, outgoing, incoming):
+    """Require evidence beyond orange blobs at either end of a native-model pass.
+
+    One supported endpoint is enough. The other can be hidden by a screen.
+    A shooting pose by the passer alone is evidence for a shot, not a pass.
+    """
+    for receiving, (num, start, end) in enumerate((outgoing, incoming)):
+        anchor = frames[start if receiving else end].timestamp
+        for frame in frames[start:end + 1]:
+            ts = frame.timestamp
+            if abs(ts - anchor) > .35:
+                continue
+            ball = observations.get(ts)
+            for track, box, _, _, tag, score in players.get(ts, ()):
+                if track != num:
+                    continue
+                if (tag == "in_possession" or (receiving and tag in SHOT_POSES)) and score >= .5:
+                    return True
+                if ball and ball.label == "basketball" and ball.score >= .32 and _in_reach(ball, box, raised=True):
+                    return True
+    return False
+
+
 def _pass_confidence(frames: list[BallFrame], release: int, catch: int) -> float:
     """Score support for both touches, not the length of an inferred pass."""
     def support(i: int) -> float:
@@ -1399,6 +1422,13 @@ def track_basketball_and_events(
                 )
             continue
 
+        # Reject before rewriting observed positions into an artificial flight.
+        side1 = team_side_by_num.get(h1, "unknown")
+        side2 = team_side_by_num.get(h2, "unknown")
+        if (has_native_basketball_detector and side1 == side2 and side1 in ("offense", "defense")
+                and not _supported_exchange(ball_frames, observations, players_at_ts, runs[idx], runs[idx + 1])):
+            continue
+
         p1x, p1y = ball_frames[e1].estimated_court_x, ball_frames[e1].estimated_court_y
         p2x, p2y = ball_frames[s2].estimated_court_x, ball_frames[s2].estimated_court_y
         # If handler hold carried interpolated frames right up to a distant catch (>= 9 ft away),
@@ -1434,8 +1464,6 @@ def track_basketball_and_events(
                 ball_frames[k].is_airborne_estimated = True
                 ball_frames[k].observation_state = "estimated"
 
-        side1 = team_side_by_num.get(h1, "unknown")
-        side2 = team_side_by_num.get(h2, "unknown")
         if side1 == side2 and side1 in ("offense", "defense"):
             dist_ft = math.hypot((p2x or 0) - (p1x or 0), (p2y or 0) - (p1y or 0)) if (p1x is not None and p2x is not None) else 0.0
             if dist_ft >= 4.0 or (t_end - t_start) >= 0.2:

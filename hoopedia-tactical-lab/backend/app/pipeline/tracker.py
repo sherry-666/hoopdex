@@ -215,6 +215,27 @@ def _other_team(a: int | None, b: int | None) -> bool:
     return a is not None and b is not None and a != b
 
 
+def _running_box(track: ActiveTrack, timestamp: float):
+    """Short independent motion cue when a fast drive outruns the Kalman box."""
+    if track.missed_seconds > .01 or len(track.points) < 3:
+        return None
+    a, b, c = track.points[-3:]
+    dt = timestamp - c.timestamp
+    if not (0 < dt <= .23 and 0 < b.timestamp - a.timestamp <= .16 and 0 < c.timestamp - b.timestamp <= .16):
+        return None
+    if any(p.observation_state != "observed" for p in (a, b, c)):
+        return None
+    height = c.bbox[3] - c.bbox[1]
+    if height < 20 or abs(c.foot_x - a.foot_x) < .24 * height:
+        return None
+    dx = (c.foot_x - a.foot_x) / (c.timestamp - a.timestamp)
+    if (abs(b.foot_x - a.foot_x - dx * (b.timestamp - a.timestamp)) > .1 * height
+            or abs(c.foot_y - a.foot_y) > .24 * height or abs(dx * dt) > .7 * height):
+        return None
+    x, y, right, bottom = c.bbox
+    return (x + dx * dt, y, right + dx * dt, bottom)
+
+
 def _optional_matches(cost: np.ndarray) -> list[tuple[int, int]]:
     """Match by margin below the rejection threshold, allowing each track to coast.
 
@@ -311,6 +332,7 @@ class ByteTrackReID:
             t.kf.predict(dt, is_coasting=(t.missed_seconds > 0.01)) for t in self.active
         ]
 
+        running = [_running_box(t, timestamp) for t in self.active]
         person_dets = self._filter_merged_person_boxes(
             [d for d in detections if d.label in ("person", "referee") and d.score >= self.low_conf]
         )
@@ -349,11 +371,20 @@ class ByteTrackReID:
                         continue
                     iou = _bbox_iou(pb, det.bbox)
                     app_c, delta_e = _appearance_cost(tr.appearance, tr.jersey_lab, high_feats_labs[di][0], high_feats_labs[di][1])
-                    # Hard cross-team jersey gate once clean color is established (prevents Blue↔White screen swaps)
                     dl_raw = abs(float(tr.jersey_lab[0]) - float(high_feats_labs[di][1][0])) if (tr.jersey_lab is not None and high_feats_labs[di][1] is not None) else 0.0
-                    if tr.clean_color_hits >= 2 and (delta_e > 48.0 or dl_raw > 52.0):
+                    # A defender can obscure the chest for one frame. Require
+                    # both motion and histogram support, never cross team votes.
+                    projected = running[ti]
+                    overlap = _bbox_iou(projected, det.bbox) if projected is not None else 0.
+                    direct = (overlap >= .50 and abs(det.foot_point[1] - projected[3]) < .12 * p_h
+                              and float(np.dot(tr.appearance, high_feats_labs[di][0])) >= .72)
+                    if tr.clean_color_hits >= 2 and (delta_e > 48.0 or dl_raw > 52.0) and not direct:
                         continue
                     foot_dist = math.hypot(det.foot_point[0] - p_foot[0], det.foot_point[1] - p_foot[1]) / p_h
+                    if projected is not None and overlap >= .40 and overlap > iou:
+                        iou = overlap
+                        foot_dist = min(foot_dist, math.dist(det.foot_point, (
+                            (projected[0] + projected[2]) / 2, projected[3])) / p_h)
                     det_h = max(10.0, det.bbox[3] - det.bbox[1])
                     h_ratio = min(p_h, det_h) / max(p_h, det_h)
                     max_fdist = 1.05 if tr.missed_seconds > 0.15 else 0.85
