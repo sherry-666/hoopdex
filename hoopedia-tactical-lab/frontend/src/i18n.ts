@@ -103,6 +103,7 @@ const TACTIC_ZH_MAP: Record<string, string> = {
   'Motion Offense': '动态进攻',
   'Point Center': '中锋组织',
   'Elbow Hub': '肘区策应',
+  'Low Post': '低位持球',
   'Spain Pick and Roll': '西班牙挡拆',
   'Double Drag': '双拖曳掩护',
   'Ball Screen': '持球掩护',

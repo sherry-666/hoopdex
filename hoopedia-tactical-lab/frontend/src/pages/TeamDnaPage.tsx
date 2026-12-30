@@ -1,3 +1,4 @@
+import { TeamFormationSummary } from '../components/FormationReads';
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Shield, TrendingUp } from 'lucide-react';
@@ -75,6 +76,7 @@ export const TeamDnaPage: React.FC = () => {
               </span>
             </div>
 
+            {dna.formation_analysis && <TeamFormationSummary summary={dna.formation_analysis.offense} />}
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dna.offensive_dna.multi_label_actions.slice(0, 8)} layout="vertical" margin={{ left: 20, right: 20 }}>
@@ -122,6 +124,7 @@ export const TeamDnaPage: React.FC = () => {
               </span>
             </div>
 
+            {dna.formation_analysis && <TeamFormationSummary summary={dna.formation_analysis.defense} />}
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dna.defensive_dna.screen_coverages.slice(0, 8)} layout="vertical" margin={{ left: 20, right: 20 }}>
