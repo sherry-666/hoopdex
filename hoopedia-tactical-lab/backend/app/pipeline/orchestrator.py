@@ -42,6 +42,7 @@ from app.pipeline.action_recognizer import (
     format_action_sequence,
     recognize_layer2_actions,
 )
+from app.pipeline.ball_recovery import recover_contacts
 from app.pipeline.ball_tracker import moving_ball_candidates, track_basketball_and_events
 from app.pipeline.base import PipelineCancelledError, register_model_version, update_job_progress
 from app.pipeline.court_alignment import align_homographies
@@ -636,6 +637,12 @@ def run_possession_detection_and_tracking(
             offensive_direction=possession.offensive_direction,
             has_native_basketball_detector=detector.has_native_basketball_classes,
         )
+
+        if possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes:
+            recover_contacts(
+                frames, detections_by_ts, kept_tracks, team_side_by_num,
+                ball_frames, ball_events, detector, source_video,
+            )
 
         # Optional verified broadcast scorebug delta:
         # 1. Check in-clip start vs end scorebug OCR (catches makes updated inside clip, e.g. P002 0-0 -> 0-3!)

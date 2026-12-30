@@ -1,6 +1,7 @@
 """Short sequences of visually supported basketball contacts in image space."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import hypot
 
@@ -15,7 +16,18 @@ class Contact:
     pose: bool
 
 
-def _candidate(players: list[tuple[int, TrackPoint]], balls: list[Detection]) -> Contact | None:
+def moving_contact(a: Contact, b: Contact, dt: float) -> bool:
+    """Reject static logos and implausible jumps across a camera cut."""
+    if a.track != b.track or not 0 < dt <= .31:
+        return False
+    width = max(1., b.ball.bbox[2] - b.ball.bbox[0])
+    distance = hypot(*(x - y for x, y in zip(a.ball.center, b.ball.center)))
+    return .10 * width <= distance <= (2 + 24 * dt) * width
+
+
+def contact_candidate(
+    players: Sequence[tuple[int, TrackPoint | Detection]], balls: list[Detection],
+) -> Contact | None:
     # A ball on a shoe is not a hand contact. A ball at chest height for a
     # background player may, however, coincide with somebody else's shoe.
     choices = []
@@ -53,19 +65,13 @@ def supported_contacts(tracks: list[ActiveTrack], sides: dict[int, str],
     result = {}
     previous = None
     for ts in sorted(by_time):
-        current = _candidate(by_time[ts], detections.get(ts, []))
+        current = contact_candidate(by_time[ts], detections.get(ts, []))
         if current is None:
             continue
         if previous:
             prev_ts, prev = previous
-            dt = ts - prev_ts
-            if dt <= .31 and current.track == prev.track and (prev.pose or current.pose):
-                # Two detections on a moving dribbler. Don't promote stationary
-                # jersey logos, or a teleport across a cut.
-                w = max(1., current.ball.bbox[2] - current.ball.bbox[0])
-                shift = hypot(*(a - b for a, b in zip(current.ball.center, prev.ball.center)))
-                if .10 * w <= shift <= (2 + 24 * dt) * w:
-                    result[prev_ts] = prev
-                    result[ts] = current
+            if (prev.pose or current.pose) and moving_contact(prev, current, ts - prev_ts):
+                result[prev_ts] = prev
+                result[ts] = current
         previous = ts, current
     return result
