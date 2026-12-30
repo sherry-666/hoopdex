@@ -109,3 +109,37 @@ def test_window_schema():
     import jsonschema
     schema = json.loads((Path(__file__).resolve().parents[1] / "schemas/tactical_analysis.schema.json").read_text())
     jsonschema.validate(analyze(moving, ZONE), schema["properties"]["formation_analysis"])
+
+
+def test_short_occlusion_is_marked_and_snapshot_is_measured():
+    def hide(rows):
+        rows[5]["observation_state"] = "interpolated"
+        rows[10]["reacquired"] = True
+
+    result = analyze(FIVE, changes=hide)
+    w, = result["windows"]
+    assert w["evidence"]["occlusion"] == 1 and w["evidence"]["frames"] == 3
+    assert w["confidence"] < analyze(FIVE)["windows"][0]["confidence"]
+    assert w["snapshot"] == .4 and result["visibility"]["reacquired_positions"] == 1
+
+    def jump(rows):
+        hide(rows)
+        rows[5]["court_x"] += 7
+
+    assert not analyze(FIVE, changes=jump)["windows"]
+    assert not analyze(FIVE, changes=hide, times=[0, .2, .4])["windows"]
+    assert not analyze(FIVE, changes=hide, times=[0, .3, .6, .9])["windows"]
+
+
+def test_slow_man_follow_needs_a_longer_measured_window():
+    def slow(i):
+        return [(52, 10+1.1*i), (52, 40-1.1*i), (70, 25), (91, 2), (91, 48)]
+
+    def follow(i):
+        return [(x+2, y) for x, y in slow(i)]
+
+    assert "defense" in analyze(slow, follow)["reasons"]
+    result = analyze(slow, follow, times=[0, .2, .4, .6, .8, 1.])
+    w, = [w for w in result["windows"] if w["side"] == "defense"]
+    assert w["label"] == "Man-to-Man" and w["duration"] == 1
+    assert result["visibility"]["full_frames"] == 6

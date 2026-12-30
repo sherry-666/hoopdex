@@ -1,4 +1,5 @@
-import type { FormationAnalysis, FormationSummary, FormationWindow, Lang, TrackMeta } from '../types';
+import { useMemo } from 'react';
+import type { TrajectoryPoint, FormationAnalysis, FormationSummary, FormationWindow, Lang, TrackMeta } from '../types';
 import { formatBilingualLabel } from '../i18n';
 
 const reasons: Record<string, string[]> = {
@@ -24,17 +25,39 @@ const evidence: Record<string, string[]> = {
 interface Props {
   analysis: FormationAnalysis;
   tracks: TrackMeta[];
+  trajectories?: Record<string, Pick<TrajectoryPoint, 'timestamp' | 'observation_state' | 'reacquired'>[]>;
   lang: Lang;
   onJump: (time: number, ids: string[]) => void;
   onLoop: (window: FormationWindow) => void;
 }
 
-export function FormationReads({ analysis, tracks, lang, onJump, onLoop }: Props) {
+export function FormationReads({ analysis, tracks, trajectories, lang, onJump, onLoop }: Props) {
   const zh = lang === 'zh';
   const side = (s: string) => zh ? (s === 'offense' ? '进攻' : '防守') : s;
+  const v = analysis.visibility;
+  const recoveries = useMemo(() => tracks.flatMap(t =>
+    (trajectories?.[t.track_id] ?? []).filter(p => p.reacquired && p.observation_state === 'observed')
+      .map(p => ({ track: t, time: p.timestamp }))).sort((a, b) => a.time - b.time), [tracks, trajectories]);
   const byId = new Map(tracks.map(t => [t.track_id, t]));
   return <section className="space-y-2 rounded-lg border border-slate-700 bg-slate-900 p-3 text-xs text-slate-300">
     <h3 className="font-bold text-slate-100">{zh ? '阵型候选 · 实验版' : 'Formation candidates · Experimental'}</h3>
+    {v && <p>
+      {zh ? '双方各 5 人同框' : 'Full 5v5'} {v.full_frames} / {v.frames}
+      {' · '}{zh ? '其中含二次匹配' : 'Including second-pass matches'} {v.reacquired_full_frames}
+      {' · '}{zh ? '可检查防守的起点' : 'Eligible defensive starts'} {analysis.checks.defense}
+    </p>}
+    {recoveries.length > 0 && <details>
+      <summary className="cursor-pointer text-cyan-200">
+        {zh ? '二次匹配到的球员位置' : 'Reacquired detections'} · {recoveries.length}
+      </summary>
+      <p className="my-2 text-slate-400">{zh ? '点击查看原始检测框对应的位置。未计入纯插值补帧。'
+        : 'Jump to a position supported by a detector box. Interpolations are excluded.'}</p>
+      <div className="flex max-h-32 flex-wrap gap-2 overflow-auto">
+        {recoveries.map(({ track, time }) => <button key={track.track_id + '/' + time}
+          className="rounded border border-slate-700 px-2 py-1 hover:border-cyan-300"
+          onClick={() => onJump(time, [track.track_id])}>T{track.track_num} · {time.toFixed(2)}s</button>)}
+      </div>
+    </details>}
     {Object.entries(analysis.reasons).map(([s, reason]) => <p key={s}>
       {side(s)} · {zh ? '未知' : 'Unknown'} · {reasons[reason]?.[zh ? 0 : 1] ?? reason}
     </p>)}
@@ -50,7 +73,10 @@ export function FormationReads({ analysis, tracks, lang, onJump, onLoop }: Props
         <span>{zh ? '强度' : 'Score'} {w.confidence.toFixed(2)}</span>
         <button className="text-cyan-300 underline" onClick={() => onLoop(w)}>{zh ? '循环回放' : 'Loop replay'}</button>
       </header>
-      <p>{Object.entries(w.evidence).map(([k, n]) => (evidence[k]?.[zh ? 0 : 1] ?? k)+' '+n).join(' · ')}</p>
+      {w.evidence.occlusion === 1 && <p className="text-amber-200">
+        {zh ? '包含短暂遮挡，已降低强度。快照取自完整帧。' : 'Brief occlusion. Reduced score and a fully observed snapshot.'}
+      </p>}
+      <p>{Object.entries(w.evidence).filter(([k]) => k !== 'occlusion').map(([k, n]) => (evidence[k]?.[zh ? 0 : 1] ?? k)+' '+n).join(' · ')}</p>
       <div className="flex flex-wrap gap-2">
         {w.players.map(p => {
           const t = byId.get(p.track_id);

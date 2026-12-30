@@ -920,7 +920,7 @@ export const WorkspacePage: React.FC = () => {
           </div>
         </div>
         <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang} onJump={jumpToAction} />
-        {tracking && structured?.formation_analysis && <FormationReads analysis={structured.formation_analysis}
+        {tracking && structured?.formation_analysis && <FormationReads analysis={structured.formation_analysis} trajectories={tracking.trajectories}
           tracks={tracking.tracks} lang={lang} onJump={jumpToAction} onLoop={w => {
             setSelectedTrackId(null);
             seekTo(w.start_time, w.players.map(p => p.track_id));

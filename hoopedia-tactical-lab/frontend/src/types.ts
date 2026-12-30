@@ -71,6 +71,7 @@ export interface TrackMeta {
 }
 
 export interface TrajectoryPoint {
+  reacquired?: boolean;
   timestamp: number;
   frame_index: number;
   bbox: [number, number, number, number];
@@ -253,6 +254,7 @@ export interface FormationWindow {
 }
 
 export interface FormationAnalysis {
+  visibility?: { frames: number; full_frames: number; reacquired_full_frames: number; reacquired_positions: number };
   source: 'local_geometry_v1';
   duration: number;
   windows: FormationWindow[];

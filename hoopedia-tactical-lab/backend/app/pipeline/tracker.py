@@ -183,6 +183,7 @@ class TrackPoint:
     team_vote: int | None = None  # 0 or 1 from JerseyColorModel, None when the jersey is not clear
     number_crop: np.ndarray | None = None          # picture of the jersey number, until it is read
     number_read: np.ndarray | None = None          # how much each of jersey_numbers.NUMBERS is believed
+    reacquired: bool = False  # observed during a second pass over unused detector boxes
 
 
 @dataclass
@@ -960,28 +961,32 @@ def project_and_smooth_tracks(
                     tr.points[idx].std_court_y = scy
 
         # 4. Kinematics: velocity (ft/s), acceleration (ft/s^2), movement direction (deg)
-        for i in range(1, len(tr.points)):
-            prev = tr.points[i - 1]
-            curr = tr.points[i]
-            dt = curr.timestamp - prev.timestamp
-            if dt <= 1e-4 or prev.court_x is None or curr.court_x is None or prev.court_y is None or curr.court_y is None:
-                continue
-            vx = (curr.court_x - prev.court_x) / dt
-            vy = (curr.court_y - prev.court_y) / dt
-            speed = math.hypot(vx, vy)
-            # Clamp physically impossible homography spikes (> 36 ft/s ~ 24.5 mph)
-            if speed > 36.0:
-                scale = 36.0 / speed
-                vx *= scale
-                vy *= scale
-                speed = 36.0
-            curr.velocity_x = round(vx, 3)
-            curr.velocity_y = round(vy, 3)
-            curr.speed_fps = round(speed, 3)
-            curr.acceleration_fps2 = round((speed - prev.speed_fps) / dt, 3)
-            curr.direction_deg = round(math.degrees(math.atan2(vy, vx)), 1) if speed > 0.5 else prev.direction_deg
+        update_kinematics(tr.points)
 
     return tracks
+
+
+def update_kinematics(points: list[TrackPoint]) -> None:
+    for i in range(1, len(points)):
+        prev = points[i - 1]
+        curr = points[i]
+        dt = curr.timestamp - prev.timestamp
+        if dt <= 1e-4 or prev.court_x is None or curr.court_x is None or prev.court_y is None or curr.court_y is None:
+            continue
+        vx = (curr.court_x - prev.court_x) / dt
+        vy = (curr.court_y - prev.court_y) / dt
+        speed = math.hypot(vx, vy)
+        # Clamp physically impossible homography spikes (> 36 ft/s ~ 24.5 mph)
+        if speed > 36.0:
+            scale = 36.0 / speed
+            vx *= scale
+            vy *= scale
+            speed = 36.0
+        curr.velocity_x = round(vx, 3)
+        curr.velocity_y = round(vy, 3)
+        curr.speed_fps = round(speed, 3)
+        curr.acceleration_fps2 = round((speed - prev.speed_fps) / dt, 3)
+        curr.direction_deg = round(math.degrees(math.atan2(vy, vx)), 1) if speed > 0.5 else prev.direction_deg
 
 
 def save_tracks_parquet(
@@ -1018,6 +1023,7 @@ def save_tracks_parquet(
                     "direction_deg": pt.direction_deg,
                     "detection_confidence": pt.detection_confidence,
                     "observation_state": pt.observation_state,
+                    "reacquired": pt.reacquired,
                 }
             )
     df = pd.DataFrame(rows)
@@ -1028,7 +1034,7 @@ def save_tracks_parquet(
                 "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2", "foot_x", "foot_y",
                 "court_x", "court_y", "std_court_x", "std_court_y",
                 "velocity_x", "velocity_y", "speed_fps", "acceleration_fps2", "direction_deg",
-                "detection_confidence", "observation_state",
+                "detection_confidence", "observation_state", "reacquired",
             ]
         )
     df.to_parquet(parquet_path, index=False)

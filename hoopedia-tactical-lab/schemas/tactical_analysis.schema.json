@@ -41,6 +41,11 @@
       "required": ["source", "duration", "windows", "reasons", "checks"],
       "properties": {
         "source": {"const": "local_geometry_v1"},
+        "visibility": {
+          "type": "object",
+          "required": ["frames", "full_frames", "reacquired_full_frames", "reacquired_positions"],
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        },
         "duration": {"type": "number", "minimum": 0},
         "reasons": {"type": "object", "additionalProperties": {"type": "string"}},
         "checks": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},

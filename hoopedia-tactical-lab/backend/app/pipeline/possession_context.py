@@ -48,18 +48,29 @@ def infer_direction(xs_by_ts: dict[float, list[float]], court_standard: str = "N
     return "right" if offset > 0 else "left"
 
 
+def _inside(p, spec):
+    return (p.court_x is not None and p.court_y is not None
+            and 0 <= p.court_x <= spec["length"] and 0 <= p.court_y <= spec["width"])
+
+
 def direction_from_tracks(tracks: list[ActiveTrack], sides: dict[int, str], court_standard: str = "NBA") -> str | None:
+    spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     xs: dict[float, list[float]] = {}
     for tr in tracks:
         if sides.get(tr.track_num) in OTHER_SIDE:
             for p in tr.points:
-                if p.court_x is not None:
+                if (getattr(p, "observation_state", "observed") in ("observed", "manual")
+                        and _inside(p, spec)):
                     xs.setdefault(p.timestamp, []).append(p.court_x)
     return infer_direction(xs, court_standard)
 
 
 def direction_from_parquet(df: pd.DataFrame, player_track_ids: set[str], court_standard: str = "NBA") -> str | None:
-    sub = df[df["track_id"].astype(str).isin(player_track_ids) & df["court_x"].notna()]
+    spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
+    sub = df[df["track_id"].astype(str).isin(player_track_ids)
+             & df["court_x"].between(0, spec["length"]) & df["court_y"].between(0, spec["width"])]
+    if "observation_state" in sub:
+        sub = sub[sub["observation_state"].isin(("observed", "manual"))]
     return infer_direction({float(t): list(map(float, g)) for t, g in sub.groupby("timestamp")["court_x"]}, court_standard)
 
 
@@ -169,7 +180,11 @@ def offense_evidence(
         if side not in OTHER_SIDE:
             continue
         for p in tr.points:
-            if p.court_x is not None and p.court_y is not None:
+            # A predicted box can cover an opponent's ball and invert both
+            # team assignments. Only count measured poses and positions.
+            if getattr(p, "observation_state", "observed") not in ("observed", "manual"):
+                continue
+            if _inside(p, spec):
                 dist.setdefault(p.timestamp, {}).setdefault(side, []).append(math.hypot(p.court_x - hoop[0], p.court_y - hoop[1]))
             boxes.setdefault(p.timestamp, []).append((side, p.bbox, p.action_tag in HOLDING_TAGS and p.action_score >= 0.42))
 

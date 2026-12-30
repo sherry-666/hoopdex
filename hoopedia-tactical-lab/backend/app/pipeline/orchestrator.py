@@ -63,6 +63,7 @@ from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
 from app.pipeline.jersey_numbers import read_numbers, undo_swaps
 from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
+from app.pipeline.player_recovery import recover_player_detections
 from app.pipeline.possession_context import (
     CONTEXT_CORRECTION,
     MIN_EVIDENCE,
@@ -360,7 +361,7 @@ def run_possession_detection_and_tracking(
         db,
         component="tracker",
         name="ByteTrack-Kalman-ReID",
-        version="1.4.0",
+        version="1.5.0",
         license_name="MIT (algorithm clean-room implementation)",
         config={"max_interp_gap_s": 1.2, "cielab_reid_gate": True},
     )
@@ -619,7 +620,13 @@ def run_possession_detection_and_tracking(
 
     kept_tracks = [t for t in tracks if t.track_num in track_id_map]
     parquet_path = settings.data_dir / "tracks" / f"{possession.id}.parquet"
-    save_tracks_parquet(parquet_path, track_id_map, kept_tracks)
+    # Second-pass boxes are for positional analysis and replay. Keep the
+    # original action/pose tracks as inputs to the ball and event models.
+    replay_tracks, reacquired = recover_player_detections(
+        frames, detections_by_ts, kept_tracks, homographies_by_ts,
+        team_side_by_num, possession.offensive_direction, court_standard,
+    )
+    save_tracks_parquet(parquet_path, track_id_map, replay_tracks)
     possession.tracking_parquet_path = str(parquet_path)
     possession.status = "tracked"
     db.commit()
@@ -836,6 +843,7 @@ def run_possession_detection_and_tracking(
     return {
         "frames_sampled": len(frames),
         "tracks_count": len(kept_tracks),
+        "reacquired_positions": reacquired,
         "identities_preserved": len(confirmed.keys() & reused),
         "identities_to_review": unmatched_names,
         "calibrated": bool(homographies_by_ts),
@@ -1052,6 +1060,7 @@ def get_effective_tracking(
                         "direction_deg": float(row["direction_deg"]) if pd.notna(row["direction_deg"]) else None,
                         "confidence": float(row["detection_confidence"]),
                         "observation_state": str(row["observation_state"]),
+                        "reacquired": row["observation_state"] == "observed" and bool(row.get("reacquired", False)),
                     }
                 )
             series_by_track[tid_s] = pts
@@ -1455,10 +1464,10 @@ def run_possession_tactical_analysis(
             db,
             component="tactical_rules",
             name="Hoopedia-Geometric-Rules",
-            version="1.3.0",
+            version="1.4.0",
             license_name="Project Internal (MIT)",
         )
-        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.3.0")
+        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.4.0")
 
     gemini_out: dict[str, Any] | None = None
     if use_gemini:
