@@ -38,10 +38,14 @@ def infer_direction(xs_by_ts: dict[float, list[float]], court_standard: str = "N
 
     Only the second half of the clip counts, so a fast break is judged by where it ends.
     """
-    ts = sorted(t for t, xs in xs_by_ts.items() if len(xs) >= 3)
-    if len(ts) < 3:
+    if not xs_by_ts:
         return None
-    late = [float(np.median(xs_by_ts[t])) for t in ts[len(ts) // 2:]]
+    # Split by elapsed footage before removing sparse frames. On a fast
+    # break most detections may belong to the half the players just left.
+    midpoint = (min(xs_by_ts) + max(xs_by_ts)) / 2
+    late = [float(np.median(xs)) for t, xs in xs_by_ts.items() if t >= midpoint and len(xs) >= 3]
+    if len(late) < 3:
+        return None
     offset = float(np.median(late)) - COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])["length"] / 2.0
     if abs(offset) < MIN_HALFCOURT_OFFSET_FT:
         return None
@@ -59,19 +63,22 @@ def direction_from_tracks(tracks: list[ActiveTrack], sides: dict[int, str], cour
     for tr in tracks:
         if sides.get(tr.track_num) in OTHER_SIDE:
             for p in tr.points:
+                xs.setdefault(p.timestamp, [])
                 if (getattr(p, "observation_state", "observed") in ("observed", "manual")
                         and _inside(p, spec)):
-                    xs.setdefault(p.timestamp, []).append(p.court_x)
+                    xs[p.timestamp].append(p.court_x)
     return infer_direction(xs, court_standard)
 
 
 def direction_from_parquet(df: pd.DataFrame, player_track_ids: set[str], court_standard: str = "NBA") -> str | None:
     spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
-    sub = df[df["track_id"].astype(str).isin(player_track_ids)
-             & df["court_x"].between(0, spec["length"]) & df["court_y"].between(0, spec["width"])]
+    players = df[df["track_id"].astype(str).isin(player_track_ids)]
+    xs = {float(t): [] for t in players["timestamp"].unique()}
+    sub = players[players["court_x"].between(0, spec["length"]) & players["court_y"].between(0, spec["width"])]
     if "observation_state" in sub:
         sub = sub[sub["observation_state"].isin(("observed", "manual"))]
-    return infer_direction({float(t): list(map(float, g)) for t, g in sub.groupby("timestamp")["court_x"]}, court_standard)
+    xs.update({float(t): list(map(float, g)) for t, g in sub.groupby("timestamp")["court_x"]})
+    return infer_direction(xs, court_standard)
 
 
 def restandardize(tracks: list[ActiveTrack], direction: str, court_standard: str = "NBA") -> None:
