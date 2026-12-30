@@ -50,6 +50,7 @@ export function ScreenReads({ reads, diagnostics, tracks, lang, onJump }: Props)
           : `Screen defender ${distance} ft ${gap > 0 ? 'closer to' : 'farther from'} the rim than screener`);
       const stages = [
         { name: zh ? '掩护前' : 'Before', time: r.before_time },
+        ...(r.handoff_time == null ? [] : [{ name: zh ? '接球' : 'Receive', time: r.handoff_time }]),
         { name: zh ? '掩护时' : 'Pick', time: r.contact_time },
         { name: zh ? '掩护后' : 'After', time: r.response_time != null && r.duration != null
           ? r.response_time + r.duration / 2 : Math.max(r.after_time, r.end_time) },
@@ -62,6 +63,9 @@ export function ScreenReads({ reads, diagnostics, tracks, lang, onJump }: Props)
           {r.coverage ? <span className="text-amber-200">{label(r.coverage)} · {r.duration?.toFixed(2)}s</span>
             : <span className="text-slate-400">{zh ? '防守待确认' : 'Unconfirmed'} · {r.reason && reasons[r.reason]?.[zh ? 0 : 1]}</span>}
         </header>
+        {r.handoff_time != null && <p className="mt-2 text-cyan-200">
+          {zh ? '手递手后掩护候选' : 'Possible handoff into screen'} · {names.get(r.screener) ?? r.screener} → {names.get(r.handler) ?? r.handler}
+        </p>}
         {!!r.contact_gap_s && <p className="mt-2 text-amber-200">
           {zh ? `中间有遮挡 · 实测 ${r.contact_samples} 帧 · 两次观测间隔 ${r.contact_gap_s.toFixed(2)} 秒`
             : `Occlusion · ${r.contact_samples} observed frames · ${r.contact_gap_s.toFixed(2)}s gap`}
@@ -82,7 +86,7 @@ export function ScreenReads({ reads, diagnostics, tracks, lang, onJump }: Props)
           </span>)}
         </div>
         <div className="flex flex-wrap gap-2">
-          {stages.slice(0, r.post_samples === 0 ? 2 : 3).map(stage => <button key={stage.name} type="button"
+          {stages.slice(0, r.post_samples === 0 ? -1 : undefined).map(stage => <button key={stage.name} type="button"
             className="rounded bg-slate-800 px-2.5 py-1.5 text-blue-200 hover:bg-slate-700"
             onClick={() => onJump(stage.time, ids)}>
             {stage.name} <span className="ml-1 font-mono">{stage.time.toFixed(2)}s</span>

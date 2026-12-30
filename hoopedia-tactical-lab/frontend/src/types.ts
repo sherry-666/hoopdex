@@ -216,6 +216,7 @@ export interface ScreenDiagnostics {
 }
 
 export interface ScreenRead {
+  handoff_time?: number;
   matchup_samples?: number;
   matchup_start_time?: number;
   matchup_end_time?: number;

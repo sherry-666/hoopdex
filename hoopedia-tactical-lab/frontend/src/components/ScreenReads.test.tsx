@@ -34,3 +34,9 @@ it('shows measured spacing without inventing coverage or a post-screen jump', ()
   const english = renderToStaticMarkup(<ScreenReads {...props} lang="en" reads={[{ ...read, rim_gap_ft: -2.1 }]} />);
   expect(english).toContain('2.1 ft farther from the rim');
 });
+
+it('keeps the receive jump on short handoff windows and hides only the after jump', () => {
+  const html = renderToStaticMarkup(<ScreenReads {...props} reads={[{ ...pick, handoff_time: .65, post_samples: 0 }]} />);
+  for (const text of ['手递手后掩护候选', 'A2 → A1', '接球', '0.65s', '掩护时']) expect(html).toContain(text);
+  expect(html).not.toContain('2.00s');
+});

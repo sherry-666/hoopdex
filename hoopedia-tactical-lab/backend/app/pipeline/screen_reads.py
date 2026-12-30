@@ -53,6 +53,44 @@ def _identity_jump(previous, current, dt):
     return min(dist(a, c), dist(b, d)) > limit and max(dist(a, d), dist(b, c)) < 2
 
 
+def _handoff_entry(read, frames, handlers, action, gap, stops, passes):
+    """Recognize a close exchange into an already observed screen, never a new pick.
+
+    The prospective screener controls the ball twice, then the moving receiver
+    controls it twice. Only a matching pass may be crossed for the lead-in.
+    """
+    h, s = read["handler"], read["screener"]
+    start = read["start_time"]
+    before = sorted(t for t in handlers if start - 2 * gap <= t < start)
+    after = sorted(t for t in handlers if start < t <= min(start + gap, read["end_time"]))
+    if len(before) < 2 or not after:
+        return None
+    first, release = before[-2:]
+    following = after[0]
+    if (max(release - first, start - release) > gap or handlers[following] != h
+            or handlers[first] != s or handlers[release] != s):
+        return None
+    positions = [frames.get(ts, ({}, {}))[0] for ts in (first, release, start, following)]
+    if any(h not in off or s not in off for off in positions):
+        return None
+    _, giver, catch, next_frame = positions
+    if (dist(catch[s], catch[h]) > action["dho_proximity_ft"]
+            or dist(giver[s], giver[h]) > action["screen_handler_pass_dist_ft"]
+            or dist(giver[h], next_frame[h]) < action["dho_receiver_min_speed_fps"] * (following - release)):
+        return None
+    boundaries = [ts for ts in stops if first <= ts <= following]
+    if not boundaries:
+        return start, None
+    if len(boundaries) != 1 or not release <= boundaries[0] <= start:
+        return None
+    for event in passes:
+        if (event["start_time"] == boundaries[0] and event.get("end_time") is not None
+                and event["start_time"] <= event["end_time"] <= start
+                and event.get("actor_track_id") == s and event.get("target_track_id") == h):
+            return start, boundaries[0]
+    return None
+
+
 def _reaction(read, frames, handlers, cfg, hoop, since, until, stopped):
     h, s = read["handler"], read["screener"]
     t = read["contact_time"]
@@ -77,7 +115,8 @@ def _reaction(read, frames, handlers, cfg, hoop, since, until, stopped):
     for ts, (off, d) in frames.items():
         if ts < anchor or ts >= until:
             continue
-        if handlers.get(ts) not in (None, h):
+        expected = s if ts < read.get("handoff_time", since) else h
+        if handlers.get(ts) not in (None, expected):
             interrupted = True
             break
         if ts >= t and handlers.get(ts) == h:
@@ -141,7 +180,9 @@ def _reaction(read, frames, handlers, cfg, hoop, since, until, stopped):
         return
     read["reason"] = "ambiguous_response"
     path = [r[3] for r in near if abs(r[0] - t) <= .25]
-    if len(path) >= 2 and abs(median(path)) >= .5:
+    # During a handoff the giver can still be moving across the guard.
+    # Their relative x alone cannot establish an over/under route.
+    if "handoff_time" not in read and len(path) >= 2 and abs(median(path)) >= .5:
         read["navigation"] = "Over" if median(path) < 0 else "Under"
     stable = [r for r in _runs(continuous, gap)
               if r[0][1] != "unclear" and r[-1][0] - r[0][0] >= cfg["coverage_hold_s"]]
@@ -173,7 +214,7 @@ def _reaction(read, frames, handlers, cfg, hoop, since, until, stopped):
                 depth_ft=round(median(r[2][0] for r in run), 1))
 
 
-def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, stops=(), *, diagnostics: dict | None = None,
+def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, stops=(), *, passes=(), diagnostics: dict | None = None,
                  occluded_handlers: dict[float, str] | None = None) -> list[dict]:
     """Find separate, observed screen windows, then evaluate each same-time matchup."""
     action, defense = rules["actions"], rules["defense"]
@@ -188,7 +229,8 @@ def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, 
         off, defenders = frames.setdefault(p.timestamp, ({}, {}))
         (off if p.team_side == "offense" else defenders)[str(p.track_id)] = (p.std_court_x, p.std_court_y)
 
-    stops = sorted(stops)
+    passes = tuple(passes)
+    stops = sorted([*stops, *(event["start_time"] for event in passes)])
     windows = defaultdict(list)
     visible = frontcourt = close = 0
     for ts, (off, defenders) in frames.items():
@@ -275,7 +317,11 @@ def read_screens(tracks: pd.DataFrame, handlers: dict[float, str], rules: dict, 
         until = min([t + 1.6] + [stop for stop in stops if stop > t])
         if i + 1 < len(reads):
             until = min(until, reads[i + 1]["contact_time"])
-        since = max([t - 1.2] + [stop for stop in stops if stop <= t])
+        entry = _handoff_entry(read, frames, handlers, action, gap, stops, passes)
+        skip = None
+        if entry is not None:
+            read["handoff_time"], skip = entry
+        since = max([t - 1.2] + [stop for stop in stops if stop <= t and stop != skip])
         _reaction(read, frames, handlers, defense, hoop, since, until, until in stops)
         # A stationary screener is not a roller.
         origin = (read["x"], read["y"])

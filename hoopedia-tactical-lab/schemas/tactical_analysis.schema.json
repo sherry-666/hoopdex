@@ -181,6 +181,7 @@
         "coverage": {"enum": ["Switch", "Blitz", "Hedge", "At The Level", "Drop Coverage", "Deep Drop", null]},
         "navigation": {"enum": ["Over", "Under", "Switch", null]},
         "reason": {"enum": ["unclear_before", "unclear_contact", "incomplete_after", "identity_jump", "short_window", "ambiguous_response", null]},
+        "handoff_time": {"type": "number"},
         "matchup_samples": {"type": "integer", "minimum": 2},
         "matchup_start_time": {"type": "number"},
         "matchup_end_time": {"type": "number"},

@@ -196,3 +196,38 @@ def test_no_reuse_of_pre_pick_assignments_across_long_defender_gap():
     df = df[~((df.track_id == "b") & df.timestamp.between(.7, 1.1))]
     read, = read_screens(df, handlers, load_tactical_rules())
     assert read["reason"] == "unclear_contact" and read["coverage"] is None
+
+
+def test_only_the_screeners_observed_handoff_can_extend_the_lead_in():
+    df, handlers = sequence("drop")
+    handlers = {t: "s" if t < .9 else "h" for t in handlers}
+    exchange = dict(event_type="pass", start_time=.8, end_time=.9, actor_track_id="s", target_track_id="h")
+    shot = dict(event_type="shot", start_time=2.6, actor_track_id="h")
+    for events in ([exchange, shot], [shot]):
+        result = analyze(df, handlers, events)
+        read, = result["screen_reads"]
+        assert read["handoff_time"] == .9 and read["before_time"] < .8
+        assert read["on_ball_defender"] == "a" and read["screen_defender"] == "b"
+        assert read["coverage"] == "Drop Coverage"
+        assert read["navigation"] is None
+        assert result["offense"]["finishing_play_type"]["label"] == "Handoff"
+    for wrong in (dict(exchange, actor_track_id="other"), dict(exchange, target_track_id="other"),
+                  dict(exchange, end_time=1.5), dict(exchange, event_type="turnover")):
+        read, = analyze(df, handlers, [wrong])["screen_reads"]
+        assert "handoff_time" not in read and read["coverage"] is None
+    # A subsequent pass still ends the response.
+    read, = analyze(df, handlers, [exchange, dict(exchange, actor_track_id="h", target_track_id="s", start_time=1.5, end_time=1.6)])["screen_reads"]
+    assert read["handoff_time"] == .9 and read["coverage"] is None
+
+
+def test_handoff_cannot_cross_a_stop_or_use_an_isolated_or_distant_touch():
+    df, handlers = sequence("drop")
+    handlers = {t: "s" if t < .9 else "h" for t in handlers}
+    rules = load_tactical_rules()
+    for control, stops in [(handlers, [.8]), (handlers | {.7: "other"}, []),
+                           ({t: "s" if t < .7 else "h" for t in handlers}, [])]:
+        read, = read_screens(df, control, rules, stops=stops)
+        assert "handoff_time" not in read
+    df.loc[(df.track_id == "s") & (df.timestamp == .8), "observation_state"] = "interpolated"
+    read, = read_screens(df, handlers, rules)
+    assert "handoff_time" not in read
