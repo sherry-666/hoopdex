@@ -179,6 +179,22 @@ class TeamAssignment:
     is_on_court: bool
 
 
+def _jersey_distribution(crops: list[np.ndarray]) -> np.ndarray | None:
+    """Compare jersey fabric across frames even when a logo or shadow dominates one crop."""
+    histograms = []
+    for crop in crops:
+        h, w = crop.shape[:2]
+        chest = crop[int(.1*h):int(.82*h), int(.2*w):int(.8*w)]
+        if not chest.size:
+            continue
+        lab = cv2.cvtColor(chest, cv2.COLOR_BGR2LAB)
+        lab[:, :, 1:] = np.clip(lab[:, :, 1:], 65, 192)
+        hist = cv2.calcHist([lab], [0, 1, 2], None, [6, 6, 6], [0, 256, 64, 193, 64, 193])
+        histograms.append(hist.ravel() / hist.sum())
+    # Equal vote per frame, independent of how close the player is to camera.
+    return np.sqrt(np.mean(histograms, axis=0)) if histograms else None
+
+
 def classify_tracks_by_team(
     tracks: list[ActiveTrack],
     *,
@@ -421,7 +437,18 @@ def classify_tracks_by_team(
             label1_name = nearest_color_name(away_rgb)
         else:
             km = KMeans(n_clusters=2, n_init=8, random_state=42)
-            labels = km.fit_predict(labs)
+            features = labs
+            if has_native_basketball_classes:
+                crops = {t.track_num: t.torso_crops for t in tracks}
+                distributions = [_jersey_distribution(crops[n]) for n in on_court_nums]
+                if all(d is not None for d in distributions):
+                    features = np.stack(distributions)
+            labels = km.fit_predict(features)
+            if len(set(labels)) < 2:
+                for n in on_court_nums:
+                    rgb = raw_features[n][0]
+                    assignments[n] = TeamAssignment(n, "unknown", rgb_to_hex(rgb), nearest_color_name(rgb), True)
+                return assignments
             # Compute mean RGB of each cluster
             rgb0 = tuple(int(v) for v in np.mean([raw_features[on_court_nums[i]][0] for i in range(len(on_court_nums)) if labels[i] == 0], axis=0))
             rgb1 = tuple(int(v) for v in np.mean([raw_features[on_court_nums[i]][0] for i in range(len(on_court_nums)) if labels[i] == 1], axis=0))

@@ -768,6 +768,7 @@ def project_and_smooth_tracks(
 
         # 1. Project observed/reconstructed foot points
         for pt in tr.points:
+            pt.court_x = pt.court_y = pt.std_court_x = pt.std_court_y = None
             H = _nearest_H(pt.timestamp)
             if H is not None:
                 proj = project_point_to_court(H, pt.foot_x, pt.foot_y)
@@ -821,6 +822,20 @@ def project_and_smooth_tracks(
                         d_prev_to_nxt = math.hypot(float(nxt.court_x - prev_good.court_x), float(nxt.court_y - prev_good.court_y))  # type: ignore[operator]
                         if d_to_nxt <= max(3.0, 26.0 * dt_n) and d_to_nxt * 1.4 < d_prev_to_nxt:
                             is_isolated_spike = False
+                    if is_isolated_spike and idx_vr + 1 < len(valid_raw):
+                        # Interpolate *between* consistent neighbors. Stepping
+                        # towards the outlier shifts several later samples too.
+                        span = nxt.timestamp - prev_good.timestamp
+                        if (0 < span <= max_interp_gap_s
+                                and d_prev_to_nxt <= max(2.4, 26.0 * span)):
+                            a = (pt.timestamp - prev_good.timestamp) / span
+                            pt.court_x = (1-a) * prev_good.court_x + a * nxt.court_x
+                            pt.court_y = (1-a) * prev_good.court_y + a * nxt.court_y
+                            pt.std_court_x, pt.std_court_y = standardize_offense_right(
+                                pt.court_x, pt.court_y, offensive_direction, court_standard
+                            )
+                            pt.observation_state = "interpolated"
+                            continue
                     scale_lim = max_move / dist
                     pt.court_x = round(float(prev_good.court_x) + dx * scale_lim, 3)  # type: ignore[arg-type]
                     pt.court_y = round(float(prev_good.court_y) + dy * scale_lim, 3)  # type: ignore[arg-type]
@@ -874,7 +889,17 @@ def project_and_smooth_tracks(
 
         # 3. Robust two-pass smoothing (median despike + Savitzky-Golay) on valid court coordinates
         valid_idxs = [i for i, p in enumerate(tr.points) if p.court_x is not None and p.court_y is not None]
-        if len(valid_idxs) >= 5:
+        # Never smooth across a tracking gap. Keep the kernel below one
+        # second at 4 Hz so a brief change of direction is not averaged away.
+        spans = []
+        for idx in valid_idxs:
+            if not spans or tr.points[idx].timestamp - tr.points[spans[-1][-1]].timestamp > .5:
+                spans.append([])
+            spans[-1].append(idx)
+        for valid_idxs in spans:
+            if len(valid_idxs) < 5:
+                continue
+            step = np.median(np.diff([tr.points[i].timestamp for i in valid_idxs]))
             xs = np.array([tr.points[i].court_x for i in valid_idxs], dtype=np.float64)
             ys = np.array([tr.points[i].court_y for i in valid_idxs], dtype=np.float64)
             # 3-frame rolling median kills single-frame occlusion spikes before Savitzky-Golay
@@ -883,7 +908,8 @@ def project_and_smooth_tracks(
             for k in range(1, len(valid_idxs) - 1):
                 xs_med[k] = float(np.median(xs[k - 1 : k + 2]))
                 ys_med[k] = float(np.median(ys[k - 1 : k + 2]))
-            win = min(len(valid_idxs) if len(valid_idxs) % 2 == 1 else len(valid_idxs) - 1, 9)
+            win = min(len(valid_idxs) if len(valid_idxs) % 2 == 1 else len(valid_idxs) - 1, 9,
+                      2 * int(.5 / max(.01, step)) + 1)
             if win >= 5:
                 xs_s = savgol_filter(xs_med, window_length=win, polyorder=2)
                 ys_s = savgol_filter(ys_med, window_length=win, polyorder=2)

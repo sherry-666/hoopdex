@@ -19,7 +19,7 @@ it('leaves legacy records alone and explains missing evidence on new runs', () =
 
 it('renders uncertain matchups and jumps inside confirmed coverage', () => {
   expect(renderToStaticMarkup(<ScreenReads {...props} reads={[pick]} />)).toContain('防守反应不够稳定');
-  const read = { ...pick, coverage: 'Switch', reason: null, response_time: 1.2, duration: .4 };
+  const read = { ...pick, contact_gap_s: .3, contact_samples: 5, coverage: 'Switch', reason: null, response_time: 1.2, duration: .4 };
   const html = renderToStaticMarkup(<ScreenReads {...props} reads={[read]} />);
-  for (const value of ['换防', 'A1', 'A2', 'D1', 'D2', '0.10s', '0.80s', '1.40s']) expect(html).toContain(value);
+  for (const value of ['实测 5 帧', '0.30 秒', '换防', 'A1', 'A2', 'D1', 'D2', '0.10s', '0.80s', '1.40s']) expect(html).toContain(value);
 });

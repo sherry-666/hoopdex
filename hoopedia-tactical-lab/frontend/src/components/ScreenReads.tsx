@@ -54,6 +54,10 @@ export function ScreenReads({ reads, diagnostics, tracks, lang, onJump }: Props)
           {r.coverage ? <span className="text-amber-200">{label(r.coverage)} · {r.duration?.toFixed(2)}s</span>
             : <span className="text-slate-400">{zh ? '防守待确认' : 'Unconfirmed'} · {r.reason && reasons[r.reason]?.[zh ? 0 : 1]}</span>}
         </header>
+        {!!r.contact_gap_s && <p className="mt-2 text-amber-200">
+          {zh ? `中间有遮挡 · 实测 ${r.contact_samples} 帧 · 两次观测间隔 ${r.contact_gap_s.toFixed(2)} 秒`
+            : `Occlusion · ${r.contact_samples} observed frames · ${r.contact_gap_s.toFixed(2)}s gap`}
+        </p>}
         <div className="my-2 flex flex-wrap gap-x-5 gap-y-1">
           {ids.map((id, i) => <span key={id} className="text-slate-200">
             <span className="mr-1 text-slate-400">{roles[i]}</span>{names.get(id) ?? id}

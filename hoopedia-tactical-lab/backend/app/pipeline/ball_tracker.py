@@ -15,6 +15,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from app.pipeline.ball_contact import supported_contacts
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
 from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights, _in_reach
@@ -436,6 +437,7 @@ def track_basketball_and_events(
     rim_flights = find_rim_flights(detections_by_ts, players_at_ts, offense_nums)
     observations: dict[float, Detection] = {}
     flight_ball = {t: det for f in rim_flights for t, det in f.path.items()}
+    contacts = supported_contacts(tracks, team_side_by_num, detections_by_ts) if has_native_basketball_detector else {}
 
     for ts, _fidx, frame, scale_to_orig in frames:
         dt = 0.1 if last_ts is None else max(0.01, ts - last_ts)
@@ -450,12 +452,16 @@ def track_basketball_and_events(
         # 1. Gather basketball detections (masking HUD strips, neon sneakers, & foot zones)
         #    For native basketball models, also allow high-arc airborne shots up to top 2% of frame.
         y_top_lim = hf_orig * (0.02 if has_native_basketball_detector else 0.06)
+        contact = contacts.get(ts)
+        if contact and (contact.track not in offense_nums or active_shot is not None):
+            contact = None
         det_balls = [
             d for d in detections_by_ts.get(ts, [])
             if d.label == "basketball"
             and (y_top_lim <= d.center[1] <= hf_orig * 0.85)
             and _is_basketball_colored_patch(frame, d.bbox, scale_to_orig, strict=not has_native_basketball_detector)
-            and not _is_in_player_sneaker_zone(d.center[0], d.center[1], frame_players)
+            and ((contact and d is contact.ball)
+                 or not _is_in_player_sneaker_zone(d.center[0], d.center[1], frame_players))
         ]
         # Keep moving orange candidates even when a low-score neural detection is present.
         orange_dets = [
@@ -588,6 +594,11 @@ def track_basketball_and_events(
                     ),
                 )[0]
 
+        # Confirmed moving contact beats a color blob or an extrapolation toward
+        # a bystander. It must still pass the color, HUD and rim gates above.
+        if (contact and any(d is contact.ball for d, *_ in valid_dets)
+                and last_handler_num in (None, contact.track)):
+            chosen = contact.ball
         chosen = flight_ball.get(ts, chosen)
         if chosen is not None:
             observations[ts] = chosen
@@ -845,7 +856,8 @@ def track_basketball_and_events(
                 bw, bh = max(14.0, bx2 - bx1), max(28.0, by2 - by1)
                 hx, hy = (bx1 + bx2) / 2.0, by1 + bh * 0.42
                 raw_dist = math.hypot((px - hx) / max(bw * 1.1, 28.0), (py - hy) / max(bh * 0.72, 36.0))
-                if raw_dist < 0.85:
+                at_contact = contact and contact.track == tnum and chosen is contact.ball
+                if raw_dist < 0.85 or at_contact:
                     cands.append((tnum, side, raw_dist, (pcx, pcy) if (pcx is not None and pcy is not None) else None, atag, asc))
 
             min_off_dist = min((c[2] for c in cands if c[1] == "offense"), default=99.0)
@@ -876,6 +888,8 @@ def track_basketball_and_events(
                     if raw_dist < 0.58:
                         raw_dist = max(0.0, raw_dist - 0.32)
                 eff_dist = raw_dist * weight
+                if contact and contact.track == tnum and chosen is contact.ball:
+                    eff_dist = -1.0
                 if eff_dist < best_score:
                     best_score = eff_dist
                     handler_num = tnum
@@ -921,7 +935,7 @@ def track_basketball_and_events(
                 px = round((bx1 + bx2) / 2.0, 2)
                 py = round(by1 + (by2 - by1) * 0.38, 2)
                 conf = max(conf, round(best_p[5] * 0.85, 4))
-                obs_state = "observed"
+                obs_state = "estimated"
                 # Anchor Kalman position to handler chest and zero runaway velocity
                 state = np.array([px, py, 0.0, 0.0], dtype=np.float64)
                 missed_gap = 0.0
@@ -1089,27 +1103,31 @@ def track_basketball_and_events(
                 last_handler_num = None
                 last_handler_hold_s = 0.0
 
-        # Hold last offensive ball-handler smoothly through brief (<=0.8s) body-occlusion while dribbling/posting up
-        if not shot_flight_active_this_frame and active_shot is None and handler_num is None and last_handler_num is not None and last_handler_hold_s < 0.8:
-            prev_p = next((p for p in frame_players if p[0] == last_handler_num and p[2] is not None and p[3] is not None), None)
-            if prev_p is not None and (chosen is None or obs_state != "observed"):
-                handler_num = last_handler_num
-                handler_court = (prev_p[2], prev_p[3])
-                obs_state = "interpolated"
-                conf = max(conf, 0.30)
-                # Keep Kalman anchored to held handler's chest so velocity never rockets into empty space
-                pbx1, pby1, pbx2, pby2 = prev_p[1]
-                px = round((pbx1 + pbx2) / 2.0, 2)
-                py = round(pby1 + (pby2 - pby1) * 0.42, 2)
-                state = np.array([px, py, 0.0, 0.0], dtype=np.float64)
+        # Age the last contact in wall time even if the player disappears or
+        # the Kalman prediction stays inside the same box. Neither is a touch.
+        if not shot_flight_active_this_frame and active_shot is None:
+            pose_support = handler_action is not None and obs_state == "estimated"
+            if handler_num is not None and (chosen is not None or pose_support):
+                last_handler_num = handler_num
+                last_handler_hold_s = 0.0
+            else:
                 last_handler_hold_s += dt
-        elif not shot_flight_active_this_frame and active_shot is None and handler_num is not None:
-            last_handler_num = handler_num
-            last_handler_hold_s = 0.0
+                if last_handler_hold_s >= 0.8:
+                    last_handler_num = handler_num = handler_court = None
+                elif handler_num is None and chosen is None and last_handler_num is not None:
+                    prev_p = next((p for p in frame_players if p[0] == last_handler_num
+                                   and p[2] is not None and p[3] is not None), None)
+                    if prev_p is not None:
+                        handler_num = last_handler_num
+                        handler_court = (prev_p[2], prev_p[3])
+                        obs_state = "interpolated"
+                        conf = max(conf, 0.30)
+                        x1, y1, x2, y2 = prev_p[1]
+                        px, py = round((x1 + x2) / 2, 2), round(y1 + (y2 - y1) * .42, 2)
+                        state = np.array([px, py, 0., 0.], dtype=np.float64)
         else:
-            last_handler_hold_s += dt
-            if last_handler_hold_s >= 0.8:
-                last_handler_num = None
+            last_handler_num = None
+            last_handler_hold_s = 0.0
 
         est_cx: float | None = None
         est_cy: float | None = None

@@ -347,7 +347,7 @@ def run_possession_detection_and_tracking(
         db,
         component="tracker",
         name="ByteTrack-Kalman-ReID",
-        version="1.1.0",
+        version="1.2.0",
         license_name="MIT (algorithm clean-room implementation)",
         config={"max_interp_gap_s": 1.2, "cielab_reid_gate": True},
     )
@@ -413,7 +413,10 @@ def run_possession_detection_and_tracking(
             possession.offensive_direction = direction
             restandardize(tracks, direction, court_standard)
     if "offensive_team_id" not in set_by_person:
-        evidence = offense_evidence(tracks, sides, detections_by_ts, possession.offensive_direction, court_standard)
+        evidence = offense_evidence(
+            tracks, sides, detections_by_ts, possession.offensive_direction, court_standard,
+            highlight=possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes,
+        )
         if abs(evidence) < MIN_EVIDENCE and not detector.has_native_basketball_classes:
             # Generic COCO often misses the ball. Require a moving candidate.
             evidence = offense_evidence(tracks, sides, moving_ball_candidates(frames),
@@ -1418,10 +1421,10 @@ def run_possession_tactical_analysis(
             db,
             component="tactical_rules",
             name="Hoopedia-Geometric-Rules",
-            version="1.1.0",
+            version="1.2.0",
             license_name="Project Internal (MIT)",
         )
-        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.1.0")
+        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.2.0")
 
     gemini_out: dict[str, Any] | None = None
     if use_gemini:

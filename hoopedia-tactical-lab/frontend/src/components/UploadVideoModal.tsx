@@ -30,6 +30,7 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
   const [season, setSeason] = useState('2025-26');
   const [homeAbbr, setHomeAbbr] = useState('DEN');
   const [homeName, setHomeName] = useState('Denver Nuggets');
+  const [useColors, setUseColors] = useState(false);
   const [homeColor, setHomeColor] = useState('#2563eb');
   const [awayAbbr, setAwayAbbr] = useState('LAL');
   const [awayName, setAwayName] = useState('Los Angeles Lakers');
@@ -59,10 +60,10 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
       fd.append('season', season);
       fd.append('home_team_abbr', homeAbbr);
       fd.append('home_team_name', homeName);
-      fd.append('home_jersey_color', homeColor);
+      if (useColors) fd.append('home_jersey_color', homeColor);
       fd.append('away_team_abbr', awayAbbr);
       fd.append('away_team_name', awayName);
-      fd.append('away_jersey_color', awayColor);
+      if (useColors) fd.append('away_jersey_color', awayColor);
       fd.append('court_standard', courtStandard);
       if (sourceType === 'HIGHLIGHTS' && autoProcess) fd.append('segment_highlights', 'true');
       if (bundle) fd.append('nba_bundle', bundle);
@@ -192,25 +193,29 @@ export const UploadVideoModal: React.FC<Props> = ({ onClose, onUploaded }) => {
                 setError('请使用 Hoopedia 导出的同一场比赛的 JSON，最大 4 MB。');
               }
             }} />
-            {bundle && <span className="block text-amber-300">已采用比赛名单，请核对赛季、日期和球衣颜色。</span>}
+            {bundle && <span className="block text-amber-300">已采用比赛名单，请核对赛季和日期。</span>}
           </label>
 
-          {/* Teams & Jersey Colors */}
+          <label className="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" checked={useColors} onChange={e => setUseColors(e.target.checked)} />
+            指定本场主客队球衣颜色
+          </label>
+          {!useColors && <p className="text-slate-400">按画面自动分队。未指定颜色时，不按球衣自动绑定主客队名单。</p>}
           <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-800 bg-slate-900/50 p-3 sm:grid-cols-2">
             <div className="space-y-2">
-              <div className="font-medium text-blue-300">主队 / 进攻方默认队</div>
+              <div className="font-medium text-blue-300">主队</div>
               <div className="flex gap-2">
                 <input disabled={!!bundle} value={homeAbbr} onChange={(e) => setHomeAbbr(e.target.value)} placeholder="DEN" className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
                 <input disabled={!!bundle} value={homeName} onChange={(e) => setHomeName(e.target.value)} placeholder="Team Name" className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
-                <input type="color" value={homeColor} onChange={(e) => setHomeColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent" title="主队球衣颜色" />
+                {useColors && <input type="color" value={homeColor} onChange={(e) => setHomeColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent" title="主队球衣颜色" />}
               </div>
             </div>
             <div className="space-y-2">
-              <div className="font-medium text-rose-300">客队 / 防守方默认队</div>
+              <div className="font-medium text-rose-300">客队</div>
               <div className="flex gap-2">
                 <input disabled={!!bundle} value={awayAbbr} onChange={(e) => setAwayAbbr(e.target.value)} placeholder="LAL" className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
                 <input disabled={!!bundle} value={awayName} onChange={(e) => setAwayName(e.target.value)} placeholder="Team Name" className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
-                <input type="color" value={awayColor} onChange={(e) => setAwayColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent" title="客队球衣颜色" />
+                {useColors && <input type="color" value={awayColor} onChange={(e) => setAwayColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent" title="客队球衣颜色" />}
               </div>
             </div>
           </div>
