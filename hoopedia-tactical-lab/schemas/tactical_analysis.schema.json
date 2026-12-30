@@ -36,6 +36,44 @@
         "proximity_frames": {"type": "integer", "minimum": 0}
       }
     },
+    "formation_analysis": {
+      "type": "object",
+      "required": ["source", "duration", "windows", "reasons", "checks"],
+      "properties": {
+        "source": {"const": "local_geometry_v1"},
+        "duration": {"type": "number", "minimum": 0},
+        "reasons": {"type": "object", "additionalProperties": {"type": "string"}},
+        "checks": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "label", "start_time", "end_time", "duration", "snapshot", "players", "confidence", "evidence"],
+            "properties": {
+              "side": {"enum": ["offense", "defense"]},
+              "label": {"enum": ["Five-Out", "Four-Out One-In", "Horns", "Double High", "Low Post", "Elbow Hub", "Transition", "Man-to-Man", "2-3 Zone", "3-2 Zone", "Box-and-One"]},
+              "start_time": {"type": "number"},
+              "end_time": {"type": "number"},
+              "duration": {"type": "number", "exclusiveMinimum": 0},
+              "snapshot": {"type": "number"},
+              "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+              "evidence": {"type": "object", "additionalProperties": {"type": "number"}},
+              "players": {
+                "type": "array", "minItems": 3, "maxItems": 5,
+                "items": {
+                  "type": "object", "required": ["track_id", "role", "x", "y", "on_ball"],
+                  "properties": {
+                    "track_id": {"type": "string"}, "role": {"type": "string"}, "on_ball": {"type": "boolean"},
+                    "x": {"type": "number", "minimum": 0, "maximum": 94},
+                    "y": {"type": "number", "minimum": 0, "maximum": 50}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "screen_reads": {"type": "array", "items": {"$ref": "#/$defs/screen_read"}},
     "offense": {
       "type": "object",

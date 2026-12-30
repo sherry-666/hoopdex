@@ -240,7 +240,37 @@ export interface ScreenRead {
   duration?: number;
 }
 
+export interface FormationWindow {
+  side: 'offense' | 'defense';
+  label: string;
+  start_time: number;
+  end_time: number;
+  duration: number;
+  snapshot: number;
+  confidence: number;
+  evidence: Record<string, number>;
+  players: { track_id: string; role: string; x: number; y: number; on_ball: boolean }[];
+}
+
+export interface FormationAnalysis {
+  source: 'local_geometry_v1';
+  duration: number;
+  windows: FormationWindow[];
+  reasons: Partial<Record<FormationWindow['side'], string>>;
+  checks: Record<FormationWindow['side'], number>;
+}
+
+export interface FormationSummary {
+  analyzed: number;
+  unknown: number;
+  seconds: number;
+  unknown_seconds: number;
+  coverage: number | null;
+  labels: { label: string; windows: number; possessions: number; seconds: number }[];
+}
+
 export interface TacticalStructured {
+  formation_analysis?: FormationAnalysis;
   screen_reads?: ScreenRead[];
   screen_diagnostics?: ScreenDiagnostics;
   possession_id: string;

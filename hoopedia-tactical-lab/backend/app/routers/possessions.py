@@ -412,7 +412,8 @@ def review_possession(possession_id: str, body: ReviewPossessionRequest, db: Ses
     diff: dict[str, Any] = {}
     base_structured = dict(active.structured_json) if (active and active.structured_json) else {}
     if body.structured_override:
-        base_structured.update(body.structured_override)
+        # Keep local replay evidence tied to the effective tracks.
+        base_structured.update({k: v for k, v in body.structured_override.items() if k != "formation_analysis"})
 
     # Apply granular tactical overrides cleanly into a new human-reviewed version
     off = dict(base_structured.get("offense") or {})

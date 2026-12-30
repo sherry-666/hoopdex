@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.pipeline.formations import formation_summary
 from app.models import (
     DefensiveAction,
     Game,
@@ -187,6 +188,10 @@ def compute_team_tactical_dna(db: Session, team_id: str) -> dict[str, Any]:
         },
         "offensive_sample": off_sample,
         "defensive_sample": def_sample,
+        "formation_analysis": {
+            "offense": formation_summary((t.structured_json.get("formation_analysis") for t in off_tactics), "offense"),
+            "defense": formation_summary((t.structured_json.get("formation_analysis") for t in def_tactics), "defense"),
+        },
         "offensive_dna": {
             "recognition_coverage": off_coverage,
             "unknown_count": off_unknown_count,
