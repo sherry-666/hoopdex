@@ -103,10 +103,12 @@ def test_unlinked_highlight_can_split_on_corner_scoreboard(tmp_path, monkeypatch
             return ScorebugReading()
         i = next(readings)
         seconds = 150 - int(i * 1.5) - (30 if i >= 10 else 0)
-        return ScorebugReading(quarter_int=2, clock_seconds=seconds, game_clock=str(seconds), has_scorebug=True)
+        return ScorebugReading(quarter_int=2, clock_seconds=seconds, game_clock=str(seconds), has_scorebug=True,
+                               score=f"CHI {10 if i < 4 else 20} - ATL 12", score_left=1, score_right=12)
 
     monkeypatch.setattr(ocr_identity, "_get_rapidocr", lambda: object())
     monkeypatch.setattr(scene_detector, "parse_broadcast_scorebug", parse)
     segments = scene_detector.detect_scenes_and_possessions(path, highlight=True, sample_fps=2)
     assert len(segments) == 2
     assert segments[1].start_time == pytest.approx(15, abs=1.5)
+    assert all(s.score is None and s.score_home is None and s.score_away is None for s in segments)

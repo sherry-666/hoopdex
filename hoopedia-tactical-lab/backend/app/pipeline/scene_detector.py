@@ -461,14 +461,14 @@ def detect_scenes_and_possessions(
         hud: ScorebugReading | None = s["hud"]
         continuous_clock = False
         if hud is not None:
-            sc_tup = _parse_score_tuple(hud.score)
+            sc_tup = None if corner else _parse_score_tuple(hud.score)
             if sc_tup is not None:
                 if last_score_tup is not None and sc_tup[0] == last_score_tup[0] and sc_tup[2] == last_score_tup[2]:
                     d1 = sc_tup[1] - last_score_tup[1]
                     d2 = sc_tup[3] - last_score_tup[3]
                     # Only split on monotonic score increase (avoids OCR glitch splits)
                     # A normal basket within a highlight is not itself a splice.
-                    if d1 >= 0 and d2 >= 0 and (3 if highlight_teams or corner else 0) < d1 + d2 <= 25:
+                    if d1 >= 0 and d2 >= 0 and (3 if highlight_teams else 0) < d1 + d2 <= 25:
                         is_broadcast_jump = True
                 last_score_tup = sc_tup
             if hud.clock_seconds is not None:
@@ -533,7 +533,9 @@ def detect_scenes_and_possessions(
         seg_quarter = next((h.quarter for h in seg_huds if h.quarter), None)
         seg_quarter_int = next((h.quarter_int for h in seg_huds if h.quarter_int is not None), None)
         seg_clock = next((h.game_clock for h in seg_huds if h.game_clock), None)
-        hud_with_score = next((h for h in seg_huds if h.score), None)
+        # A stacked, unlinked HUD can put fouls or timeouts beside the
+        # team abbreviation. Its clock is usable, its score order is not.
+        hud_with_score = None if corner else next((h for h in seg_huds if h.score), None)
         seg_score = hud_with_score.score if hud_with_score else None
         seg_score_away = hud_with_score.score_left if hud_with_score else None
         seg_score_home = hud_with_score.score_right if hud_with_score else None
