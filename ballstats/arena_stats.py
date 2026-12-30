@@ -1,4 +1,5 @@
 """Pregame features. Keep all cutoffs relative to game day, including for historical simulations."""
+import datetime as dt
 import logging
 from collections import Counter, defaultdict
 from statistics import mean
@@ -159,7 +160,8 @@ def lineup_changes(box, rotation, left, date):
                 new=new, missed=[p["name"] for p in absent if p["name"] not in new])
 
 
-def team_stats(conn, season, team, day, injuries, cutoff=None):
+def box_rows(conn, season, team, day):
+    """The player boxes, both sides, of the team's regular-season games before `day`, oldest first."""
     cur = conn.execute("""
         SELECT g.game_id, g.game_date, g.team=%(team)s AS mine, g.player_id, coalesce(p.name,
             (SELECT max(s.name) FROM feat.player_stats s WHERE s.player_id=g.player_id)) AS name,
@@ -171,7 +173,80 @@ def team_stats(conn, season, team, day, injuries, cutoff=None):
         ORDER BY g.game_date, g.game_id, g.player_id
         """, dict(team=team, season=season, day=day))
     keys = [c.name for c in cur.description]
-    rows = names.fill(conn, [dict(zip(keys, row)) for row in cur])
+    return names.fill(conn, [dict(zip(keys, row)) for row in cur])
+
+
+def lineup_history(rows, rotation, left, joined, day, second_night):
+    """Who played the games behind a team's season and last-10 numbers, where that differs from the players it has for the
+    game on `day`, and who sits on second nights. Facts only: a net rating worked out from the games with a similar lineup
+    predicted this season's results no better than the plain one. rows: box_rows; rotation: the brief's players; left,
+    joined: opportunity.moves; second_night: the team played the day before, whose boxes may not be in yet. Returns the
+    `lines`, the `names` in them and the `gap`: how far the lineup is from the usual one."""
+    dates, played, minutes, label = {}, defaultdict(set), Counter(), {}
+    for r in rows:
+        if r["mine"]:
+            dates[r["game_id"]] = r["game_date"]
+            if (r["min"] or 0) > 0:
+                played[r["player_id"]].add(r["game_id"])
+                minutes[r["player_id"]] += r["min"]
+                label[r["player_id"]] = r["name"]
+    games = list(dates)
+    out = dict(lines=[], names=[], gap=0)
+    if len(games) < 5:
+        return out
+    count = lambda pid: f"{len(played[pid])}/{len(played[pid] & set(games[-10:]))}"
+    groups, regulars = defaultdict(list), [p for p in rotation if p["min"] >= REGULAR_MIN]
+    for p in regulars:
+        pid, status, share = p["player_id"], (p["status"] or "").lower(), len(played[p["player_id"]])/len(games)
+        if status in opportunity.OUT or status == "doubtful":
+            group, off = status, share
+        elif status in opportunity.UNCERTAIN:
+            group, off = "uncertain", share/2
+        elif share <= .7:
+            group, off = "joined during the season" if pid in joined else "available now, missed many of them", 1-share
+        else:
+            continue
+        groups[group].append(f"{p['name']} {count(pid)}")
+        out["names"].append(p["name"])
+        out["gap"] += off*p["min"]
+    for pid in sorted(left, key=lambda pid: -minutes[pid]):
+        n = len(played[pid])
+        if n >= 3 and minutes[pid]/n >= REGULAR_MIN and label[pid]:
+            groups["no longer on the team"].append(f"{label[pid]} {count(pid)} ({minutes[pid]/n:.0f} MPG)")
+            out["names"].append(label[pid])
+            out["gap"] += minutes[pid]/len(games)
+    if groups:
+        out["lines"].append(f"Games played of the {len(games)} behind the season numbers/of the last {min(10, len(games))}: "
+                            + "; ".join(f"{group}: {', '.join(who)}" for group, who in groups.items()))
+    nights = defaultdict(set)
+    for gid, date in dates.items():
+        nights[date].add(gid)
+    one = dt.timedelta(days=1)
+    if not second_night:
+        return out
+    on = lambda pid, date: bool(played[pid] & nights[date])
+    sat, rested = [], []
+    for p in rotation:
+        pid = p["player_id"]
+        if p["min"] < 10 or (p["status"] or "").lower() in opportunity.OUT:   # a big man off the bench rests too
+            continue
+        seconds = [on(pid, d) for d in nights if d-one in nights and on(pid, d-one)]
+        if len(seconds) >= 2 and not all(seconds):
+            sat.append(f"{p['name']} {sum(seconds)} of {len(seconds)}")
+            out["names"].append(p["name"])
+        if day-one in nights and not on(pid, day-one):
+            rested.append(p["name"])
+            out["names"].append(p["name"])
+    if sat:
+        out["lines"].append("Second nights of back-to-backs played after playing the first (a miss can be rest or injury): "
+                            + ", ".join(sat) + "; the others missed none, or had fewer than two")
+    if rested:
+        out["lines"].append("Did not play last night: " + ", ".join(rested))
+    return out
+
+
+def team_stats(conn, season, team, day, injuries, cutoff=None):
+    rows = box_rows(conn, season, team, day)
     left, joined, elsewhere = set(), {}, defaultdict(list)
     try:
         with conn.transaction():

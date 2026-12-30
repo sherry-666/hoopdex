@@ -14,7 +14,7 @@ from ballstats import ai_arena as arena
 CAP = 3.0
 
 
-def prompts(brief):
+def prompts(brief, hide_history=False):
     b = deepcopy(brief)
     aliases, reverse = {}, {}
     for side, code in [('away', 'TMA'), ('home', 'TMB')]:
@@ -38,6 +38,7 @@ def prompts(brief):
         for g in b.get('head_to_head', []):
             names += sum(((g.get('changes') or {}).get(t['team']) or {}).values(), [])
         names += t.get('context_names', [])
+        names += (t.get('history') or {}).get('names', [])
         ids = {}
         for name in names:
             if not name or name == '?':
@@ -46,6 +47,9 @@ def prompts(brief):
             tag = ids.setdefault(key, f'{code[-1]}{len(ids)+1:02d}')
             aliases[name] = tag
             reverse.setdefault(tag, name)
+    if hide_history:    # what_if.py: the brief without these lines, with the same labels as the one with them
+        for side in ('away', 'home'):
+            b[side].pop('history', None)
     named = arena.render_prompt(b)
     pattern = r'(?<![a-zA-Z0-9])(?:' + '|'.join(map(re.escape, sorted(aliases, key=len, reverse=True))) + r')(?![a-zA-Z0-9])'
     blind = re.sub(pattern, lambda m: aliases[m[0]], named)

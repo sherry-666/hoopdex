@@ -357,6 +357,7 @@ def render_prompt(b: dict) -> str:
                                  + " | " + values(stats.get(k) for k in ("fg3_pct", "opp_fg3_pct")))
             if t.get("three_luck") is not None:
                 lines.append(f"Last-10 net due to threes above/below season rates (own and opponents'): {t['three_luck']:+.1f} per 100")
+        lines.extend((t.get("history") or {}).get("lines", []))
         lines.extend(t.get("context", []))
         lines.append("Projected starters (estimated from last 5 team games, unconfirmed): " + (", ".join(t["projected"]) or "-"))
         for p in t["rotation"]:
@@ -395,6 +396,8 @@ def render_prompt(b: dict) -> str:
         h2h += (". In brackets: differences from the players listed above. "
                 "A result with another lineup says less about this game.")
     pairs = "; ".join(values(pair) for pair in b["matchups"]) or "unavailable"
+    note = ("Season, last-10 and on/off numbers come from the players who took part then, not necessarily from tonight's.\n"
+            if any((b[k].get("history") or {}).get("lines") for k in ("home", "away")) else "")
     return (f"NBA {'playoff' if b['playoffs'] else 'regular-season'} game, {b['date']} (US Eastern), season {b['season']}.\n"
             # Keep the rules in the frozen message so retries of older versions remain identical.
             "Use only this pregame brief for current teams, rosters, roles, player strength, form and availability. "
@@ -412,6 +415,7 @@ def render_prompt(b: dict) -> str:
             f"Head-to-head this season: {h2h}\n"
             f"Tracked pairs of these players, season/scorer/defender/partial possessions/points/FG/3P: {pairs}\n"
             + arena_stats.THREES_NOTE
+            + note
             + "Compare each offense with opposite defense, including shot zones. Consider a win path for each team. "
             "Treat DNP, workload, tracked matchups, on/off and small samples as descriptive. Avoid double counting correlated stats. "
             "Who wins? Weigh key matchups, style, injuries, efficiency, form and schedule. Reply only with JSON:\n"

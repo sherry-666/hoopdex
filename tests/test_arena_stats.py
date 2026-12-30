@@ -69,6 +69,46 @@ class ArenaStatsTests(unittest.TestCase):
         self.assertEqual(conn.execute.call_args.args[1][:3], (stats.REGULAR_MIN, "2026-27", day))
 
 
+class LineupHistoryTests(unittest.TestCase):
+    day = dt.date(2026, 12, 21)
+
+    def history(self, rotation, left=(), joined=(), skip=lambda pid, n: False, day=None, second_night=False):
+        # Twelve games on Dec 1, 2, 5, 6, 9, 10 ... : six back-to-backs.
+        dates = [dt.date(2026, 12, 1+4*(n//2)+n % 2) for n in range(12)]
+        rows = [dict(game_id=str(n), game_date=d, mine=True, player_id=pid, name=f"P{pid}", min=None if skip(pid, n) else 30)
+                for n, d in enumerate(dates) for pid in range(1, 6)]
+        return stats.lineup_history(rows, rotation, left, joined, day or self.day, second_night)
+
+    def player(self, pid, status=None, minutes=30):
+        return dict(player_id=pid, name=f"P{pid}", status=status, min=minutes)
+
+    def test_usual_lineup_says_nothing(self):
+        got = self.history([self.player(1), self.player(2)], day=dt.date(2026, 12, 25))
+        self.assertEqual(got, dict(lines=[], names=[], gap=0))
+
+    def test_who_played_then_and_not_now(self):
+        got = self.history([self.player(1, "Out"), self.player(2, "Questionable"), self.player(3), self.player(4), self.player(6, "Out", 9)],
+                           left={5}, joined={4}, skip=lambda pid, n: pid in (3, 4) and n < 9, day=dt.date(2026, 12, 25))
+        self.assertEqual(got["lines"], ["Games played of the 12 behind the season numbers/of the last 10: out: P1 12/10; uncertain: P2 12/10; "
+                                        "available now, missed many of them: P3 3/3; joined during the season: P4 3/3; "
+                                        "no longer on the team: P5 12/10 (30 MPG)"])
+        self.assertEqual(got["names"], ["P1", "P2", "P3", "P4", "P5"])
+
+    def test_second_nights(self):
+        # P1 sits every second night, P2 missed whole back-to-backs (injured), P3 is out anyway, P4 always plays.
+        skip = lambda pid, n: pid == 1 and n % 2 == 1 or pid == 2 and n < 2 or pid == 3 and n % 2 == 1
+        rotation = [self.player(1, minutes=12), self.player(2), self.player(3, "Out"), self.player(4)]
+        got = self.history(rotation, skip=skip, day=dt.date(2026, 12, 23), second_night=True)["lines"][1:]
+        self.assertEqual(len(got), 2)
+        self.assertIn("after playing the first (a miss can be rest or injury): P1 0 of 6; the others", got[0])
+        self.assertEqual(got[1], "Did not play last night: P1")
+        # Yesterday's boxes are missing: his record still counts, who played last night is unknown.
+        late = self.history(rotation, skip=skip, day=dt.date(2026, 12, 24), second_night=True)["lines"][1:]
+        self.assertEqual(late, got[:1])
+        # The game after a day off: nothing about second nights.
+        self.assertFalse(any("Second" in x for x in self.history(rotation, skip=skip, day=dt.date(2026, 12, 25))["lines"]))
+
+
 class TradeTests(unittest.TestCase):
     def test_left_and_joined(self):
         day = dt.date(2026, 12, 1)
