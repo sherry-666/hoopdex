@@ -99,3 +99,17 @@ def test_wrong_team_prefix_requires_unique_box_and_matching_vote(ambiguous):
         assert host.points[3].observation_state == "observed"
         assert a.points[8].observation_state == "interpolated"
         assert a.points[-1].timestamp == 1.6
+
+
+@pytest.mark.parametrize("direction", ["left", "right", "unknown"])
+def test_uncalibrated_cutaway_preserves_null_court_positions(direction):
+    from app.pipeline.effective_tracks import effective_tracks
+
+    raw = pd.DataFrame({"track_id": ["a", "a"], "timestamp": [0., .2],
+                        "court_x": [None, None], "court_y": [None, None]})
+    df = effective_tracks(raw, {"a": {}}, [], set(), [], direction, "NBA", 0., .4)
+    assert len(df) == 2
+    for column in ("court_x", "court_y", "std_court_x", "std_court_y"):
+        assert pd.api.types.is_numeric_dtype(df[column])
+        assert df[column].isna().all()
+    assert raw.court_x.iloc[0] is None

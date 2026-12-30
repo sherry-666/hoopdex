@@ -66,7 +66,9 @@ def effective_tracks(
             edited.add(tid)
     spec = COURT_SPECS.get(standard.upper(), COURT_SPECS["NBA"])
     for axis, dimension in (("x", "length"), ("y", "width")):
-        values = df["court_" + axis]
+        # Parquet can return an all-null column as object for uncalibrated
+        # cutaways. Keep positions missing while allowing numeric projection.
+        values = df["court_" + axis] = pd.to_numeric(df["court_" + axis])
         df["std_court_" + axis] = (spec[dimension] - values if direction == "left" else values).round(3)
     for tid in edited:
         g = df[df.track_id == tid]
