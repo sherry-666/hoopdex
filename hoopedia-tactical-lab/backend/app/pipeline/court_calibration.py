@@ -747,6 +747,18 @@ def transfer_calibration_via_sift(
     )
 
 
+def _pale_maple(roi: np.ndarray) -> np.ndarray | None:
+    """Pink-tinted light hardwood straddles the HSV hue wraparound.
+
+    Require a broad band of pale floor. A red jersey or a small patch of
+    skin near the camera should not make a cutaway look like a wide shot.
+    """
+    pale = cv2.bitwise_or(cv2.inRange(roi, (0, 10, 145), (7, 90, 255)),
+                          cv2.inRange(roi, (170, 10, 145), (179, 90, 255)))
+    wide = np.count_nonzero(pale, axis=1) > .38 * roi.shape[1]
+    return pale if np.count_nonzero(wide) > .10 * roi.shape[0] else None
+
+
 def estimate_court_visibility_ratio(frame: np.ndarray) -> float:
     """Estimate fraction of active broadcast band showing court floor (hardwood or painted key)."""
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
@@ -760,6 +772,10 @@ def estimate_court_visibility_ratio(frame: np.ndarray) -> float:
     # Also recognize brightly painted NBA/FIBA keys inside the central floor band (yellow/blue/red/green)
     paint_mask = cv2.inRange(roi, np.array([15, 110, 120]), np.array([36, 255, 255]))
     floor_mask = cv2.bitwise_or(wood_mask, paint_mask)
+    if np.count_nonzero(floor_mask) < .17 * floor_mask.size:
+        pale = _pale_maple(roi)
+        if pale is not None:
+            floor_mask = cv2.bitwise_or(floor_mask, pale)
     floor_ratio = float(np.count_nonzero(floor_mask)) / max(1, floor_mask.size)
     return round(min(1.0, floor_ratio * 1.30), 4)
 
@@ -1062,8 +1078,14 @@ def _attempt_painted_key_calibration(
     # like MSG under bright arena lights where S can dip to 5-10, while excluding warm wood from chromatic paint bands).
     wood = cv2.inRange(hsv, np.array([5, 5, 105]), np.array([34, 152, 252]))
     wood = cv2.bitwise_and(wood, roi)
+    pale = _pale_maple(cv2.bitwise_and(hsv, hsv, mask=roi))
+    if pale is not None:
+        wood = cv2.bitwise_or(wood, pale)
     wood_closed = cv2.morphologyEx(wood, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15)))
     not_wood = cv2.bitwise_not(cv2.inRange(hsv, np.array([6, 8, 80]), np.array([32, 142, 255])))
+
+    if pale is not None:
+        not_wood[pale != 0] = 0
 
     # Bright white court line mask (baseline / sidelines) used to separate same-color painted keys from same-color
     # baseline aprons (e.g., MSG Blue+Blue, TD Garden Green+Green, Chase Center Yellow+Yellow).
@@ -1308,7 +1330,7 @@ def _attempt_painted_key_calibration(
             return None
 
     res.confidence = round(min(0.90, max(0.70, 0.58 + 0.35 * score)), 4)
-    res.method_version = "opencv-painted-key-v3"
+    res.method_version = "opencv-painted-key-pale-v1" if pale is not None else "opencv-painted-key-v3"
     res.image_points = [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in quad]
     res.court_points = crt_pts
     res.landmark_ids = lm_ids

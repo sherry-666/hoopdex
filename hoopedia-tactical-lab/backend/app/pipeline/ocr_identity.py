@@ -223,3 +223,78 @@ def propose_player_identity(
         confidence=0.2,
         ocr_votes=votes,
     )
+
+
+def match_unassigned_rosters(rows, rosters, home, away, *, clusters=None) -> None:
+    """Name OCR candidates within this clip when jersey colors are unknown.
+
+    A number unique to one roster votes for the orientation of the two
+    clusters. Require independent, simultaneous evidence for both sides.
+    Never carry this inference to another possession or to the lineup.
+    """
+    if not home or not away or home == away:
+        return
+    by_team = {}
+    for team in (home, away):
+        numbers = defaultdict(list)
+        for player in rosters.get(team, []):
+            jersey = _norm_jersey(player.get("jersey_number"))
+            if jersey and player.get("player_id"):
+                numbers[jersey].append(player)
+        if len(numbers) < 5:
+            return
+        by_team[team] = numbers
+
+    candidates = []
+    anchors = []
+    for ident, track in rows:
+        # Before possession is known the classifier's two labels are
+        # arbitrary uniform groups. Do not turn them into offensive roles.
+        group = clusters.get(track.track_num) if clusters is not None else track.team_side
+        if group not in ("offense", "defense"):
+            continue
+        if ident.is_confirmed or track.team_id or ident.team_id or ident.player_id:
+            return
+        if ident.source != "ocr" or not ident.jersey_number:
+            continue
+        number = _norm_jersey(ident.jersey_number)
+        votes = ident.ocr_votes_json or {}
+        support = votes.get(ident.jersey_number, 0)
+        if support < 3 or support < 0.75 * sum(votes.values()):
+            continue
+        owners = [team for team, roster in by_team.items() if number in roster]
+        if not owners:
+            continue
+        candidates.append((ident, track, number, group))
+        if len(owners) == 1 and len(by_team[owners[0]][number]) == 1:
+            anchors.append((track, group, owners[0]))
+
+    teams = {group: team for _, group, team in anchors}
+    if len(set(teams.values())) != 2 or any(teams[group] != team for _, group, team in anchors):
+        return
+
+    # Require simultaneous anchors from opposite groups. Never fill a
+    # name from a different stint, even if the uniform color matches.
+    windows = [
+        (max(a.start_time, b.start_time), min(a.end_time, b.end_time))
+        for a, group_a, _ in anchors if group_a == "offense"
+        for b, group_b, _ in anchors if group_b == "defense"
+    ]
+    for ident, track, number, group in candidates:
+        if not any(min(end, track.end_time) - max(start, track.start_time) >= 0.4
+                   for start, end in windows):
+            continue
+        if any(other is not track and g == group and n == number
+               and min(track.end_time, other.end_time) - max(track.start_time, other.start_time) > 0.3
+               for _, other, n, g in candidates):
+            continue
+        team = teams[group]
+        matches = by_team[team].get(number, [])
+        if len(matches) != 1:
+            continue
+        player = matches[0]
+        ident.display_name = player["full_name"]
+        ident.player_id = player["player_id"]
+        # Save only an unconfirmed OCR suggestion. A track's team is
+        # authoritative for manual edits and reruns, so leave it alone.
+        ident.team_id = team

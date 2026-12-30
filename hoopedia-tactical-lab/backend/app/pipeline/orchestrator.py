@@ -60,7 +60,7 @@ from app.pipeline.exporter import render_board_keyframes_for_ai
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
 from app.pipeline.jersey_numbers import read_numbers, undo_swaps
-from app.pipeline.ocr_identity import _get_rapidocr, propose_player_identity
+from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
 from app.pipeline.possession_context import (
     CONTEXT_CORRECTION,
     MIN_EVIDENCE,
@@ -233,16 +233,27 @@ def run_possession_detection_and_tracking(
         # Run fast OpenCV/RF-DETR auto-calibration first; verify rim ground-projection on surviving painted-key hits
         det_rim = get_detector(mode=mode)
         cand_results: list[tuple[int, float, int, float, Any]] = []
-        for ki in kf_idxs:
+        # If a player hid a corner at every keyframe, try the intervening
+        # frames once. Require independent rim support on these extra probes.
+        extra = [(i + j) // 2 for i, j in zip(kf_idxs, kf_idxs[1:]) if j > i + 1]
+        for ki in kf_idxs + extra:
+            retry = ki not in kf_idxs
+            if retry and (cand_results or not det_rim.has_native_basketball_classes):
+                break
             kf_ts, kf_idx, kf_frame, kf_scale = frames[ki]
             auto_res = attempt_auto_court_calibration(kf_frame, court_standard=court_standard, rim_bbox=None)
             if auto_res and auto_res.is_valid:
-                if auto_res.method_version == "opencv-painted-key-v3" and det_rim.has_native_basketball_classes:
+                painted = auto_res.method_version.startswith("opencv-painted-key-")
+                if retry and not painted:
+                    continue
+                if painted and det_rim.has_native_basketball_classes:
                     rdets = [d for d in det_rim.detect(kf_frame, scale_to_orig=1.0) if d.label == "rim" and d.score >= 0.40]
+                    if not rdets and (retry or auto_res.method_version == "opencv-painted-key-pale-v1"):
+                        continue
                     if rdets:
                         rim_box = max(rdets, key=lambda d: d.score).bbox
                         verified = attempt_auto_court_calibration(kf_frame, court_standard=court_standard, rim_bbox=rim_box)
-                        if not (verified and verified.is_valid):
+                        if not (verified and verified.is_valid and verified.method_version.startswith("opencv-painted-key-")):
                             continue
                         auto_res = verified
                 cand_results.append((ki, kf_ts, kf_idx, kf_scale, auto_res))
@@ -594,6 +605,15 @@ def run_possession_detection_and_tracking(
             for key in keys:
                 claimed.setdefault(key, []).append(pt)
         db.add(ident)
+
+    if (run_ocr and game and not colors_known
+            and not possession.offensive_team_id and not possession.defensive_team_id
+            and not {"offensive_team_id", "defensive_team_id"}.intersection(set_by_person)):
+        match_unassigned_rosters(
+            [(identity, player) for identity, player, _, _ in pending_id_rows],
+            roster_by_team, game.home_team_id, game.away_team_id,
+            clusters={num: assignment.team_side for num, assignment in team_map.items()},
+        )
 
     kept_tracks = [t for t in tracks if t.track_num in track_id_map]
     parquet_path = settings.data_dir / "tracks" / f"{possession.id}.parquet"
@@ -1553,6 +1573,7 @@ def _execute_video_job(job_id: str, video_id: str, params: dict[str, Any]) -> No
                     nba = (video.metadata_json or {}).get("nba")
                     segs = detect_scenes_and_possessions(
                         source_path, start_time=start_t, end_time=end_t,
+                        highlight=video.source_type == "HIGHLIGHTS",
                         highlight_teams=nba["teams"] if nba and video.source_type == "HIGHLIGHTS" else None,
                     )
                     if not any(seg.category != "dead_ball" for seg in segs):
