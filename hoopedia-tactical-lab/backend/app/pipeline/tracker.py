@@ -215,6 +215,19 @@ def _other_team(a: int | None, b: int | None) -> bool:
     return a is not None and b is not None and a != b
 
 
+def _optional_matches(cost: np.ndarray) -> list[tuple[int, int]]:
+    """Match by margin below the rejection threshold, allowing each track to coast.
+
+    A mandatory assignment can sacrifice a good match to a second, invalid
+    pairing that gets discarded afterwards. Zero-cost dummy columns keep
+    rejected pairs out of the optimization in both detection passes.
+    """
+    rows, cols = linear_sum_assignment(
+        np.column_stack((cost, np.zeros((len(cost), len(cost)))))
+    )
+    return [(int(i), int(j)) for i, j in zip(rows, cols) if j < cost.shape[1] and cost[i, j] < 0]
+
+
 class ByteTrackReID:
     """Two-stage ByteTrack + CIELAB/HSV Appearance Re-ID multi-object player tracker."""
 
@@ -347,20 +360,17 @@ class ByteTrackReID:
                     if (iou > 0.10 or foot_dist < max_fdist) and (iou > 0.18 or h_ratio >= 0.55):
                         age_pen = 0.06 * min(1.0, tr.missed_seconds)
                         c = 0.34 * (1.0 - iou) + 0.36 * app_c + 0.30 * min(1.2, foot_dist) + age_pen
-                        cost[ti, di] = c
-            row_ind, col_ind = linear_sum_assignment(cost)
-            for r, c in zip(row_ind, col_ind):
+                        limit = 0.76 if tr.missed_seconds > 0.25 and delta_e < 40.0 else 0.68
+                        cost[ti, di] = c - limit
+            for r, c in _optional_matches(cost):
                 tr_r = self.active[r]
-                _ac, de_rc = _appearance_cost(tr_r.appearance, tr_r.jersey_lab, high_feats_labs[c][0], high_feats_labs[c][1])
-                limit = 0.76 if (tr_r.missed_seconds > 0.25 and de_rc < 40.0) else 0.68
-                if cost[r, c] < limit:
-                    matched_track_idxs.add(int(r))
-                    matched_high_idxs.add(int(c))
-                    feat, lab = high_feats_labs[c]
-                    self._apply_match(
-                        tr_r, high_dets[c], feat, lab, high_isolated[c], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, high_teams[c]
-                    )
-                    matched_this_frame.append((high_dets[c].bbox, tr_r.jersey_lab, tr_r.team))
+                matched_track_idxs.add(int(r))
+                matched_high_idxs.add(int(c))
+                feat, lab = high_feats_labs[c]
+                self._apply_match(
+                    tr_r, high_dets[c], feat, lab, high_isolated[c], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, high_teams[c]
+                )
+                matched_this_frame.append((high_dets[c].bbox, tr_r.jersey_lab, tr_r.team))
 
         # Stage 2 (ByteTrack): Match remaining tracks to low-confidence occluded detections via IoU + Re-ID + proximity
         unmatched_tracks = [i for i in range(len(self.active)) if i not in matched_track_idxs]
@@ -384,20 +394,17 @@ class ByteTrackReID:
                         continue
                     foot_dist = math.hypot(det.foot_point[0] - p_foot[0], det.foot_point[1] - p_foot[1]) / p_h
                     if iou > 0.14 or (foot_dist < max_fdist2 and delta_e < 62.0):
-                        cost2[ui, di] = 0.36 * (1.0 - iou) + 0.36 * app_c + 0.28 * min(1.2, foot_dist)
-            r2, c2 = linear_sum_assignment(cost2)
-            for ui, di in zip(r2, c2):
+                        limit = 0.76 if tr.missed_seconds > 0.25 and delta_e < 42.0 else 0.68
+                        cost2[ui, di] = 0.36 * (1.0 - iou) + 0.36 * app_c + 0.28 * min(1.2, foot_dist) - limit
+            for ui, di in _optional_matches(cost2):
                 ti = unmatched_tracks[ui]
                 tr_t = self.active[ti]
-                _ac2, de_t = _appearance_cost(tr_t.appearance, tr_t.jersey_lab, low_feats_labs[di][0], low_feats_labs[di][1])
-                limit2 = 0.76 if (tr_t.missed_seconds > 0.25 and de_t < 42.0) else 0.68
-                if cost2[ui, di] < limit2:
-                    matched_track_idxs.add(ti)
-                    feat, lab = low_feats_labs[di]
-                    self._apply_match(
-                        tr_t, low_dets[di], feat, lab, low_isolated[di], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, low_teams[di]
-                    )
-                    matched_this_frame.append((low_dets[di].bbox, tr_t.jersey_lab, tr_t.team))
+                matched_track_idxs.add(ti)
+                feat, lab = low_feats_labs[di]
+                self._apply_match(
+                    tr_t, low_dets[di], feat, lab, low_isolated[di], timestamp, frame_index, frame, scale_to_orig, number_dets, all_person_boxes, low_teams[di]
+                )
+                matched_this_frame.append((low_dets[di].bbox, tr_t.jersey_lab, tr_t.team))
 
         # Age unmatched tracks
         still_active: list[ActiveTrack] = []

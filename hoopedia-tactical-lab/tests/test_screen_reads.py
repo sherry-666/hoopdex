@@ -159,3 +159,75 @@ def test_short_occlusion_needs_same_matchup_and_real_observations_on_both_sides(
     assert not read_screens(away, handlers, rules, occluded_handlers=occluded)
     df.loc[(df.track_id == "a") & (df.timestamp >= 1.2), "track_id"] = "replacement"
     assert not read_screens(df, handlers, rules, occluded_handlers=occluded)
+
+
+def test_quick_pass_keeps_relative_spacing_without_crediting_drop():
+    df, handlers = sequence("drop")
+    result = analyze(df, handlers, [{"start_time": 1.34, "event_type": "pass",
+                                     "actor_track_id": "h", "target_track_id": "s"}])
+    read, = result["screen_reads"]
+    assert read["reason"] == "short_window"
+    assert read["on_ball_defender"] == "a" and read["screen_defender"] == "b"
+    assert read["matchup_start_time"] < read["contact_time"] <= read["matchup_end_time"] < 1.34
+    assert read["matchup_samples"] >= 3 and read["rim_gap_ft"] == 6
+    assert read["post_samples"] == read["post_span_s"] == 0
+    assert read["coverage"] is None and result["defense"]["screen_coverage"]["label"] is None
+
+
+def test_before_and_after_cannot_replace_all_four_players_at_contact():
+    df, handlers = sequence("switch")
+    df.loc[(df.track_id == "b") & (df.timestamp == 1.2), "observation_state"] = "interpolated"
+    read, = read_screens(df, handlers, load_tactical_rules())
+    assert read["reason"] == "unclear_contact"
+    assert not read["screen_defender"] and "rim_gap_ft" not in read
+
+
+def test_track_number_swap_cannot_be_a_basketball_switch():
+    df, handlers = sequence()
+    changed = (df.timestamp >= 1.4) & df.track_id.isin(["a", "b"])
+    df.loc[changed, "track_id"] = df.loc[changed, "track_id"].map({"a": "b", "b": "a"})
+    read, = read_screens(df, handlers, load_tactical_rules())
+    assert read["reason"] == "identity_jump"
+    assert read["coverage"] is None and read["on_ball_defender"] is None
+
+
+def test_no_reuse_of_pre_pick_assignments_across_long_defender_gap():
+    df, handlers = sequence("drop")
+    df = df[~((df.track_id == "b") & df.timestamp.between(.7, 1.1))]
+    read, = read_screens(df, handlers, load_tactical_rules())
+    assert read["reason"] == "unclear_contact" and read["coverage"] is None
+
+
+def test_only_the_screeners_observed_handoff_can_extend_the_lead_in():
+    df, handlers = sequence("drop")
+    handlers = {t: "s" if t < .9 else "h" for t in handlers}
+    exchange = dict(event_type="pass", start_time=.8, end_time=.9, actor_track_id="s", target_track_id="h")
+    shot = dict(event_type="shot", start_time=2.6, actor_track_id="h")
+    for events in ([exchange, shot], [shot]):
+        result = analyze(df, handlers, events)
+        read, = result["screen_reads"]
+        assert read["handoff_time"] == .9 and read["before_time"] < .8
+        assert read["on_ball_defender"] == "a" and read["screen_defender"] == "b"
+        assert read["coverage"] == "Drop Coverage"
+        assert read["navigation"] is None
+        assert result["offense"]["finishing_play_type"]["label"] == "Handoff"
+    for wrong in (dict(exchange, actor_track_id="other"), dict(exchange, target_track_id="other"),
+                  dict(exchange, end_time=1.5), dict(exchange, event_type="turnover")):
+        read, = analyze(df, handlers, [wrong])["screen_reads"]
+        assert "handoff_time" not in read and read["coverage"] is None
+    # A subsequent pass still ends the response.
+    read, = analyze(df, handlers, [exchange, dict(exchange, actor_track_id="h", target_track_id="s", start_time=1.5, end_time=1.6)])["screen_reads"]
+    assert read["handoff_time"] == .9 and read["coverage"] is None
+
+
+def test_handoff_cannot_cross_a_stop_or_use_an_isolated_or_distant_touch():
+    df, handlers = sequence("drop")
+    handlers = {t: "s" if t < .9 else "h" for t in handlers}
+    rules = load_tactical_rules()
+    for control, stops in [(handlers, [.8]), (handlers | {.7: "other"}, []),
+                           ({t: "s" if t < .7 else "h" for t in handlers}, [])]:
+        read, = read_screens(df, control, rules, stops=stops)
+        assert "handoff_time" not in read
+    df.loc[(df.track_id == "s") & (df.timestamp == .8), "observation_state"] = "interpolated"
+    read, = read_screens(df, handlers, rules)
+    assert "handoff_time" not in read

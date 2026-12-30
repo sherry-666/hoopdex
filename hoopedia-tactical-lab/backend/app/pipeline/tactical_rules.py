@@ -316,13 +316,14 @@ def analyze_possession_rules(
 
     # Detect ball screens (P&R / Side P&R / Empty Side P&R / Pick & Pop / Short Roll)
     screen_handlers = {t: h for t, h in handler_by_ts.items() if t in supported}
-    breaks = [e["start_time"] for e in ball_events if e.get("event_type") in ("shot", "turnover", "pass")]
+    breaks = [e["start_time"] for e in ball_events if e.get("event_type") in ("shot", "turnover")]
+    passes = [e for e in ball_events if e.get("event_type") == "pass"]
     screen_diagnostics = {}
     occluded = {float(b["timestamp"]): str(b["ball_handler_track_id"]) for b in ball_frames
                 if b.get("ball_handler_track_id") and b.get("observation_state") == "interpolated"
                 and b.get("ball_state") in ("held", "dribbling")}
     reads = read_screens(valid_df, screen_handlers, rules, stops=breaks, diagnostics=screen_diagnostics,
-                         occluded_handlers=occluded)
+                         occluded_handlers=occluded, passes=passes)
     if not screen_handlers:
         missing_evidence.append("No observed ball handler for on-ball screen analysis.")
     for read in reads:
@@ -467,7 +468,7 @@ def analyze_possession_rules(
         )
 
     # Detect Dribble Handoff (DHO), Skip Pass, Extra Pass, and High-Low from pass events
-    pass_events_sorted = sorted([be for be in ball_events if be.get("event_type") == "pass"], key=lambda x: float(x["start_time"]))
+    pass_events_sorted = sorted(passes, key=lambda x: float(x["start_time"]))
     dho_events: list[dict[str, Any]] = []
     for p_idx, be in enumerate(pass_events_sorted):
         p1x, p1y = be.get("court_x"), be.get("court_y")
@@ -837,6 +838,9 @@ def analyze_possession_rules(
     elif shot_type == "Catch and Shoot":
         finish_label, finish_conf = "Spotup", 0.64
         finish_ev = "Catch-and-shoot perimeter release."
+    elif finish_screen and shooter_id == finish_screen["handler"] and "handoff_time" in finish_screen:
+        finish_label, finish_conf = "Handoff", 0.69
+        finish_ev = "The receiver used the giver's screen and attempted the shot."
     elif finish_screen and shooter_id == finish_screen["handler"]:
         finish_label, finish_conf = "PRBallHandler", 0.68
         finish_ev = "Possession centered on ball-screen action (inferred PRBallHandler)."
