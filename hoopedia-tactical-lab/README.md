@@ -161,6 +161,8 @@ backend/.venv/bin/python scripts/possession_eval.py score labels.xlsx
 
 标准答案必须由人填写，不能用模型的输出代替。
 
+也可以用[同场 SportVU 坐标离线检查原始追踪](docs/TRACKING_BENCHMARK.md)，定位持球、传球与轨迹切换的疑点。
+
 ---
 
 ## 商业许可证与合规说明

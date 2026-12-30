@@ -1,0 +1,98 @@
+[
+  {
+    "video": "saveerjain199",
+    "code": "P001",
+    "database": "live-final.db",
+    "archive": "0021500571.json",
+    "event": 300,
+    "period": 3,
+    "team": 1610612738,
+    "seconds": 1.9,
+    "clock": 501.86,
+    "step": 0.1001
+  },
+  {
+    "video": "saveerjain273",
+    "code": "P001",
+    "database": "live-final.db",
+    "archive": "0021500303.json",
+    "event": 29,
+    "period": 1,
+    "team": 1610612760,
+    "seconds": 3.9,
+    "clock": 507.5,
+    "step": 0.1001
+  },
+  {
+    "video": "saveerjain365",
+    "code": "P001",
+    "database": "live-final.db",
+    "archive": "0021500303.json",
+    "event": 385,
+    "period": 3,
+    "team": 1610612760,
+    "seconds": 4.43,
+    "clock": 183.07,
+    "step": 0.1001
+  },
+  {
+    "video": "saveerjain368",
+    "code": "P001",
+    "database": "live-final.db",
+    "archive": "0021500303.json",
+    "event": 396,
+    "period": 3,
+    "team": 1610612758,
+    "seconds": 3.53,
+    "clock": 108.49,
+    "step": 0.1001
+  },
+  {
+    "video": "0021500303",
+    "code": "P001",
+    "database": "split-final.db",
+    "archive": "0021500303.json",
+    "event": 2,
+    "period": 1,
+    "team": 1610612760,
+    "seconds": 3.85,
+    "clock": 712.37,
+    "step": 0.26693
+  },
+  {
+    "video": "0021500303",
+    "code": "P002",
+    "database": "split-final.db",
+    "archive": "0021500303.json",
+    "event": 15,
+    "period": 1,
+    "team": 1610612758,
+    "seconds": 3.75,
+    "clock": 575.32,
+    "step": 0.26693
+  },
+  {
+    "video": "0021500571",
+    "code": "P001",
+    "database": "split-final.db",
+    "archive": "0021500571.json",
+    "event": 12,
+    "period": 1,
+    "team": 1610612738,
+    "seconds": 1.25,
+    "clock": 655.41,
+    "step": 0.26693
+  },
+  {
+    "video": "0021500571",
+    "code": "P002",
+    "database": "split-final.db",
+    "archive": "0021500571.json",
+    "event": 77,
+    "period": 1,
+    "team": 1610612738,
+    "seconds": 3.6,
+    "clock": 220.0,
+    "step": 0.26693
+  }
+]

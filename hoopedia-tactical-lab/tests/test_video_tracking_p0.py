@@ -150,3 +150,58 @@ def test_interrupted_color_only_relay_needs_independent_evidence():
     assert not _unsupported_touch(samples, blobs, pose, 4, 0, 2)
     samples[1].observation_state = 'observed'
     assert not _unsupported_touch(samples, blobs, {}, 4, 0, 2)
+
+
+def test_motion_hint_requires_continuous_observed_sprint():
+    from app.pipeline.tracker import _running_box
+
+    runner = track(1, [160, 140, 120])
+    assert _running_box(runner, .3) == pytest.approx((80, 50, 120, 150))
+    assert _running_box(runner, .55) is None
+    runner.missed_seconds = .1
+    assert _running_box(runner, .3) is None
+    runner.missed_seconds = 0.
+    assert _running_box(track(1, [100, 100, 101]), .3) is None
+    assert _running_box(track(1, [110, 100, 145]), .3) is None
+    runner.points[1].observation_state = "interpolated"
+    assert _running_box(runner, .3) is None
+
+
+@pytest.mark.parametrize("opposing", [True, False])
+def test_drive_through_color_change_respects_team_votes(monkeypatch, opposing):
+    from app.pipeline import tracker
+
+    feature = np.array([1., 0., 0.])
+    votes = iter([0, 0, 0, int(opposing)])
+
+    class Colors:
+        def vote(self, pixels):
+            return next(votes)
+
+    engine = tracker.ByteTrackReID(jersey_colors=Colors())
+    frame = np.zeros((200, 240, 3), dtype=np.uint8)
+    for i, x in enumerate([60, 80, 100, 120]):
+        lab = np.array([80. if i < 3 else 145., 120., 120.])
+        monkeypatch.setattr(tracker, "_extract_torso_features", lambda *args: (feature, lab))
+        engine.update(i / 10, i, frame, [Detection((x-20, 50, x+20, 150), .95, 0, 'person')])
+    first = engine.active[0]
+    assert first.hits == (3 if opposing else 4)
+
+
+def test_orange_blobs_and_shooting_passer_do_not_establish_exchange():
+    from app.pipeline.ball_tracker import _supported_exchange
+
+    frames = track(1, [60] * 8).points
+    passer = (1, (40, 50, 80, 150), 0, 0, "jump_shot", .94)
+    receiver = (2, (80, 50, 120, 150), 0, 0, None, 0)
+    people = {.1: [passer], .3: [receiver], .7: [receiver]}
+    orange = Detection((94, 84, 106, 96), .5, 1, "basketball_orange")
+
+    def supported(dets):
+        return _supported_exchange(frames, dets, people, (1, 0, 1), (2, 3, 7))
+
+    assert not supported({.3: orange, .7: ball(100)})
+    assert not supported({.3: ball(250)})
+    assert supported({.3: ball(100)})
+    people[.1] = [(*passer[:4], "in_possession", .8)]
+    assert supported({.3: orange})
