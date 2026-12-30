@@ -71,6 +71,16 @@ def test_both_briefs_go_to_every_model_a_few_games_at_a_time():
     assert answer["winner"] == "DAL" and answer["reason"] == "DAL without Luka Doncic."
 
 
+def test_a_brief_that_cannot_be_used_is_left_out():
+    table = Table()
+    good, bad = table.brief, dict(table.brief, home=dict(table.brief["home"], rotation=[dict(min=30)]))
+    run = table.execute
+    table.execute = lambda sql, params=(): (type("R", (), dict(fetchall=lambda _: [("0", "2026-27", what_if.LAST, "DAL", "PHX", bad),
+                                                                                  ("1", "2026-27", what_if.LAST, "DAL", "PHX", good)]))()
+                                            if "g.game_date BETWEEN" in sql else run(sql, params))
+    assert {g for g, _, _ in ask(table)} == {"1"}
+
+
 def test_the_test_stops_at_its_own_cap_the_months_reserve_and_its_last_day():
     table = Table()
     for _ in range(6):

@@ -15,7 +15,7 @@ from ballstats import ai_arena as arena, arena_stats, blind_test, opportunity
 
 log = logging.getLogger("ballstats.what_if")
 
-FIRST, LAST = dt.date(2026, 12, 19), dt.date(2026, 12, 29)      # US Eastern game days
+FIRST, LAST = dt.date(2026, 12, 26), dt.date(2026, 12, 29)      # US Eastern game days with briefs much like today's
 UNTIL = dt.datetime(2027, 1, 1, 16, tzinfo=dt.timezone.utc)     # nothing is asked after this
 TEST = "history-1"
 GAMES = 40                      # the games whose lineup differed most from the usual one, as known before tipoff
@@ -56,7 +56,13 @@ def plan(conn) -> list[dict]:
             LEFT JOIN live.ai_rebrief r ON r.game_id=g.game_id AND r.built_at < g.tipoff
             WHERE g.home AND g.completed AND g.season_type=2 AND g.game_date BETWEEN %s AND %s
             ORDER BY g.game_date, g.game_id""", (FIRST, LAST)).fetchall():
-        added = {side: history(conn, season, brief[side], day) for side in ("home", "away")}
+        try:
+            added = {side: history(conn, season, brief[side], day) for side in ("home", "away")}
+            for hidden in (True, False):
+                blind_test.prompts({**brief, **{side: {**brief[side], "history": added[side]} for side in added}}, hide_history=hidden)
+        except Exception:
+            log.exception("history test: %s left out", gid)
+            continue
         if any(h["lines"] for h in added.values()):
             games.append(dict(game_id=gid, home=home, away=away, history=added, gap=sum(h["gap"] for h in added.values())))
     games = sorted(games, key=lambda g: -g["gap"])[:GAMES]
