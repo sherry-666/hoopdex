@@ -362,7 +362,7 @@ def run_possession_detection_and_tracking(
         db,
         component="tracker",
         name="ByteTrack-Kalman-ReID",
-        version="1.5.0",
+        version="1.6.0",
         license_name="MIT (algorithm clean-room implementation)",
         config={"max_interp_gap_s": 1.2, "cielab_reid_gate": True},
     )
@@ -645,6 +645,7 @@ def run_possession_detection_and_tracking(
             court_standard=court_standard,
             offensive_direction=possession.offensive_direction,
             has_native_basketball_detector=detector.has_native_basketball_classes,
+            highlight=possession.source_type == "HIGHLIGHTS",
         )
 
         if possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes:

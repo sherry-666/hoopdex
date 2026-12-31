@@ -75,3 +75,61 @@ def supported_contacts(tracks: list[ActiveTrack], sides: dict[int, str],
                 result[ts] = current
         previous = ts, current
     return result
+
+
+def measured_controls(tracks: list[ActiveTrack], sides: dict[int, str],
+                      detections: dict[float, list[Detection]]) -> dict[float, Contact]:
+    """An unambiguous ball and possession pose can reacquire a dribbler after a cut.
+
+    Also consider the low part of a bounce, but only between two measured
+    controls of the same player. Never turn a pose alone into a ball.
+    """
+    players: dict[float, dict[int, TrackPoint]] = {}
+    for tr in tracks:
+        if sides.get(tr.track_num) not in ("offense", "defense", "unknown"):
+            continue
+        for pt in tr.points:
+            if pt.observation_state == "observed":
+                players.setdefault(pt.timestamp, {})[tr.track_num] = pt
+    anchors = {}
+    controls = {}
+    for t, group in players.items():
+        c = contact_candidate(list(group.items()), detections.get(t, []))
+        if not c or sides[c.track] != "offense" or c.ball.score < .65:
+            continue
+        p = group[c.track]
+        height = p.bbox[3] - p.bbox[1]
+        if not .045 * height <= c.ball.bbox[2] - c.ball.bbox[0] <= .24 * height:
+            continue
+        anchors[t] = c
+        if c.pose and p.action_score >= .60 and c.ball.score >= .75:
+            controls[t] = c
+
+    times = sorted(detections)
+    for a, t, b in zip(times, times[1:], times[2:]):
+        if t in controls or a not in anchors or b not in anchors or max(t - a, b - t) > .25:
+            continue
+        n = anchors[a].track
+        point = players.get(t, {}).get(n)
+        if (anchors[b].track != n or point is None or point.action_tag != "in_possession"
+                or point.action_score < .50 or not (anchors[a].pose or anchors[b].pose)):
+            continue
+        if t in anchors and anchors[t].track != n and anchors[t].pose:
+            continue
+        left, top, right, bottom = point.bbox
+        h = bottom - top
+        balls = [d for d in detections[t] if d.label == "basketball" and d.score >= .55]
+        if len(balls) != 1:
+            continue
+        ball = balls[0]
+        x, y = ball.center
+        if (ball.score < .8 or not .055 * h <= ball.bbox[2] - ball.bbox[0] <= .21 * h
+                or not top + .79 * h <= y <= bottom or abs(x - (left + right) / 2) > .4 * h):
+            continue
+        if any(k != n and p.bbox[0] <= x <= p.bbox[2] and p.bbox[1] <= y <= p.bbox[3]
+               for k, p in players[t].items()):
+            continue
+        contact = Contact(n, ball, True)
+        if moving_contact(anchors[a], contact, t - a) and moving_contact(contact, anchors[b], b - t):
+            controls[t] = contact
+    return controls

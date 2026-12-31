@@ -15,7 +15,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from app.pipeline.ball_contact import supported_contacts
+from app.pipeline.ball_contact import measured_controls, supported_contacts
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
 from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights, _in_reach
@@ -403,6 +403,7 @@ def track_basketball_and_events(
     court_standard: str = "NBA",
     offensive_direction: str | None = None,
     has_native_basketball_detector: bool = False,
+    highlight: bool = False,
 ) -> tuple[list[BallFrame], list[BallEvent]]:
     """Track basketball in pixel & estimated court coordinates, infer handler, shot-flight lock,
     and pass/shot/block/rebound/turnover events.
@@ -412,6 +413,10 @@ def track_basketball_and_events(
     `rim`, and `ball-in-basket` detections. Once a shot is released, a **Shot-Flight Lock** keeps the
     ball gliding smoothly from shooter -> target rim so bystanders along the 2D flight path NEVER
     hijack ball-handler status or trigger false `pass` events.
+
+    With native highlight tracking, a color patch can extend a recent measured
+    trajectory but cannot establish possession. High-confidence pose + ball
+    evidence can replace weak extrapolations outside a shot flight.
     """
     if not frames:
         return [], []
@@ -478,9 +483,17 @@ def track_basketball_and_events(
     flight_ball = {t: det for f in rim_flights for t, det in f.path.items()}
     contacts = supported_contacts(tracks, team_side_by_num, detections_by_ts) if has_native_basketball_detector else {}
 
+    strict = highlight and has_native_basketball_detector
+    measured = measured_controls(tracks, team_side_by_num, detections_by_ts) if strict else {}
+    last_native = None
     for ts, _fidx, frame, scale_to_orig in frames:
         dt = 0.1 if last_ts is None else max(0.01, ts - last_ts)
         last_ts = ts
+        if strict and active_shot is None and (dt > .45 or missed_gap > .45):
+            # A velocity from before a long occlusion cannot veto reacquisition.
+            state = last_obs_xy = last_obs_ts = last_native = None
+            last_handler_num = None
+            last_handler_hold_s = 0.
         hf_orig = frame.shape[0] * scale_to_orig
         cur_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         frame_players = [
@@ -491,7 +504,7 @@ def track_basketball_and_events(
         # 1. Gather basketball detections (masking HUD strips, neon sneakers, & foot zones)
         #    For native basketball models, also allow high-arc airborne shots up to top 2% of frame.
         y_top_lim = hf_orig * (0.02 if has_native_basketball_detector else 0.06)
-        contact = contacts.get(ts)
+        contact = measured.get(ts) or contacts.get(ts)
         if contact and (contact.track not in offense_nums or active_shot is not None):
             contact = None
         det_balls = [
@@ -509,6 +522,12 @@ def track_basketball_and_events(
             or (state is not None and math.hypot(d.center[0] - state[0] - state[2] * dt,
                                                 d.center[1] - state[1] - state[3] * dt) < 0.05 * hf_orig)
         ]
+        if strict and active_shot is None:
+            # A moving patch on a jersey, face or sign cannot seed a ball
+            # trajectory or keep it alive indefinitely without a real detection.
+            orange_dets = [d for d in orange_dets if last_native is not None
+                           and 0 < ts - last_native[0] <= .31
+                           and math.dist(d.center, last_native[1]) <= hf_orig * .18]
         raw_dets = det_balls + orange_dets
 
         # 2. Geometrically filter candidates: near an active player OR moving airborne ball inside court/rim band
@@ -636,11 +655,15 @@ def track_basketball_and_events(
         # Confirmed moving contact beats a color blob or an extrapolation toward
         # a bystander. It must still pass the color, HUD and rim gates above.
         if (contact and any(d is contact.ball for d, *_ in valid_dets)
-                and last_handler_num in (None, contact.track)):
+                and (last_handler_num in (None, contact.track)
+                     or (ts in measured and (chosen is None or chosen.label == "basketball_orange"
+                                              or chosen.score < .55)))):
             chosen = contact.ball
         chosen = flight_ball.get(ts, chosen)
         if chosen is not None:
             observations[ts] = chosen
+            if strict and chosen.label == "basketball" and chosen.score >= .55:
+                last_native = ts, chosen.center
         px: float | None = None
         py: float | None = None
         conf = 0.0
@@ -903,6 +926,8 @@ def track_basketball_and_events(
             has_offense_on_court = any(team_side_by_num.get(p[0]) == "offense" for p in frame_players)
             best_score = 1e9
             for tnum, side, raw_dist, p_court, atag, asc in cands:
+                if strict and chosen is not None and chosen.label == "basketball_orange" and tnum != last_handler_num:
+                    continue
                 # A prediction can continue a dribble, never start a new touch.
                 if chosen is None and (tnum != last_handler_num or missed_gap > 0.45):
                     continue
@@ -1196,7 +1221,7 @@ def track_basketball_and_events(
         elif (contact and handler_num == contact.track and chosen is contact.ball
               and obs_state == "observed" and not shot_flight_active_this_frame
               and handler_action not in SHOT_POSES):
-            # Two moving hand contacts with pose support are visible in
+            # Measured contacts with pose support are visible in
             # image space even when the floor cannot be projected.
             ball_state = "held"
         elif px is not None and py is not None:
