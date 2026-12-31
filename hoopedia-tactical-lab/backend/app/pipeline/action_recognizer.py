@@ -63,7 +63,6 @@ _SHOT_TYPE_ZH: dict[str, str] = {
 }
 
 _SHOT_ZONE_ZH: dict[str, str] = {
-    "Unknown": "区域未知",
     "Restricted Area": "合理冲撞区",
     "Paint (Non-RA)": "油漆区",
     "Mid-Range": "中距离",
@@ -158,10 +157,10 @@ def classify_shot_zone(
     *,
     offensive_direction: str = "right",
     court_standard: str = "NBA",
-) -> tuple[str, bool, float | None]:
+) -> tuple[str, bool | None, float | None]:
     """Return `(shot_zone, is_three_pointer, distance_to_hoop_ft)` strictly from 2D court geometry."""
     if court_x is None or court_y is None:
-        return "Unknown", False, None
+        return "Unknown", None, None
 
     spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     L, W = float(spec["length"]), float(spec["width"])
@@ -486,9 +485,6 @@ def recognize_layer2_actions(
             offensive_direction=eff_dir,
             court_standard=court_standard,
         )
-
-        if dist_ft is None:
-            shot_zone, is_3pt = "Unknown", None
 
         # 2. Require comparable, complete release-frame observations.
         contest_num, contest_dist = _observed_contest(se, shooter_tr, tracks, team_side_by_num, L, W)
@@ -1168,7 +1164,7 @@ def build_action_sequence(
             if made is True:
                 res_zh = "命中" if pts_val is None else f"命中 +{pts_val}"
             st_zh = _SHOT_TYPE_ZH.get(st_en, "投篮")
-            sz_zh = _SHOT_ZONE_ZH.get(sz_en, sz_en)
+            sz_zh = "区域未知" if sz_en == "Unknown" else _SHOT_ZONE_ZH.get(sz_en, sz_en)
             lbl = f"{st_zh}（{sz_zh} · {res_zh}）"
             ck = ev.get("contested_by_key")
             steps.append(

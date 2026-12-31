@@ -418,6 +418,7 @@ def test_untracked_arc_corrects_rim_fallbacks_and_does_not_invent_shooter_or_poi
     assert all(f.ball_handler_track_num is None and f.estimated_court_x is None for f in frames)
     assert frames[1].observation_state == "missing" and frames[1].pixel_x is None
     assert frames[2].observation_state == "observed" and frames[2].pixel_x is not None
+    assert "区域未知" in result.action_sequence[-1].label_zh
     assert "None" not in result.action_sequence[-1].label_zh
     assert "None" not in shot.evidence
 
