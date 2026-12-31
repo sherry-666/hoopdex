@@ -184,6 +184,12 @@ def test_full_game_ppp_and_track_operations(tmp_path):
     mg = client.post("/api/tracks/merge", json={"source_track_id": new_tid, "target_track_id": t0["track_id"]})
     assert mg.status_code == 200 and mg.json()["merged"] is True
 
+    # The first two tracks may belong to opposing teams. Restore their actual
+    # assignments before evaluating the original demo's defensive scheme.
+    restore = client.post(f"/api/tracks/{t0['track_id']}/swap",
+                          json={"other_track_id": t1["track_id"], "from_time": mid_t})
+    assert restore.status_code == 200 and restore.json()["swapped"] is True
+
     # Verify tactical rule engine detected Horns / Double High / Spread + Man-to-Man
     tac = client.get(f"/api/possessions/{poss_id}/tactics").json()
     structured = tac["active"]["structured"]

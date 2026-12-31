@@ -231,3 +231,70 @@ def test_handoff_cannot_cross_a_stop_or_use_an_isolated_or_distant_touch():
     df.loc[(df.track_id == "s") & (df.timestamp == .8), "observation_state"] = "interpolated"
     read, = read_screens(df, handlers, rules)
     assert "handoff_time" not in read
+
+
+def local(df, handlers, *, events=(), direction="right", calibration=.8, screens=()):
+    from app.pipeline.local_matchups import local_matchups
+    meta = {p.track_id: {"team_side": p.team_side} for p in df.itertuples()}
+    ball = [dict(timestamp=t, ball_handler_track_id="h", ball_state="dribbling",
+                 observation_state="interpolated" if h == "gap" else "observed",
+                 confidence=.4 if h == "weak" else .88)
+            for t, h in handlers.items()]
+    return local_matchups(df, meta, ball, events, start=0, end=3, calibration=calibration,
+                          direction=direction, screens=screens)
+
+
+def short_pick():
+    df, _ = sequence()
+    return df[df.timestamp.isin([1., 1.2, 1.4]) & (df.track_id != "b")].copy(), {1.: "h", 1.2: "gap", 1.4: "h"}
+
+
+def test_partial_pick_requires_visible_players_and_bracketed_control():
+    df, h = short_pick()
+    read, = local(df, h)
+    assert read["kind"] == "screen_path" and read["defenders"] == ["a"]
+    assert read["coverage"] is None and read["controls"] == 2 and read["samples"] == 3
+    pair, = local(df[df.track_id != "a"], h)
+    assert pair["kind"] == "pair_path" and not pair["defenders"] and pair["coverage"] is None
+    mirrored = df.assign(court_x=94-df.court_x, court_y=50-df.court_y)
+    assert local(mirrored, h, direction="left") == [read]
+    assert not local(df, h, direction="unknown")
+    assert not local(df, h, calibration=.3)
+    assert not local(df, {**h, 1.: "weak"})
+    assert not local(df, {**h, 1.4: "gap"})
+    assert not local(df, {**h, 1.2: "weak"})
+    df.loc[(df.track_id == "s") & (df.timestamp == 1.2), "observation_state"] = "interpolated"
+    assert not local(df, h)
+
+
+def test_partial_action_stops_at_events_jumps_and_track_changes():
+    df, h = short_pick()
+    for event in ("shot", "pass", "turnover", "foul", "rebound"):
+        assert not local(df, h, events=[{"event_type": event, "start_time": 1.1}])
+    assert not local(df.assign(court_y=25), h)
+    assert not local(df.assign(track_id=df.track_id.mask((df.timestamp == 1.4) & (df.track_id == "s"), "new")), h)
+    df.loc[df.timestamp == 1.2, "court_x"] += 12
+    assert not local(df, h)
+
+
+def test_pressure_is_not_a_trap_and_needs_the_same_two_defenders():
+    df, h = short_pick()
+    h[1.2] = "h"
+    df = df[df.track_id != "s"]
+    df = pd.concat([df, df[df.track_id == "a"].assign(track_id="b", court_x=63)])
+    r, = local(df, h)
+    assert r["kind"] == "two_close" and r["defenders"] == ["a", "b"]
+    assert not r["coverage"] and not r["screener"]
+    assert not local(df, {**h, 1.2: "weak"})
+    assert not local(df.assign(track_id=df.track_id.mask((df.timestamp == 1.2) & (df.track_id == "a"), "c")), h)
+    assert not local(df.assign(court_x=65), h)
+
+
+@pytest.mark.parametrize(("mode", "label"), [("switch", "Switch"), ("drop", "Drop Coverage"), ("blitz", "Blitz")])
+def test_local_defense_requires_four_people_and_respects_full_reads(mode, label):
+    df, h = sequence(mode)
+    r, = local(df, h)
+    assert r["coverage"] == label and r["response_time"] > r["focus"]
+    assert r["defenders"] == ["a", "b"]
+    assert all(not p["coverage"] for p in local(df, h, events=[{"event_type": "pass", "start_time": 1.55}]))
+    assert not local(df, h, screens=read_screens(df, h, load_tactical_rules()))

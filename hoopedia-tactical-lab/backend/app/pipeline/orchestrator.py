@@ -59,6 +59,7 @@ from app.pipeline.detector import Detection, get_detector
 from app.pipeline.effective_tracks import effective_tracks, nearest_sample
 from app.pipeline.exporter import render_board_keyframes_for_ai
 from app.pipeline.formations import recognize_formations
+from app.pipeline.local_matchups import local_matchups
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
 from app.pipeline.jersey_numbers import read_numbers, undo_swaps
@@ -1450,6 +1451,12 @@ def run_possession_tactical_analysis(
         length=payload["court_length"], width=payload["court_width"],
     )
 
+    rule_result["local_matchups"] = local_matchups(
+        df, track_meta, payload["ball"], observed_events, direction=poss.offensive_direction,
+        start=poss.start_time, end=poss.end_time, calibration=payload["calibration_confidence"],
+        length=payload["court_length"], width=payload["court_width"], screens=rule_result["screen_reads"],
+    )
+
     # Use this run's screens immediately, including on the first analysis and after edits.
     payload["events"] = observed_events + rule_result.get("_overlay_events", [])
     payload["events"].sort(key=lambda e: e["start_time"])
@@ -1464,10 +1471,10 @@ def run_possession_tactical_analysis(
             db,
             component="tactical_rules",
             name="Hoopedia-Geometric-Rules",
-            version="1.4.0",
+            version="1.5.0",
             license_name="Project Internal (MIT)",
         )
-        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.4.0")
+        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.5.0")
 
     gemini_out: dict[str, Any] | None = None
     if use_gemini:
@@ -1530,7 +1537,8 @@ def run_possession_tactical_analysis(
             _persist_tactical_result(
                 db,
                 poss,
-                {**gemini_out["analysis"], "formation_analysis": rule_result["formation_analysis"]},
+                {**gemini_out["analysis"], "formation_analysis": rule_result["formation_analysis"],
+                 "local_matchups": rule_result["local_matchups"]},
                 source="gemini",
                 model_version=get_settings().gemini_model,
             )
