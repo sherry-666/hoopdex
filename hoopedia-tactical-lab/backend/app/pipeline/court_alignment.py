@@ -456,7 +456,11 @@ def align_homographies(
     # Thousands of tiny solves: with more threads they spend their time waiting for each other
     with threadpool_limits(1):
         aligner.align(read, rough, {ts for ts in rough if any(abs(ts - t) <= 0.8 for t in calibrated_ts)})
-    found = [f for f in read if f.pose is not None]
+    # Seed poses may survive outside the stretch reached by _follow.
+    # They are optimizer starting points, not necessarily validated views.
+    # Do not let one weak fit override a propagated map or anchor a bridge.
+    found = [f for f in read if f.pose is not None and f.fit >= MIN_FIT
+             and np.isfinite(f.fit) and np.isfinite(f.pose).all()]
     if not found:
         return homographies_by_ts
     out = dict(homographies_by_ts)

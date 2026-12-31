@@ -171,9 +171,12 @@ def test_full_game_ppp_and_track_operations(tmp_path):
     assert len(tr["tracks"]) >= 6, f"Expected >=6 tracked players on realistic 10-player clip, got {len(tr['tracks'])}"
 
     # Verify track split & merge & swap
-    t0 = tr["tracks"][0]
-    t1 = tr["tracks"][1]
-    mid_t = (t0["start_time"] + t0["end_time"]) / 2.0
+    # A track can fragment before the other one's midpoint. Both tracks
+    # must actually span the swap time or the API correctly rejects it.
+    mid_t = 3.0  # halfway through the six-second demo
+    spanning = [t for t in tr["tracks"] if t["start_time"] < mid_t < t["end_time"]]
+    assert len(spanning) >= 2
+    t0, t1 = spanning[:2]
     sw = client.post(f"/api/tracks/{t0['track_id']}/swap", json={"other_track_id": t1["track_id"], "from_time": mid_t})
     assert sw.status_code == 200 and sw.json()["swapped"] is True
 
