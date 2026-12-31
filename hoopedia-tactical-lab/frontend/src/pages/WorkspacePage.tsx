@@ -1,3 +1,4 @@
+import { LocalMatchups } from '../components/LocalMatchups';
 import { FormationReads } from '../components/FormationReads';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenReads } from '../components/ScreenReads';
@@ -925,6 +926,16 @@ export const WorkspacePage: React.FC = () => {
             setSelectedTrackId(null);
             seekTo(w.start_time, w.players.map(p => p.track_id));
             setLoopAB({ enabled: true, a: w.start_time, b: Math.min(w.end_time, duration) });
+            videoRef.current?.play().catch(() => setIsPlaying(false));
+          }} />}
+        {tracking && activePoss && <LocalMatchups reads={structured?.local_matchups ?? []}
+          tracks={tracking.tracks} lang={lang} onJump={jumpToAction} onLoop={(read, ids) => {
+            const a = Math.max(activePoss.start_time, read.start - .8);
+            const b = Math.min(activePoss.end_time, duration, read.end + .8);
+            if (a >= b) return;
+            setSelectedTrackId(null);
+            seekTo(a, ids);
+            setLoopAB({ enabled: true, a, b });
             videoRef.current?.play().catch(() => setIsPlaying(false));
           }} />}
         {tracking && <ScreenReads diagnostics={structured?.screen_diagnostics} reads={structured?.screen_reads ?? []} tracks={tracking.tracks} lang={lang} onJump={jumpToAction} />}

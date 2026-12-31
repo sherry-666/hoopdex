@@ -126,6 +126,7 @@ def test_corrected_view_is_shared_and_reversible(db, tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "analyze_possession_with_gemini", capture_prompt)
     orchestrator.run_possession_tactical_analysis(db, "p", use_gemini=True)
     active = db.query(TacticalClassification).filter_by(possession_id="p", is_active=True).one()
+    assert isinstance(active.structured_json["local_matchups"], list)
     assert active.structured_json["formation_analysis"]["source"] == "local_geometry_v1"
     assert seen["board"] == 89
     assert any(p["x"] == 89 for pts in seen["summary"]["sampled_trajectories_ft"].values() for p in pts)
@@ -178,7 +179,8 @@ def test_review_preserves_local_formation_evidence(db):
     db.add(TacticalClassification(possession_id="clip", structured_json={"formation_analysis": sample}))
     db.commit()
     review_possession("clip", ReviewPossessionRequest(
-        review_status="corrected", structured_override={"formation_analysis": {"windows": ["invented"]}},
+        review_status="corrected", structured_override={"formation_analysis": {"windows": ["invented"]}, "local_matchups": ["fake"]},
     ), db)
     active = db.query(TacticalClassification).filter_by(possession_id="clip", is_active=True).one()
+    assert "local_matchups" not in active.structured_json
     assert active.source == "human" and active.structured_json["formation_analysis"] == sample

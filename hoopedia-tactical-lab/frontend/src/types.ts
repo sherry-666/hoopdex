@@ -271,7 +271,23 @@ export interface FormationSummary {
   labels: { label: string; windows: number; possessions: number; seconds: number }[];
 }
 
+export interface LocalMatchup {
+  kind: 'pair_path' | 'screen_path' | 'two_close';
+  handler: string;
+  screener: string | null;
+  defenders: string[];
+  start: number;
+  focus: number;
+  end: number;
+  samples: number;
+  controls: number;
+  distance_ft: number;
+  coverage: string | null;
+  response_time: number | null;
+}
+
 export interface TacticalStructured {
+  local_matchups?: LocalMatchup[];
   formation_analysis?: FormationAnalysis;
   screen_reads?: ScreenRead[];
   screen_diagnostics?: ScreenDiagnostics;
