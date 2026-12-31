@@ -23,6 +23,7 @@ export function ActionTimeline({ steps, time, lang, onJump }: Props) {
         {steps.map(step => {
           const active = time >= step.start_time && time < Math.max(step.end_time, step.start_time + 0.1);
           const ids = [step.actor_track_id, step.target_track_id].filter((id): id is string => !!id);
+          const unassigned = step.action === 'shot' && !step.actor_track_id && step.actor === 'Unknown';
           const result = step.details.shot_made;
           const label = zh ? step.label_zh : step.action === 'shot'
             ? [step.details.shot_type || 'Shot', step.details.shot_zone,
@@ -36,7 +37,9 @@ export function ActionTimeline({ steps, time, lang, onJump }: Props) {
                   active ? 'border-cyan-500 bg-cyan-950 text-white' : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
                 }`}>
                 <span className="font-mono text-[11px] tabular-nums text-slate-400">{step.start_time.toFixed(2)}s</span>
-                <span className="font-medium">{step.actor}</span>
+                {unassigned
+                  ? <span className="font-medium text-amber-200">{zh ? '出手人未知' : 'Shooter unknown'}</span>
+                  : <span className="font-medium">{step.actor}</span>}
                 <span className={step.action === 'shot' ? 'text-rose-300' : step.action === 'pass' ? 'text-amber-300' : 'text-cyan-300'}>{label}</span>
                 {step.target && <span>→ {step.target}</span>}
               </button>

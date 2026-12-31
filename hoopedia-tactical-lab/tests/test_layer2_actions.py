@@ -347,3 +347,117 @@ def test_crossing_screen_kickout_and_unmarked_rim():
     assert events[-1].start_time == 1.9
     assert (events[-1].court_x, events[-1].court_y) == (89., 3.)
     assert all(b.ball_handler_track_num is None for b in ball if b.timestamp > 1.9)
+
+
+def test_contest_distance_requires_a_complete_measured_release_frame():
+    times = [0.0, 0.2, 0.4]
+    tracks = [_mk_player(n, times, (100, 100, 160, 280), (60 + n, 24)) for n in range(1, 7)]
+    sides = {tr.track_num: "defense" for tr in tracks}
+    sides[1] = "offense"
+    shot = BallEvent("shot", 0.2, 1.3, 1, None, 61, 24, 88.75, 25, True, 0.8, "release")
+
+    def contest():
+        result = recognize_layer2_actions(
+            tracks=tracks, detections_by_ts={}, ball_frames=[], ball_events=[shot],
+            team_side_by_num=sides, offensive_direction="right", court_standard="NBA",
+        )
+        s = result.shots[0]
+        return s.contested_by_track_num, s.contest_distance_ft
+
+    assert contest() == (2, 1.0)
+    for player in (tracks[0], tracks[1]):
+        p = player.points[1]
+        p.observation_state = "interpolated"
+        assert contest() == (None, None)
+        p.observation_state = "observed"
+        p.frame_index = 4
+        assert contest() == (None, None)
+        p.frame_index = 1
+    tracks[1].points[1].court_x = -1
+    assert contest() == (None, None)
+    tracks[1].points.pop(1)
+    assert contest() == (None, None)
+
+
+def _untracked_arc():
+    """One missing sample and a stationary distractor near the backboard."""
+    detections = {}
+    for i in range(7):
+        u = i / 6
+        x, y = 200 + 400 * u, 250 - 100 * u - 640 * u * (1 - u)
+        row = [Detection((580, 140, 620, 160), .91, 6, "rim"),
+               Detection((581, 46, 602, 67), .84, 2, "basketball")]
+        if i != 1:
+            row.append(Detection((x-9, y-9, x+9, y+9), .82, 2, "basketball"))
+        if i == 0:
+            row.append(Detection((172, 260, 236, 424), .94, 0, "person"))
+        detections[i / 5] = row
+    return detections
+
+
+def _event(kind, start, end):
+    return BallEvent(kind, start, end, 4, None, 87, 25, 88.75, 25, True, .78, kind)
+
+
+def test_untracked_arc_corrects_rim_fallbacks_and_does_not_invent_shooter_or_points():
+    from app.pipeline.ball_tracker import BallFrame, _recover_shot_windows
+    detections = _untracked_arc()
+    frames = [BallFrame(t, 0, 0, 70, 24, 4, "passing", False, "estimated", .5) for t in detections]
+    detections[1.2].append(Detection((580, 140, 620, 160), .93, 7, "ball_in_basket"))
+    weak = [_event("shot", .12, .27), _event("shot", 1.1, 1.25)]
+    events = [*weak, _event("pass", -.3, 1.1)]
+    _recover_shot_windows(detections, frames, events, weak, (88.75, 25))
+    assert len(events) == 1 and events[0].start_time == 0
+    result = recognize_layer2_actions(
+        tracks=[], detections_by_ts=detections, ball_frames=frames, ball_events=events,
+        team_side_by_num={}, offensive_direction="right", court_standard="NBA")
+    shot, = result.shots
+    assert shot.shooter_track_num is None and shot.contest_distance_ft is None
+    assert shot.shot_zone == "Unknown" and shot.is_three_pointer is None
+    assert shot.shot_made is True and shot.points is None
+    assert all(f.ball_handler_track_num is None and f.estimated_court_x is None for f in frames)
+    assert frames[1].observation_state == "missing" and frames[1].pixel_x is None
+    assert frames[2].observation_state == "observed" and frames[2].pixel_x is not None
+    assert "None" not in result.action_sequence[-1].label_zh
+    assert "None" not in shot.evidence
+
+
+def test_arc_recovery_rejects_camera_cut_missing_release_and_ambiguous_control():
+    from app.pipeline.ball_tracker import _recover_shot_windows
+    from app.pipeline.shot_flight import release_windows
+    for kind in ("shot", "block", "turnover", "rebound", "steal"):
+        event = _event(kind, .3, .6)
+        events = [event]
+        _recover_shot_windows(_untracked_arc(), [], events, [], (88.75, 25))
+        assert events == [event]
+    no_hand = _untracked_arc()
+    no_hand[0].pop()
+    assert not release_windows(no_hand)
+    gap = _untracked_arc()
+    gap[.4].pop()
+    assert not release_windows(gap)
+    cut = _untracked_arc()
+    for d in cut[.6]:
+        x1, y1, x2, y2 = d.bbox
+        d.bbox = (x1+500, y1, x2+500, y2)
+    assert not release_windows(cut)
+
+
+def test_rim_roll_retimes_only_a_late_unverified_finish():
+    from app.pipeline.ball_tracker import _recover_shot_windows
+    detections = {}
+    for i, (x, y) in enumerate([(670, 163), (637, 137), (616, 132), (604, 145), (598, 146), (607, 149)]):
+        detections[i / 5] = [Detection((580, 140, 620, 160), .91, 6, "rim"),
+                             Detection((x-9, y-9, x+9, y+9), .82, 2, "basketball")]
+    detections[.2].append(Detection((602, 155, 670, 370), .94, 0, "person"))
+    events = []
+    _recover_shot_windows(detections, [], events, [], (88.75, 25))
+    assert not events
+    fallback = _event("shot", .85, 1)
+    rebound = _event("rebound", 1.5, 1.7)
+    rebound.target_track_num = 4
+    events = [fallback, rebound]
+    _recover_shot_windows(detections, [], events, [fallback], (88.75, 25))
+    shot, = [e for e in events if e.event_type == "shot"]
+    assert shot.start_time == .2 and shot.end_time == 1 and shot.actor_track_num is None
+    assert rebound.target_track_num is None
