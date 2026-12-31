@@ -307,3 +307,65 @@ def test_slanted_numbers_are_read():
         slanted = cv2.warpAffine(crop, lean, (80, 60), borderMode=cv2.BORDER_REPLICATE)
         for picture in (crop, slanted):
             assert NUMBERS[NumberReader(ocr).read([picture])[0].argmax()] == number
+
+
+def test_jersey_conflict_withholds_name_but_keeps_evidence():
+    from app.pipeline.jersey_numbers import conflicting_jerseys
+    from app.pipeline.ocr_identity import propose_player_identity
+
+    early = _numbered(1, _walk(0, .8, 100, 110, "12"))
+    late = _numbered(2, _walk(0, 1, 400, 420, None) + _walk(1, 2, 420, 430, "12"))
+    mixed = _numbered(3, _walk(0, 2, 200, 210, "20") + _walk(2, 2.6, 210, 220, "33"))
+    sides = {1: "offense", 2: "offense", 3: "offense"}
+    conflicts = conflicting_jerseys([early, late, mixed], sides)
+    assert conflicts == {2, 3}
+    proposal = propose_player_identity(
+        late, team_side="offense", color_label="Blue", slot_index=2,
+        roster_entries=[{"jersey_number": "12", "player_id": "a", "display_name": "A"}],
+        jersey_conflict=late.track_num in conflicts,
+    )
+    assert proposal.jersey_number is proposal.player_id is None
+    assert proposal.ocr_votes == {"12": 5}
+    assert not conflicting_jerseys([early, late], {1: "defense", 2: "offense"})
+    duplicate = _numbered(4, _walk(0, .8, 100, 110, "12"))
+    assert not conflicting_jerseys([early, duplicate], {1: "defense", 4: "defense"})
+
+
+def test_repeated_reads_allow_partial_digits_but_not_synthetic_support():
+    from app.pipeline.jersey_numbers import consistent_number
+
+    tr = _numbered(1, _walk(0, .8, 100, 110, "12") + _walk(.8, 1.2, 110, 120, "2"))
+    assert consistent_number(tr.points) == "12"
+    for p in tr.points[:2]:
+        p.observation_state = "interpolated"
+    assert consistent_number(tr.points) is None
+
+
+@pytest.mark.parametrize("available, duplicate, rescued", [(3, False, True), (2, False, False),
+                                                         (0, False, False), (4, True, False)])
+def test_recovery_never_evicts_measured_players_or_duplicates_boxes(available, duplicate, rescued):
+    from app.pipeline.spatiotemporal_imputer import _restore_numbered_observations
+
+    work = [_numbered(n, _walk(0, 1, 100*n, 100*n, None)) for n in range(1, 6)]
+    for p in work[-1].points[:available]:
+        p.observation_state = "interpolated"
+    n = 100 if duplicate else 600
+    candidate = _numbered(6, _walk(0, 1, n, n, "2"))
+    sides = {i: "offense" for i in range(1, 7)}
+    dropped = {6: -1}
+    _restore_numbered_observations(work, sides, dropped, [(candidate, candidate.points.copy())])
+    assert (6 not in dropped) == rescued
+    assert len(work) == 5 + int(rescued)
+    assert len(work[4].points) == (5 - available if rescued else 5)
+    for p in work[0].points:
+        assert sum(q.timestamp == p.timestamp for tr in work for q in tr.points) == 5
+
+
+def test_unprojected_player_still_takes_a_slot_ahead_of_interpolation():
+    from app.pipeline.spatiotemporal_imputer import _restore_numbered_observations
+
+    work = [_numbered(n, _walk(0, .6, 100*n, 100*n, None)) for n in range(1, 7)]
+    work[4].points[1].observation_state = "interpolated"
+    _restore_numbered_observations(work, {i: "defense" for i in range(1, 7)}, {}, [])
+    assert [p.timestamp for p in work[4].points] == [0, .4]
+    assert all(len(t.points) == 3 for t in work if t.track_num != 5)

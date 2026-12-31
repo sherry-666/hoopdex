@@ -615,7 +615,7 @@ def recognize_layer2_actions(
             if dist_ft is not None
             else f"{shot_type} ({shot_zone}) by track #{shooter_num} at t={t_rel:.2f}s"
         )
-        if shooter_num is None:
+        if shooter_num is None or (dist_ft is None and se.evidence):
             ev_str = se.evidence or f"Unassigned shot at t={t_rel:.2f}s"
         if contest_dist is not None and contest_dist <= 6.0:
             ev_str += f", contested ({contest_dist:.1f}ft)"

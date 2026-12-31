@@ -126,6 +126,7 @@ def propose_player_identity(
     roster_entries: list[dict[str, Any]] | None = None,
     opponent_roster_entries: list[dict[str, Any]] | None = None,
     run_ocr: bool = True,
+    jersey_conflict: bool = False,
 ) -> IdentityProposal:
     """Resolve a track's initial identity using multi-frame OCR + strict roster whitelist lookup.
 
@@ -164,6 +165,11 @@ def propose_player_identity(
         num, ocr_conf, votes = number_of(track.points, roster=set(own_by_norm) if len(own_by_norm) >= 5 else None)
         if not any(p.number_read is not None for p in track.points):
             num, ocr_conf, votes = read_jersey_number_votes(track.torso_crops)
+
+    # Preserve the raw votes for review without propagating a later player's
+    # number or roster name through a suspected identity switch.
+    if jersey_conflict:
+        num = None
 
     # Apply roster-whitelist matching & anti-bleeding filter when team roster is loaded
     if own_by_norm:
