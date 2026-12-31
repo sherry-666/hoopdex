@@ -22,3 +22,21 @@ it('distinguishes zero coverage from missing data', () => {
   expect(renderToStaticMarkup(<TeamFormationSummary summary={summary} />)).toContain('0.00%');
   expect(renderToStaticMarkup(<TeamFormationSummary summary={{...summary, analyzed: 0, coverage: null}} />)).toContain('暂无');
 });
+
+it('separates real second-pass boxes from interpolated estimates', () => {
+  const analysis: FormationAnalysis = {
+    source: 'local_geometry_v1', duration: 3, checks: { offense: 2, defense: 1 },
+    visibility: { frames: 10, full_frames: 3, reacquired_full_frames: 1, reacquired_positions: 1 },
+    reasons: {}, windows: [],
+  };
+  const tracks = [{ track_id: 'a', track_num: 7 }] as TrackMeta[];
+  const trajectories = { a: [
+    { timestamp: .4, observation_state: 'observed' as const, reacquired: true },
+    { timestamp: .6, observation_state: 'interpolated' as const, reacquired: true },
+  ] };
+  const html = renderToStaticMarkup(<FormationReads analysis={analysis} tracks={tracks} trajectories={trajectories}
+    lang="zh" onJump={()=>{}} onLoop={()=>{}} />);
+  expect(html).toContain('3 / 10');
+  expect(html).toContain('T7 · 0.40s');
+  expect(html).not.toContain('0.60s');
+});

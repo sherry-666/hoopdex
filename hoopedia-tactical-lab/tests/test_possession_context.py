@@ -143,3 +143,26 @@ def test_releasing_direction_preserves_team_override(lab):
     assert chosen("p") == {"offensive_team_id"}
     assert client.patch(path, json={"offensive_team_id": None}).is_success
     assert chosen("p") == set()
+
+
+def test_estimates_do_not_vote_on_direction_or_reverse_live_possession():
+    tracks, sides = _scene(ATTACK, DEFEND, holder=6)
+    for track in tracks:
+        for point in track.points:
+            point.observation_state = "interpolated"
+    assert direction_from_tracks(tracks, sides) is None
+    assert offense_evidence(tracks, sides, {}, "right") == 0.
+    for track in tracks[:4]:
+        for point in track.points:
+            point.observation_state = "observed"
+            point.court_y = 62.
+    assert direction_from_tracks(tracks, sides) is None
+
+
+def test_sparse_finish_never_moves_the_halfway_point_into_the_backcourt():
+    xs = {t: [20.] * 8 for t in TIMES[:9]}
+    xs.update({t: [] for t in TIMES[9:]})
+    xs[1.8] = [75.] * 4
+    assert infer_direction(xs) is None
+    xs[1.3] = xs[1.6] = [76.] * 4
+    assert infer_direction(xs) == "right"

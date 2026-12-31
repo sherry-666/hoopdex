@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from bisect import bisect_left
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from math import dist, hypot
 
@@ -20,6 +21,8 @@ class Frame:
     offense: dict
     defense: dict
     handler: str | None
+    estimated: dict = field(default_factory=dict)
+    recovered: set = field(default_factory=set)
 
 
 def _frames(df, meta, ball, direction, length, width, start, end):
@@ -36,14 +39,16 @@ def _frames(df, meta, ball, direction, length, width, start, end):
             continue
         f = frames.setdefault(t, Frame(t, {}, {}, None))
         side = meta.get(r.track_id, {}).get("team_side")
-        if side not in SIDES or r.observation_state not in ("observed", "manual"):
+        if side not in SIDES or r.observation_state not in ("observed", "manual", "interpolated"):
             continue
         if r.court_x is None or r.court_y is None:
             continue
         x, y = r.court_x * 94 / length, r.court_y * 50 / width
         if not (0 <= x <= 94 and 0 <= y <= 50):
             continue
-        group = getattr(f, side)
+        if r.observation_state == "observed" and getattr(r, "reacquired", False) is True:
+            f.recovered.add(r.track_id)
+        group = f.estimated if r.observation_state == "interpolated" else getattr(f, side)
         if r.track_id in group:  # Ambiguous row; don't count this player twice.
             group[r.track_id] = None
         else:
@@ -186,63 +191,134 @@ def _defend(fs):
             return label, roles, metrics
 
 
-def _windows(frames, side, calibration, checks):
-    # Sliding tests use elapsed time, not a hard-coded input FPS. Adjacent
-    # positive tests may extend a window; unknown gaps are never filled.
-    defensive = side == "defense"
-    minimum = 0.59 if defensive else 0.39
-    results = []
-    previous = None
-    j = 0
+def _supported(fs, defensive):
+    """Require actual observations at both endpoints. One short internal
+    occlusion may be bracketed by the same player. Never infer a new track.
+    """
+    start, end = fs[0], fs[-1]
+    times = [f.t for f in fs]
+    if any(b-a > MAX_GAP for a, b in zip(times, times[1:])) or any(f.handler in f.defense for f in fs):
+        return
+    if defensive:
+        common = set.intersection(*(set(f.offense) for f in fs))
+        if len(common) < 4 or any(len(f.offense) > 5 for f in fs):
+            return
+        fs = [replace(f, offense={k: f.offense[k] for k in common}) for f in fs]
+    elif any(not 3 <= len(f.offense) <= 5 for f in fs):
+        return
+
+    side = "defense" if defensive else "offense"
+    ids = getattr(start, side).keys()
+    if (defensive and len(ids) != 5) or getattr(end, side).keys() != ids:
+        return
+    partial = [i for i, f in enumerate(fs) if getattr(f, side).keys() != ids]
+    if partial:
+        # Three complete frames still required. Only spacing can use this
+        # bridge on attack, never ball control, a pass or a transition.
+        if len(ids) != 5 or len(partial) != 1 or len(fs) < 4:
+            return
+        i = partial[0]
+        missing = ids - getattr(fs[i], side).keys()
+        if len(missing) != 1 or len(getattr(fs[i], side)) != 4:
+            return
+        player = next(iter(missing))
+        before, after = fs[i-1], fs[i+1]
+        span = after.t - before.t
+        if not 0 < span <= .45:
+            return
+        a, b = getattr(before, side)[player], getattr(after, side)[player]
+        if dist(a, b) > min(4, 14 * span):
+            return
+        fraction = (fs[i].t-before.t)/span
+        xy = tuple(x+(y-x)*fraction for x, y in zip(a, b))
+        estimated = fs[i].estimated.get(player)
+        if estimated is None or dist(xy, estimated) > 1.5:
+            return
+        group = getattr(fs[i], side)
+        if any(dist(xy, q) < 3 for q in group.values()):
+            return
+        fs = list(fs)
+        fs[i] = replace(fs[i], **{side: {**group, player: xy}})
+    for team in SIDES if defensive else ("offense",):
+        if not _continuous([getattr(f, team) for f in fs], times):
+            return
+    return fs, partial
+
+
+def _reads(frames, defensive, checks, side):
+    # Check longer defensive spans too. A player can travel too little in
+    # 0.6s to distinguish following an opponent from guarding a spot.
+    durations = (.59, .99, 1.39) if defensive else (.39,)
+    times = [f.t for f in frames]
     for i, start in enumerate(frames):
-        while j < len(frames) and (j-i < 2 or frames[j].t-start.t < minimum):
-            j += 1
-        if j >= len(frames):
-            break
-        fs = frames[i:j+1]
-        times = [f.t for f in fs]
-        if any(b-a > MAX_GAP for a, b in zip(times, times[1:])):
-            continue
-        if any(f.handler in f.defense for f in fs):
-            continue
-        if defensive:
-            common = set.intersection(*(set(f.offense) for f in fs))
-            if len(common) < 4 or any(len(f.defense) != 5 or len(f.offense) > 5 for f in fs):
-                continue
-            fs = [Frame(f.t, {k: f.offense[k] for k in common}, f.defense, f.handler) for f in fs]
-        elif any(not 3 <= len(f.offense) <= 5 for f in fs):
-            continue
-        for team in SIDES if defensive else ("offense",):
-            groups = [getattr(f, team) for f in fs]
-            if any(g.keys() != groups[0].keys() for g in groups[1:]) or not _continuous(groups, times):
+        stops = {max(i+2, bisect_left(times, start.t+d, i)) for d in durations}
+        # A single dropped sample must not lower the minimum observed count.
+        extra = min(stops)+1
+        stops.add(extra)
+        counted = False
+        for j in sorted(stops):
+            if j >= len(frames):
                 break
-        else:
-            checks[side] += 1
+            supported = _supported(frames[i:j+1], defensive)
+            if not supported:
+                continue
+            fs, partial = supported
+            if not defensive and j == extra and not partial:
+                continue
+            if not counted:
+                checks[side] += 1
+                counted = True
             read = _defend(fs) if defensive else _attack(fs)
             if not read:
                 continue
             label, roles, metrics = read
-            key = (label, roles, set(start.offense))
-            end = times[-1]
-            if results and start.t <= results[-1]["end_time"]:
-                if key == previous:
-                    results[-1]["end_time"] = end
-                    results[-1]["duration"] = round(end-results[-1]["start_time"], 4)
+            if partial:
+                if not defensive and label in ("Transition", "Low Post", "Elbow Hub"):
                     continue
-                if start.t < results[-1]["end_time"]:
+                # Missing players must not supply movement or tracking evidence.
+                complete = [f for k, f in enumerate(fs) if k not in partial]
+                confirmed = _defend(complete) if defensive else _attack(complete)
+                if not confirmed or confirmed[:2] != read[:2]:
                     continue
-            previous = key
-            sample = fs[(len(fs)-1)//2]
-            players = [{"track_id": k, "role": roles[k], "x": round(x, 2), "y": round(y, 2),
-                        "on_ball": k == sample.handler}
-                       for k, (x, y) in sorted(getattr(sample, side).items())]
-            # Heuristic, not a calibrated probability. First qualifying
-            # interval supplies all evidence and the replay snapshot.
-            strength = 0.65 if defensive else 0.8 if len(roles) == 5 else 0.6
-            results.append(dict(side=side, label=label, start_time=start.t, end_time=end,
-                                duration=round(end-start.t, 4), snapshot=sample.t, players=players,
-                                confidence=round(strength*calibration, 3),
-                                evidence=dict(metrics, frames=len(fs), calibration=round(calibration, 3))))
+                metrics = confirmed[2]
+            else:
+                complete = fs
+            yield fs, complete, label, roles, metrics, partial
+            break
+
+
+def _windows(frames, side, calibration, checks):
+    defensive = side == "defense"
+    results = []
+    previous = None
+    for fs, complete, label, roles, metrics, partial in _reads(frames, defensive, checks, side):
+        start, end = fs[0], fs[-1].t
+        key = (label, roles, set(start.offense))
+        if results and start.t <= results[-1]["end_time"]:
+            if key == previous:
+                if end <= results[-1]["end_time"]:
+                    continue
+                results[-1]["end_time"] = end
+                results[-1]["duration"] = round(end-results[-1]["start_time"], 4)
+                if partial and "occlusion" not in results[-1]["evidence"]:
+                    results[-1]["evidence"]["occlusion"] = 1
+                    results[-1]["confidence"] = round(results[-1]["confidence"]*.8, 3)
+                continue
+            if start.t < results[-1]["end_time"]:
+                continue
+        previous = key
+        sample = complete[(len(complete)-1)//2]
+        players = [{"track_id": k, "role": roles[k], "x": round(x, 2), "y": round(y, 2),
+                    "on_ball": k == sample.handler}
+                   for k, (x, y) in sorted(getattr(sample, side).items())]
+        strength = 0.65 if defensive else 0.8 if len(roles) == 5 else 0.6
+        if partial:
+            metrics["occlusion"] = 1
+            strength *= .8
+        results.append(dict(side=side, label=label, start_time=start.t, end_time=end,
+                            duration=round(end-start.t, 4), snapshot=sample.t, players=players,
+                            confidence=round(strength*calibration, 3),
+                            evidence=dict(metrics, frames=len(complete), calibration=round(calibration, 3))))
     return results
 
 
@@ -257,6 +333,13 @@ def recognize_formations(df, meta, ball, *, direction, start, end, calibration, 
         reason = "missing_tracks"
     else:
         frames = list(_frames(df, meta, ball, direction, length, width, start, end))
+        full = [f for f in frames if len(f.offense) == len(f.defense) == 5]
+        result["visibility"] = {
+            "frames": len(frames),
+            "full_frames": len(full),
+            "reacquired_full_frames": sum(bool(f.recovered) for f in full),
+            "reacquired_positions": sum(len(f.recovered) for f in frames),
+        }
         for side in SIDES:
             windows = _windows(frames, side, calibration, result["checks"])
             result["windows"].extend(windows)
