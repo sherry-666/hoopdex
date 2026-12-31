@@ -22,7 +22,7 @@ from app.pipeline.tracker import ActiveTrack
 
 
 LAYER2_MODEL_NAME = "Hoopedia-Layer2-ActionRecognizer"
-LAYER2_MODEL_VERSION = "2.2.0"
+LAYER2_MODEL_VERSION = "2.3.0"
 
 ACTION_TYPES: tuple[str, ...] = (
     "hold_ball",
@@ -125,7 +125,7 @@ class RecognizedShot:
     distance_ft: float | None
     shot_type: str  # Catch and Shoot | Pull-Up | Step Back | Fadeaway | Floater | Hook Shot | Driving Layup | Dunk | Putback
     shot_zone: str  # Restricted Area | Paint (Non-RA) | Mid-Range | Corner Three | Above Break Three
-    is_three_pointer: bool
+    is_three_pointer: bool | None
     shot_made: bool | None
     points: int | None
     is_blocked: bool = False
@@ -157,10 +157,10 @@ def classify_shot_zone(
     *,
     offensive_direction: str = "right",
     court_standard: str = "NBA",
-) -> tuple[str, bool, float | None]:
+) -> tuple[str, bool | None, float | None]:
     """Return `(shot_zone, is_three_pointer, distance_to_hoop_ft)` strictly from 2D court geometry."""
     if court_x is None or court_y is None:
-        return "Mid-Range", False, None
+        return "Unknown", None, None
 
     spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     L, W = float(spec["length"]), float(spec["width"])
@@ -343,13 +343,49 @@ def _close_scoring_possession(frames: list[BallFrame], shot: RecognizedShot) -> 
             continue
         bf.ball_state = "shooting"
         bf.is_airborne_estimated = True
-        bf.observation_state = "estimated"
         if shot.court_x is None or shot.court_y is None:
             bf.estimated_court_x = bf.estimated_court_y = None
             continue
+        bf.observation_state = "estimated"
         fraction = (bf.timestamp - shot.timestamp) / (shot.end_time - shot.timestamp)
         bf.estimated_court_x = shot.court_x + fraction * (shot.hoop_x - shot.court_x)
         bf.estimated_court_y = shot.court_y + fraction * (shot.hoop_y - shot.court_y)
+
+
+def _observed_contest(
+    shot: BallEvent, shooter: ActiveTrack | None, tracks: list[ActiveTrack],
+    sides: dict[int, str], length: float, width: float,
+) -> tuple[int | None, float | None]:
+    """Compare only observed feet in the same source frame as the release.
+
+    Searching each track for its nearest sample can combine different moments
+    or replace the missing closest defender with a more distant teammate.
+    """
+    if shooter is None or shot.court_x is None or shot.court_y is None:
+        return None, None
+    release = next((p for p in shooter.points if abs(p.timestamp - shot.start_time) < 0.001), None)
+    if release is None or release.observation_state != "observed":
+        return None, None
+    if (release.court_x is None or release.court_y is None
+            or not (0 <= release.court_x <= length and 0 <= release.court_y <= width)
+            or math.hypot(release.court_x - shot.court_x, release.court_y - shot.court_y) > 0.02):
+        return None, None
+
+    candidates = []
+    for tr in tracks:
+        if sides.get(tr.track_num) != "defense":
+            continue
+        for p in tr.points:
+            if p.frame_index != release.frame_index or abs(p.timestamp - release.timestamp) >= 0.001:
+                continue
+            if (p.observation_state == "observed" and p.court_x is not None and p.court_y is not None
+                    and 0 <= p.court_x <= length and 0 <= p.court_y <= width):
+                candidates.append((math.hypot(p.court_x - release.court_x, p.court_y - release.court_y), tr.track_num))
+    # An incomplete or duplicated defensive lineup cannot establish a nearest defender.
+    if len(candidates) != 5 or len({num for _, num in candidates}) != 5:
+        return None, None
+    distance, num = min(candidates)
+    return num, round(distance, 2)
 
 
 def recognize_layer2_actions(
@@ -450,21 +486,8 @@ def recognize_layer2_actions(
             court_standard=court_standard,
         )
 
-        # 2. Nearest contesting defender at release (+ native shot_block contest tag)
-        contest_num: int | None = None
-        contest_dist: float | None = None
-        if se.court_x is not None and se.court_y is not None:
-            for tr in tracks:
-                if team_side_by_num.get(tr.track_num) != "defense":
-                    continue
-                near_pts = [p for p in tr.points if abs(p.timestamp - t_rel) <= 0.25 and p.court_x is not None and p.court_y is not None]
-                if not near_pts:
-                    continue
-                pt_d = min(near_pts, key=lambda p: abs(p.timestamp - t_rel))
-                dd = math.hypot(float(pt_d.court_x) - float(se.court_x), float(pt_d.court_y) - float(se.court_y))  # type: ignore[arg-type]
-                if contest_dist is None or dd < contest_dist:
-                    contest_dist = round(dd, 2)
-                    contest_num = tr.track_num
+        # 2. Require comparable, complete release-frame observations.
+        contest_num, contest_dist = _observed_contest(se, shooter_tr, tracks, team_side_by_num, L, W)
 
         # 3. Check recent pass reception -> Catch and Shoot vs Pull-Up
         time_since_catch: float | None = None
@@ -505,6 +528,8 @@ def recognize_layer2_actions(
             is_rim_finish=is_rim_fin,
             can_be_dunk="flight traced" not in (se.evidence or "") and _ball_can_be_dunked(detections_by_ts, t_rel),
         )
+        if dist_ft is None:
+            shot_type = "Shot"
         # Reconcile slight broadcast foot-projection overshoot on rim-attacking layups/dunks
         # (e.g. Driving Layup takeoff at y=33.4ft, 0.4ft outside paint box, is Paint (Non-RA), not Mid-Range!)
         if shot_type in ("Driving Layup", "Dunk", "Alley-Oop", "Putback") and shot_zone == "Mid-Range" and dist_ft is not None and dist_ft <= 10.5:
@@ -563,7 +588,7 @@ def recognize_layer2_actions(
             outcome_ev = "missed -> the points came from a later shot"
         elif bib_window and (reb_after is None or max(bib_window) >= 0.54 or len(bib_window) >= 3):
             shot_made = True
-            points = 3 if is_3pt else 2
+            points = None if is_3pt is None else (3 if is_3pt else 2)
             outcome_ev = f"ball-in-basket confirmed ({len(bib_window)}x, max={max(bib_window):.2f})"
         elif reb_after is not None:
             shot_made = False
@@ -571,7 +596,7 @@ def recognize_layer2_actions(
             outcome_ev = f"missed -> rebound by #{reb_after.actor_track_num}"
         elif "net drop-through observed" in (se.evidence or "").lower():
             shot_made = True
-            points = 3 if is_3pt else 2
+            points = None if is_3pt is None else (3 if is_3pt else 2)
             outcome_ev = "net drop-through trajectory confirmed"
         elif not is_last_shot:
             shot_made = False
@@ -590,6 +615,8 @@ def recognize_layer2_actions(
             if dist_ft is not None
             else f"{shot_type} ({shot_zone}) by track #{shooter_num} at t={t_rel:.2f}s"
         )
+        if shooter_num is None:
+            ev_str = se.evidence or f"Unassigned shot at t={t_rel:.2f}s"
         if contest_dist is not None and contest_dist <= 6.0:
             ev_str += f", contested ({contest_dist:.1f}ft)"
         ev_str += f" — {outcome_ev}."
@@ -705,7 +732,7 @@ def recognize_layer2_actions(
     banner = ""
     if primary_shot is not None:
         res_txt = (
-            f"MADE +{primary_shot.points}"
+            ("MADE" if primary_shot.points is None else f"MADE +{primary_shot.points}")
             if primary_shot.shot_made is True
             else ("BLOCKED" if primary_shot.is_blocked else ("MISS" if primary_shot.shot_made is False else "ATTEMPT"))
         )
@@ -1133,9 +1160,11 @@ def build_action_sequence(
             sz_en = str(ev.get("shot_zone") or "Unknown")
             made = ev.get("shot_made")
             pts_val = ev.get("points")
-            res_zh = f"命中 +{pts_val}" if made is True else ("投失" if made is False else "待确认")
+            res_zh = "投失" if made is False else "待确认"
+            if made is True:
+                res_zh = "命中" if pts_val is None else f"命中 +{pts_val}"
             st_zh = _SHOT_TYPE_ZH.get(st_en, "投篮")
-            sz_zh = _SHOT_ZONE_ZH.get(sz_en, sz_en)
+            sz_zh = "区域未知" if sz_en == "Unknown" else _SHOT_ZONE_ZH.get(sz_en, sz_en)
             lbl = f"{st_zh}（{sz_zh} · {res_zh}）"
             ck = ev.get("contested_by_key")
             steps.append(

@@ -44,6 +44,7 @@ class _Ball:
     x: float  # rim widths right of the rim
     y: float  # rim widths below the rim
     det: Detection
+    rim: Detection
 
 
 def _balls_around_rim(detections_by_ts: dict[float, list[Detection]]) -> list[list[_Ball]]:
@@ -56,7 +57,7 @@ def _balls_around_rim(detections_by_ts: dict[float, list[Detection]]) -> list[li
         rim = max(rims, key=lambda d: d.score)
         size = max(8.0, rim.bbox[2] - rim.bbox[0])
         frames.append([
-            _Ball(ts, (d.center[0] - rim.center[0]) / size, (d.center[1] - rim.center[1]) / size, d)
+            _Ball(ts, (d.center[0] - rim.center[0]) / size, (d.center[1] - rim.center[1]) / size, d, rim)
             for d in detections_by_ts[ts]
             if d.label == "basketball" and d.score >= MIN_BALL_SCORE
         ])
@@ -228,3 +229,119 @@ def find_rim_flights(
             ))
             break
     return flights
+
+
+@dataclass
+class ReleaseWindow:
+    """A visible shot motion without a reliably tracked shooter."""
+    kind: str
+    path: list[_Ball]
+
+    @property
+    def start(self) -> float:
+        return self.path[0].ts
+
+    @property
+    def end(self) -> float:
+        return self.path[-1].ts
+
+
+def _raised_ball(b: _Ball, detections: list[Detection]) -> bool:
+    # A detector box can survive even if the tracker lost the player.
+    x, y = b.det.center
+    for d in detections:
+        if d.label != "person" or d.score < .55:
+            continue
+        left, top, right, bottom = d.bbox
+        if (left - .45 * (right - left) <= x <= right + .45 * (right - left)
+                and top - .28 * (bottom - top) <= y <= top + .22 * (bottom - top)):
+            return True
+    return False
+
+
+def _same_view(a: _Ball, b: _Ball) -> bool:
+    wa = a.rim.bbox[2] - a.rim.bbox[0]
+    wb = b.rim.bbox[2] - b.rim.bbox[0]
+    dt = b.ts - a.ts
+    return (0 < dt <= .42 and min(wa, wb) >= .7 * max(wa, wb)
+            and math.dist(a.rim.center, b.rim.center) <= max(wa, wb) * (1 + 12 * dt))
+
+
+def _arc(start: _Ball, end: _Ball, interior: list[list[_Ball]]) -> list[_Ball]:
+    """Fit a rim-relative parabola through a release, a high point and an arrival.
+
+    A missing sample is allowed. Only actual detections go into the path.
+    The horizontal residual rejects stationary detections around the backboard.
+    """
+    duration = end.ts - start.ts
+    best = []
+    for row in interior:
+        for high in row:
+            u = (high.ts - start.ts) / duration
+            if not .25 <= u <= .75 or high.y > min(-1.8, end.y - .9):
+                continue
+            bend = ((1 - u) * start.y + u * end.y - high.y) / (u * (1 - u))
+            if not 4 <= bend / duration**2 <= 26:
+                continue
+            path = [start]
+            for balls in interior:
+                if not balls:
+                    continue
+                f = (balls[0].ts - start.ts) / duration
+                x = start.x + (end.x - start.x) * f
+                y = start.y + (end.y - start.y) * f - bend * f * (1 - f)
+                b = min(balls, key=lambda p: math.hypot(p.x - x, p.y - y))
+                if math.hypot(b.x - x, b.y - y) <= .72:
+                    path.append(b)
+            path.append(end)
+            if (len(path) >= 5 and len(path) > len(best) and high in path
+                    and path[-2].y < end.y - .2 and path[1].y < start.y - .2
+                    and sum(b.det.score >= .70 for b in path) >= 4
+                    and all(_same_view(a, b) for a, b in zip(path, path[1:]))):
+                best = path
+    return best
+
+
+def release_windows(detections_by_ts: dict[float, list[Detection]]) -> list[ReleaseWindow]:
+    """Independent pixel evidence for gaps in the normal holder-based tracker."""
+    frames = [[b for b in row if b.det.score >= .52] for row in _balls_around_rim(detections_by_ts)]
+    windows = []
+    for i, row in enumerate(frames):
+        for start in row:
+            if windows and start.ts <= windows[-1].end:
+                continue
+            if not _raised_ball(start, detections_by_ts[start.ts]):
+                continue
+            if abs(start.x) >= 4 and start.y >= -.5:
+                for j in range(i + 4, len(frames)):
+                    if not frames[j]:
+                        continue
+                    dt = frames[j][0].ts - start.ts
+                    if dt > MAX_FLIGHT_S:
+                        break
+                    if dt < .65:
+                        continue
+                    end = max((b for b in frames[j] if _at_rim(b)), key=lambda b: b.det.score, default=None)
+                    if end is not None and (path := _arc(start, end, frames[i+1:j])):
+                        windows.append(ReleaseWindow("arc", path))
+                        break
+            elif .65 <= abs(start.x) <= 1.45 and -.9 <= start.y <= .2 and i:
+                # A short layup may never be far enough from the rim to fit an arc.
+                # Require a rising approach and prolonged contact with the rim.
+                if not any(_same_view(p, start) and .4 < abs(p.x) - abs(start.x) < 2
+                           and p.x * start.x > 0 and .25 < p.y - start.y < 2
+                           for p in frames[i-1]):
+                    continue
+                path = [start]
+                for later in frames[i+1:]:
+                    b = max((p for p in later if abs(p.x) <= .65 and -.85 <= p.y <= .5),
+                            key=lambda p: p.det.score, default=None)
+                    if b is None or not _same_view(path[-1], b) or b.ts - start.ts > MAX_BOUNCE_S:
+                        break
+                    path.append(b)
+                    if b.y >= .3 or any(d.label == "ball_in_basket" and d.score >= .5
+                                         for d in detections_by_ts[b.ts]):
+                        break
+                if len(path) >= 4 and path[-1].ts - start.ts >= .55:
+                    windows.append(ReleaseWindow("rim roll", path))
+    return windows

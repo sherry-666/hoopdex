@@ -18,7 +18,7 @@ import numpy as np
 from app.pipeline.ball_contact import measured_controls, supported_contacts
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
-from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights, _in_reach
+from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights, release_windows, _in_reach
 from app.pipeline.tracker import ActiveTrack
 
 
@@ -391,6 +391,62 @@ def _recover_projected_release(
             bf.estimated_court_y = round(xy[1] + alpha * (hoop[1] - xy[1]), 3)
             if i > release:
                 bf.observation_state = "estimated"
+
+
+def _recover_shot_windows(
+    detections: dict[float, list[Detection]], frames: list[BallFrame],
+    events: list[BallEvent], rim_fallbacks: list[BallEvent], hoop: tuple[float, float],
+) -> None:
+    """Rescue measured highlight arcs when the player tracker lost the shooter.
+
+    Preserve stronger locks and contested possessions. A prolonged rim roll
+    can retime a late rim fallback, but cannot create a new attempt by itself.
+    """
+    for window in release_windows(detections):
+        start, end = window.start, window.end
+        overlap = [e for e in events if e.end_time >= start - .2 and e.start_time <= end + .2]
+        shots = [e for e in overlap if e.event_type == "shot"]
+        if any(e not in rim_fallbacks for e in shots):
+            continue
+        if window.kind == "rim roll" and not any(start + .3 <= e.start_time <= end for e in shots):
+            continue
+        if any(e.event_type in ("block", "turnover", "steal", "rebound")
+               and start <= e.start_time < end for e in overlap):
+            continue
+        # A pass caught before release is valid. An estimated pass to a
+        # bystander halfway down the arc is not a second ball.
+        events[:] = [e for e in events if e not in shots and not (
+            e.event_type == "pass" and e.start_time < end and e.end_time > start
+        )]
+        next_shot = min((e.start_time for e in events if e.event_type == "shot"
+                         and e.start_time > end), default=math.inf)
+        for e in events:
+            if e.event_type == "rebound" and end <= e.start_time < next_shot and any(
+                e.target_track_num == s.actor_track_num for s in shots
+            ):
+                e.target_track_num = None
+                e.evidence = f"Track #{e.actor_track_num} recovered the ball at t={e.start_time:.2f}s."
+        events.append(BallEvent(
+            event_type="shot", start_time=start, end_time=end,
+            actor_track_num=None, target_track_num=None, court_x=None, court_y=None,
+            end_court_x=hoop[0], end_court_y=hoop[1], is_estimated=True, confidence=.68,
+            evidence=f"Unassigned {window.kind} at t={start:.3f}s ({len(window.path)} ball detections).",
+        ))
+        observed = {b.ts: b.det for b in window.path}
+        for bf in frames:
+            if not start <= bf.timestamp <= end:
+                continue
+            bf.ball_handler_track_num = None
+            bf.ball_state = "shooting"
+            bf.is_airborne_estimated = True
+            bf.estimated_court_x = bf.estimated_court_y = None
+            det = observed.get(bf.timestamp)
+            if det is None:
+                bf.pixel_x = bf.pixel_y = None
+                bf.observation_state, bf.confidence = "missing", 0.0
+            else:
+                bf.pixel_x, bf.pixel_y = det.center
+                bf.observation_state, bf.confidence = "observed", det.score
 
 
 def track_basketball_and_events(
@@ -1534,6 +1590,7 @@ def track_basketball_and_events(
 
     # Emit ALL Shot-Flight Lock shots (+ blocks) and fallback check for final-run rim finishes
     emitted_shot_times: list[float] = []
+    rim_fallbacks = []
     for ls in locked_shots:
         t_rel = float(ls["release_ts"])
         t_end_s = float(ls.get("rim_arrival_ts") or ls.get("end_ts") or t_rel)
@@ -1571,6 +1628,8 @@ def track_basketball_and_events(
                 evidence=f"Shot-flight locked for track #{st_num} at t={t_rel:.2f}s -> rim ({', '.join(ev_parts)}).",
             )
         )
+        if ls["action_kind"] == "rim_finish" and not ls.get("reaches_rim") and ls.get("blocked_by") is None:
+            rim_fallbacks.append(events[-1])
         emitted_shot_times.append(t_rel)
         if ls.get("blocked_by") is not None:
             t_blk = float(ls.get("block_ts") or t_rel + 0.2)
@@ -1683,4 +1742,6 @@ def track_basketball_and_events(
         last_good_xy = cur_xy
         last_good_ts = bf.timestamp
 
+    if highlight and has_native_basketball_detector:
+        _recover_shot_windows(detections_by_ts, ball_frames, events, rim_fallbacks, default_target_hoop)
     return ball_frames, events
