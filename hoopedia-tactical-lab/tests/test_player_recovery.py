@@ -72,3 +72,22 @@ def test_cannot_promote_an_unverified_interpolation(case):
         tracks[0].points.pop()
     _, n = recover_player_detections(frames, boxes, tracks, maps, sides, "right", "NBA")
     assert n == 0 and not point.reacquired
+
+
+@pytest.mark.parametrize("challenge", ["clear", "competing_fragment", "wrong_kit", "reacquired_anchor"])
+def test_crop_cannot_steal_a_crossing_track_or_chain_a_recovery(challenge):
+    from types import SimpleNamespace
+
+    frames, detections, tracks, maps, sides = scene()
+    crops = SimpleNamespace(detections=lambda *args: detections[.2])
+    if challenge == "competing_fragment":
+        tracks.append(replace(tracks[0], track_num=2, points=[tracks[0].points[1]]))
+        sides[2] = "offense"
+    elif challenge == "wrong_kit":
+        frames[1][2][:] = 255
+    elif challenge == "reacquired_anchor":
+        tracks[0].points[0].reacquired = True
+    result, count = recover_player_detections(frames, {}, tracks, maps, sides, "right", "NBA", crops=crops)
+    assert count == int(challenge == "clear")
+    assert result[0].points[1].reacquired == (challenge == "clear")
+    assert tracks[0].points[1].observation_state == "interpolated"
