@@ -1,3 +1,4 @@
+import { RecoveredBallList, RecoveredBallMarker } from '../components/RecoveredBall';
 import { LocalMatchups } from '../components/LocalMatchups';
 import { FormationReads } from '../components/FormationReads';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -646,6 +647,8 @@ export const WorkspacePage: React.FC = () => {
                 onClick={togglePlay}
                 className="h-full w-full cursor-pointer object-contain"
               />
+              {tracking && <RecoveredBallMarker ball={tracking.ball} time={currentTime}
+                width={videoDetail?.video?.width} height={videoDetail?.video?.height} />}
             </div>
         </div>
 
@@ -921,6 +924,7 @@ export const WorkspacePage: React.FC = () => {
           </div>
         </div>
         <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang} onJump={jumpToAction} />
+        {tracking && <RecoveredBallList ball={tracking.ball} tracks={tracking.tracks} lang={lang} onJump={jumpToAction} />}
         {tracking && structured?.formation_analysis && <FormationReads analysis={structured.formation_analysis} trajectories={tracking.trajectories}
           tracks={tracking.tracks} lang={lang} onJump={jumpToAction} onLoop={w => {
             setSelectedTrackId(null);

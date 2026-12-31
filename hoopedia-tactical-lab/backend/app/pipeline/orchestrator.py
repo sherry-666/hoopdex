@@ -42,7 +42,8 @@ from app.pipeline.action_recognizer import (
     format_action_sequence,
     recognize_layer2_actions,
 )
-from app.pipeline.ball_recovery import recover_contacts
+from app.pipeline.ball_recovery import recover_contacts, recover_highlight_ball
+from app.pipeline.highlight_crops import HighlightCrops
 from app.pipeline.ball_tracker import moving_ball_candidates, track_basketball_and_events
 from app.pipeline.base import PipelineCancelledError, register_model_version, update_job_progress
 from app.pipeline.court_alignment import align_homographies
@@ -362,7 +363,7 @@ def run_possession_detection_and_tracking(
         db,
         component="tracker",
         name="ByteTrack-Kalman-ReID",
-        version="1.6.0",
+        version="1.7.0",
         license_name="MIT (algorithm clean-room implementation)",
         config={"max_interp_gap_s": 1.2, "cielab_reid_gate": True},
     )
@@ -627,6 +628,16 @@ def run_possession_detection_and_tracking(
         frames, detections_by_ts, kept_tracks, homographies_by_ts,
         team_side_by_num, possession.offensive_direction, court_standard,
     )
+    crops = None
+    crop_positions = 0
+    crop_ball_times = set()
+    if possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes:
+        crops = HighlightCrops(frames, detector)
+        replay_tracks, crop_positions = recover_player_detections(
+            frames, detections_by_ts, replay_tracks, homographies_by_ts,
+            team_side_by_num, possession.offensive_direction, court_standard, crops=crops,
+        )
+        reacquired += crop_positions
     save_tracks_parquet(parquet_path, track_id_map, replay_tracks)
     possession.tracking_parquet_path = str(parquet_path)
     possession.status = "tracked"
@@ -772,6 +783,13 @@ def run_possession_detection_and_tracking(
             },
         )
 
+        if crops is not None:
+            # Events are locked before recovery. A new observation may improve
+            # replay and local geometry, never create a pass, shot or steal.
+            crop_ball_times = recover_highlight_ball(
+                frames, crops, kept_tracks, team_side_by_num, ball_frames,
+                [*ball_events, *l2.cleaned_events], detections_by_ts,
+            )
         for bf in ball_frames:
             db.add(
                 BallTrack(
@@ -786,7 +804,7 @@ def run_possession_detection_and_tracking(
                     is_airborne_estimated=bf.is_airborne_estimated,
                     observation_state=bf.observation_state,
                     confidence=bf.confidence,
-                    source="auto",
+                    source="auto_crop" if bf.timestamp in crop_ball_times else "auto",
                 )
             )
         for be in l2.cleaned_events:
@@ -846,6 +864,9 @@ def run_possession_detection_and_tracking(
         "frames_sampled": len(frames),
         "tracks_count": len(kept_tracks),
         "reacquired_positions": reacquired,
+        "crop_player_positions": crop_positions,
+        "crop_ball_observations": len(crop_ball_times),
+        "crop_inferences": len(crops.cache) if crops is not None else 0,
         "identities_preserved": len(confirmed.keys() & reused),
         "identities_to_review": unmatched_names,
         "calibrated": bool(homographies_by_ts),

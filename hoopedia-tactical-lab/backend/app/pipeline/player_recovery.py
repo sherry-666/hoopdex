@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court, standardize_offense_right
+from app.pipeline.highlight_crops import HighlightCrops
 from app.pipeline.tracker import (
     ActiveTrack, TrackPoint, _appearance_cost, _bbox_iou, _extract_torso_features, update_kinematics,
 )
@@ -82,7 +83,11 @@ def _appearance_matches(images, det, point, a, b, xy):
     if (_bbox_iou(det.bbox, point.bbox) < .55 or dist(xy, (point.court_x, point.court_y)) > 2
             or det.score < .7):
         return False
-    kit = _kit(images, point.timestamp, det.bbox)
+    return _consistent_kit(images, point.timestamp, det.bbox, a, b)
+
+
+def _consistent_kit(images, t, box, a, b):
+    kit = _kit(images, t, box)
     for anchor in (a, b):
         ref = _kit(images, anchor.timestamp, anchor.bbox)
         if kit is None or ref is None:
@@ -94,16 +99,19 @@ def _appearance_matches(images, det, point, a, b, xy):
 
 
 def recover_player_detections(frames, detections, tracks: list[ActiveTrack], homographies,
-                              sides, direction, standard) -> tuple[list[ActiveTrack], int]:
+                              sides, direction, standard, *, crops: HighlightCrops | None = None) -> tuple[list[ActiveTrack], int]:
     """Return a separate replay track set, without changing ball, OCR or identity inputs."""
     spec = COURT_SPECS.get(standard.upper(), COURT_SPECS["NBA"])
     images = {t: (frame, scale, idx) for t, idx, frame, scale in frames}
     occupied = defaultdict(list)
+    interpolated = defaultdict(list)
     gaps = defaultdict(list)
     for track in tracks:
         for p in track.points:
             if p.observation_state != "interpolated":
                 occupied[p.timestamp].append((track.track_num, p))
+            elif crops is not None:
+                interpolated[p.timestamp].append((track.track_num, p))
         if sides.get(track.track_num) in ("offense", "defense"):
             for i, a, b in _gaps(track.points):
                 gaps[track.points[i].timestamp].append((track.track_num, i, track.points[i], a, b))
@@ -112,7 +120,13 @@ def recover_player_detections(frames, detections, tracks: list[ActiveTrack], hom
     for t, missing in gaps.items():
         if t not in images or t not in homographies or homographies[t][1] < .55:
             continue
-        people = [d for d in detections.get(t, []) if d.label == "person" and d.score >= .55]
+        if crops is not None:
+            # This pass only sees gaps still unresolved after the original
+            # detector. A reacquired box can occupy a spot but never anchor it.
+            people = [d for d in crops.detections(t, "person", [p.foot_x for _, _, p, _, _ in missing])
+                      if d.score >= .7]
+        else:
+            people = [d for d in detections.get(t, []) if d.label == "person" and d.score >= .55]
         proposed = []
         for num, i, p, a, b in missing:
             if a.timestamp not in images or b.timestamp not in images:
@@ -128,6 +142,13 @@ def recover_player_detections(frames, detections, tracks: list[ActiveTrack], hom
                     continue
                 if any(other != num and _bbox_iou(d.bbox, q.bbox) >= .35 for other, _, q, _, _ in missing):
                     continue
+                if crops is not None:
+                    # Refuse an apparent recovery when a crossing player's
+                    # track also plausibly owns this box, even on the same team.
+                    if any(other != num and _bbox_iou(d.bbox, q.bbox) >= .35 for other, q in interpolated[t]):
+                        continue
+                    if not _consistent_kit(images, t, d.bbox, a, b):
+                        continue
                 if _appearance_matches(images, d, p, a, b, xy):
                     candidates.append((d, xy))
             if len(candidates) == 1:
