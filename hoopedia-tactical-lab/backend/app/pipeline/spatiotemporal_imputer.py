@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from scipy.optimize import linear_sum_assignment
 
 from app.config import PROJECT_ROOT, get_settings
 from app.pipeline.court_calibration import COURT_SPECS, standardize_offense_right
-from app.pipeline.jersey_numbers import number_of
+from app.pipeline.jersey_numbers import clear_read, consistent_number, number_of
 from app.pipeline.tracker import ActiveTrack, TrackPoint, _bbox_iou, _lab_distance
 
 
@@ -280,6 +281,75 @@ def _repair_occlusion_boundaries(tracks: list[ActiveTrack], sides: dict[int, str
             start = second.timestamp
         tr.points = [p for p in tr.points if start <= p.timestamp <= end]
         tr.last_timestamp = end
+
+
+def _restore_numbered_observations(
+    work: list[ActiveTrack], sides: dict[int, str], merged: dict[int, int],
+    candidates: list[tuple[ActiveTrack, list[TrackPoint]]],
+) -> None:
+    """Give a pruned, repeatedly observed jersey priority over gap fills only.
+
+    Keep the existing whole-track ranking for observed players. Plan the swaps
+    before mutating either track so a rejected fragment costs no coverage.
+    """
+    occupied: dict[tuple[str, float], dict[int, TrackPoint]] = defaultdict(dict)
+    active = {tr.track_num for tr in work}
+    for tr in work:
+        side = sides.get(tr.track_num)
+        if side in ("offense", "defense"):
+            for p in tr.points:
+                occupied[side, p.timestamp][tr.track_num] = p
+
+    # Court-space pruning cannot see unprojected detections. They still
+    # occupy a slot on screen. Only remove synthetic positions here.
+    for row in occupied.values():
+        if len(row) <= 5:
+            continue
+        fills = sorted((n for n, p in row.items() if p.observation_state == "interpolated"),
+                       key=lambda n: (row[n].court_x is not None, row[n].detection_confidence, n))
+        for n in fills[:len(row) - 5]:
+            del row[n]
+
+    for tr, points in sorted(candidates, key=lambda pair: (-len(pair[1]), pair[0].track_num)):
+        num = tr.track_num
+        plan = []
+        for p in points:
+            row = occupied[sides[num], p.timestamp]
+            if num in row or len(row) > 5:
+                continue
+            if any(_bbox_iou(p.bbox, q.bbox) >= .5 or clear_read(q) == clear_read(p)
+                   for q in row.values() if q.observation_state == "observed"):
+                continue
+            victim = None
+            if len(row) == 5:
+                fills = [n for n, q in row.items() if q.observation_state == "interpolated"]
+                if not fills:
+                    continue
+                victim = max(fills, key=lambda n: (_bbox_iou(p.bbox, row[n].bbox),
+                                                    -row[n].detection_confidence, n))
+            plan.append((row, p, victim))
+        if not plan or (num not in active and len(plan) < 3):
+            continue
+        if num not in active:
+            tr.points = []
+            work.append(tr)
+            merged.pop(num, None)
+        for row, p, victim in plan:
+            if victim is not None:
+                del row[victim]
+            row[num] = p
+            tr.points.append(p)
+        tr.points.sort(key=lambda p: p.timestamp)
+    for tr in work:
+        side = sides.get(tr.track_num)
+        if side not in ("offense", "defense"):
+            continue
+        tr.points = [p for p in tr.points if tr.track_num in occupied[side, p.timestamp]]
+        if tr.points:
+            tr.last_timestamp = tr.points[-1].timestamp
+        else:
+            merged[tr.track_num] = -1
+    work[:] = [tr for tr in work if tr.points]
 
 
 def reconnect_and_impute_tracks(
@@ -668,11 +738,20 @@ def reconnect_and_impute_tracks(
         cleaned_work.append(tr)
     work = cleaned_work
 
-    # 2) Track-level 5-Per-Team Physical Occupancy Enforcement (ZERO mid-track hole-poking / blinking!):
+    candidates = []
+    for tr in work:
+        if team_side_by_num.get(tr.track_num) not in ("offense", "defense"):
+            continue
+        number = consistent_number(tr.points)
+        if number is not None:
+            candidates.append((tr, [p for p in tr.points if p.observation_state == "observed"
+                                    and p.court_x is not None and p.court_y is not None
+                                    and clear_read(p) == number]))
+
+    # 2) Rank whole tracks first. The final pass may replace individual interpolations.
     #    Whenever >5 same-team tracks overlap in time, identify the single most redundant overlapping
     #    track (preferring a short duplicate sitting close to a stronger teammate, otherwise lowest
     #    global observed-frame count) and prune ONLY that track's points inside the over-capacity window.
-    #    Long continuous tracks (e.g. 60-frame Curry/Niang) NEVER get mid-track holes or frame-by-frame blinks!
     obs_count_by_num = {
         tr.track_num: sum(1 for p in tr.points if p.observation_state == "observed")
         for tr in work
@@ -748,4 +827,5 @@ def reconnect_and_impute_tracks(
                 work = [tr for tr in work if tr.track_num != victim_num]
                 merged_map[victim_num] = -1
 
+    _restore_numbered_observations(work, team_side_by_num, merged_map, candidates)
     return work, merged_map, stats

@@ -63,7 +63,7 @@ from app.pipeline.formations import recognize_formations
 from app.pipeline.local_matchups import local_matchups
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
-from app.pipeline.jersey_numbers import read_numbers, undo_swaps
+from app.pipeline.jersey_numbers import conflicting_jerseys, read_numbers, undo_swaps
 from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
 from app.pipeline.player_recovery import recover_player_detections
 from app.pipeline.possession_context import (
@@ -505,6 +505,9 @@ def run_possession_detection_and_tracking(
     side_counters = {"offense": 0, "defense": 0, "referee": 0, "unknown": 0}
     team_side_by_num: dict[int, str] = {}
 
+    conflicts = conflicting_jerseys(
+        tracks, {num: assignment.team_side for num, assignment in team_map.items()}
+    ) if run_ocr else set()
     pending_id_rows: list[tuple[PlayerIdentity, PlayerTrack, str, int]] = []
     for tr in tracks:
         assign = team_map.get(tr.track_num)
@@ -563,6 +566,7 @@ def run_possession_detection_and_tracking(
             color_label=assign.color_label if assign else "Blue",
             slot_index=slot_num,
             roster_entries=roster_by_team.get(team_id_for_track or "", []),
+            jersey_conflict=tr.track_num in conflicts,
             opponent_roster_entries=roster_by_team.get(opp_team_id_for_track or "", []),
             run_ocr=run_ocr,
         )

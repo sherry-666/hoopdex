@@ -462,3 +462,49 @@ def test_rim_roll_retimes_only_a_late_unverified_finish():
     shot, = [e for e in events if e.event_type == "shot"]
     assert shot.start_time == .2 and shot.end_time == 1 and shot.actor_track_num is None
     assert rebound.target_track_num is None
+
+
+def test_arc_actor_requires_one_observed_number_across_release_and_preserves_unknown_location():
+    from app.pipeline.ball_tracker import _recover_shot_windows
+    from app.pipeline.jersey_numbers import NUMBERS
+
+    detections = _untracked_arc()
+    tr = _mk_player(32, [-.4, -.2, 0, .2, .4], (172, 260, 236, 424), (60, 12))
+    for p in tr.points:
+        p.number_read = np.array([.95 if n == "2" else 0. for n in NUMBERS])
+    other = _mk_player(9, [0], (168, 260, 220, 424), (61, 12))
+
+    def shot(tracks, sides):
+        events = []
+        _recover_shot_windows(detections, [], events, [], (88.75, 25), tracks, sides)
+        result = recognize_layer2_actions(
+            tracks=tracks, detections_by_ts=detections, ball_frames=[], ball_events=events,
+            team_side_by_num=sides, offensive_direction="right", court_standard="NBA")
+        return result.shots[0]
+
+    candidate = shot([tr, other], {32: "offense", 9: "defense"})
+    assert candidate.shooter_track_num == 32
+    assert "Candidate" in candidate.evidence
+    assert candidate.contest_distance_ft is candidate.court_x is candidate.court_y is None
+    assert candidate.shot_zone == "Unknown" and candidate.is_three_pointer is None
+    for other_side in ("offense", "unknown"):
+        assert shot([tr, other], {32: "offense", 9: other_side}).shooter_track_num is None
+    tr.points[2].observation_state = "interpolated"
+    assert shot([tr], {32: "offense"}).shooter_track_num is None
+    tr.points[2].observation_state = "observed"
+    tr.points = tr.points[:3]
+    assert shot([tr], {32: "offense"}).shooter_track_num is None
+
+
+def test_single_dribbler_changing_tracks_is_not_pass_evidence():
+    from app.pipeline.ball_tracker import _possible_track_switch
+
+    box = (172, 260, 236, 424)
+    first = _mk_player(1, [0, .2], box, (60, 12))
+    second = _mk_player(2, [.4, .6], box, (60, 12))
+    first.points[1].observation_state = "interpolated"
+    assert _possible_track_switch(first, second, .2, .6)
+    distant = _mk_player(3, [.4, .6], (420, 260, 486, 424), (76, 12))
+    assert not _possible_track_switch(first, distant, .2, .6)
+    both = _mk_player(4, [0, .2, .4], box, (61, 12))
+    assert not _possible_track_switch(first, both, .2, .4)

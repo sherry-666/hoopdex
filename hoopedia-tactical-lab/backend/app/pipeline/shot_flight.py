@@ -248,15 +248,15 @@ class ReleaseWindow:
 
 def _raised_ball(b: _Ball, detections: list[Detection]) -> bool:
     # A detector box can survive even if the tracker lost the player.
-    x, y = b.det.center
-    for d in detections:
-        if d.label != "person" or d.score < .55:
-            continue
-        left, top, right, bottom = d.bbox
-        if (left - .45 * (right - left) <= x <= right + .45 * (right - left)
-                and top - .28 * (bottom - top) <= y <= top + .22 * (bottom - top)):
-            return True
-    return False
+    return any(d.label == "person" and d.score >= .55 and at_release_height(b.det, d.bbox)
+               for d in detections)
+
+
+def at_release_height(ball: Detection, box: tuple[float, float, float, float]) -> bool:
+    x, y = ball.center
+    left, top, right, bottom = box
+    return (left - .45 * (right - left) <= x <= right + .45 * (right - left)
+            and top - .28 * (bottom - top) <= y <= top + .22 * (bottom - top))
 
 
 def _same_view(a: _Ball, b: _Ball) -> bool:

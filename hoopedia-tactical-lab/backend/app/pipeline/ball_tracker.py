@@ -18,8 +18,12 @@ import numpy as np
 from app.pipeline.ball_contact import measured_controls, supported_contacts
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
-from app.pipeline.shot_flight import SHOT_POSES, ball_near_hands, find_rim_flights, release_windows, _in_reach
-from app.pipeline.tracker import ActiveTrack
+from app.pipeline.jersey_numbers import clear_read, consistent_number, conflicting_jerseys
+from app.pipeline.shot_flight import (
+    SHOT_POSES, ReleaseWindow, _in_reach, at_release_height, ball_near_hands,
+    find_rim_flights, release_windows,
+)
+from app.pipeline.tracker import ActiveTrack, _bbox_iou
 
 
 @dataclass
@@ -119,6 +123,22 @@ def _unsupported_touch(frames, observations, players, num, start, end):
             return False
         interrupted |= sample.observation_state != "observed"
     return interrupted
+
+
+def _possible_track_switch(first: ActiveTrack, second: ActiveTrack, start: float, end: float) -> bool:
+    """One body changing track IDs during a dribble is not evidence of a pass."""
+    if end - start > .5:
+        return False
+
+    def nearby(tr: ActiveTrack):
+        return {p.timestamp: p for p in tr.points if p.observation_state == "observed"
+                and start - .45 <= p.timestamp <= end + .45}
+
+    a, b = nearby(first), nearby(second)
+    if not a or not b or a.keys() & b.keys():
+        return False
+    gap = min(b) - max(a)
+    return 0 < gap <= .5 and _bbox_iou(a[max(a)].bbox, b[min(b)].bbox) >= .6
 
 
 def _supported_exchange(frames, observations, players, outgoing, incoming):
@@ -393,9 +413,35 @@ def _recover_projected_release(
                 bf.observation_state = "estimated"
 
 
+def _arc_shooter(window: ReleaseWindow, tracks: list[ActiveTrack], sides: dict[int, str]) -> int | None:
+    """Only link an arc to one observed shooter with a number across release."""
+    if window.kind != "arc":
+        return None
+    start = window.start
+    near = [(tr, p) for tr in tracks if sides.get(tr.track_num, "unknown") in ("offense", "unknown")
+            for p in tr.points if p.timestamp == start and p.observation_state == "observed"
+            and at_release_height(window.path[0].det, p.bbox)]
+    if len(near) != 1:
+        return None
+    tr, point = near[0]
+    if sides.get(tr.track_num) != "offense" or point.detection_confidence < .55:
+        return None
+    number = clear_read(point)
+    if number is None or consistent_number(tr.points) != number:
+        return None
+    offsets = [p.timestamp - start for p in tr.points
+               if p.observation_state == "observed" and clear_read(p) == number]
+    if not any(-.85 <= dt < 0 for dt in offsets) or not any(0 < dt <= .85 for dt in offsets):
+        return None
+    if tr.track_num in conflicting_jerseys(tracks, sides):
+        return None
+    return tr.track_num
+
+
 def _recover_shot_windows(
     detections: dict[float, list[Detection]], frames: list[BallFrame],
     events: list[BallEvent], rim_fallbacks: list[BallEvent], hoop: tuple[float, float],
+    tracks: list[ActiveTrack] | None = None, sides: dict[int, str] | None = None,
 ) -> None:
     """Rescue measured highlight arcs when the player tracker lost the shooter.
 
@@ -426,11 +472,13 @@ def _recover_shot_windows(
             ):
                 e.target_track_num = None
                 e.evidence = f"Track #{e.actor_track_num} recovered the ball at t={e.start_time:.2f}s."
+        actor = _arc_shooter(window, tracks or [], sides or {})
+        label = "Unassigned" if actor is None else f"Candidate track #{actor} on"
         events.append(BallEvent(
             event_type="shot", start_time=start, end_time=end,
-            actor_track_num=None, target_track_num=None, court_x=None, court_y=None,
+            actor_track_num=actor, target_track_num=None, court_x=None, court_y=None,
             end_court_x=hoop[0], end_court_y=hoop[1], is_estimated=True, confidence=.68,
-            evidence=f"Unassigned {window.kind} at t={start:.3f}s ({len(window.path)} ball detections).",
+            evidence=f"{label} {window.kind} at t={start:.3f}s ({len(window.path)} ball detections).",
         ))
         observed = {b.ts: b.det for b in window.path}
         for bf in frames:
@@ -1466,6 +1514,7 @@ def track_basketball_and_events(
     events: list[BallEvent] = []
 
     # Infer passes, post-shot rebounds, or turnovers between consecutive handler runs
+    by_num = {tr.track_num: tr for tr in tracks}
     for idx in range(len(runs) - 1):
         h1, s1, e1 = runs[idx]
         h2, s2, _e2 = runs[idx + 1]
@@ -1512,9 +1561,11 @@ def track_basketball_and_events(
         # Reject before rewriting observed positions into an artificial flight.
         side1 = team_side_by_num.get(h1, "unknown")
         side2 = team_side_by_num.get(h2, "unknown")
-        if (has_native_basketball_detector and side1 == side2 and side1 in ("offense", "defense")
-                and not _supported_exchange(ball_frames, observations, players_at_ts, runs[idx], runs[idx + 1])):
-            continue
+        if has_native_basketball_detector and side1 == side2 and side1 in ("offense", "defense"):
+            if not _supported_exchange(ball_frames, observations, players_at_ts, runs[idx], runs[idx + 1]):
+                continue
+            if highlight and _possible_track_switch(by_num[h1], by_num[h2], t_start_raw, t_end_raw):
+                continue
 
         p1x, p1y = ball_frames[e1].estimated_court_x, ball_frames[e1].estimated_court_y
         p2x, p2y = ball_frames[s2].estimated_court_x, ball_frames[s2].estimated_court_y
@@ -1743,5 +1794,6 @@ def track_basketball_and_events(
         last_good_ts = bf.timestamp
 
     if highlight and has_native_basketball_detector:
-        _recover_shot_windows(detections_by_ts, ball_frames, events, rim_fallbacks, default_target_hoop)
+        _recover_shot_windows(detections_by_ts, ball_frames, events, rim_fallbacks, default_target_hoop,
+                              tracks, team_side_by_num)
     return ball_frames, events

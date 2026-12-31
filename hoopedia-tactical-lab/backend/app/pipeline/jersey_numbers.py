@@ -10,7 +10,8 @@ pieces with the same number are put together again.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -134,6 +135,23 @@ def _switch_cost(a: str, b: str) -> float:
     return ALIKE_SWITCH_COST if alike else SWITCH_COST
 
 
+def consistent_number(points: list[TrackPoint]) -> str | None:
+    """Require repeated full reads. A partial digit alone cannot protect a track."""
+    observed = [p for p in points if p.observation_state == "observed"]
+    counts = Counter(n for p in observed if (n := clear_read(p)) is not None)
+    if not counts or max(counts.values()) < 3:
+        return None
+    number = number_of(observed)[0]
+    if number is None or counts[number] < 3 or _mixed_numbers(counts, number):
+        return None
+    return number
+
+
+def _mixed_numbers(counts: Mapping[str, float], number: str) -> bool:
+    return any(n >= 2 and _switch_cost(other, number) == SWITCH_COST
+               for other, n in counts.items())
+
+
 def _segments(points: list[TrackPoint]) -> list[tuple[str, float, float]]:
     """The numbers worn along a track, as (number, first and last time it was clear). Usually just one."""
     seen, evidence = _evidence(points)
@@ -196,6 +214,39 @@ def _overlap(a: tuple[float, float, float, float], b: tuple[float, float, float,
     w = min(a[2], b[2]) - max(a[0], b[0])
     h = min(a[3], b[3]) - max(a[1], b[1])
     return max(0.0, w) * max(0.0, h) / max(1.0, min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])))
+
+
+def conflicting_jerseys(tracks: list[ActiveTrack], sides: dict[int, str]) -> set[int]:
+    """Withhold whole-track labels when a jersey is visibly elsewhere on that team."""
+    anchors = defaultdict(list)
+    conflicts = set()
+    for tr in tracks:
+        side = sides.get(tr.track_num)
+        if side not in ("offense", "defense"):
+            continue
+        observed = [p for p in tr.points if p.observation_state == "observed"]
+        number, _, votes = number_of(observed)
+        if number is None:
+            continue
+        if _mixed_numbers(votes, number):
+            conflicts.add(tr.track_num)
+            continue
+        anchors[side, number].append((tr.track_num, {p.timestamp: p for p in observed}))
+
+    for (_, number), group in anchors.items():
+        for owner, points in group:
+            reads = [p for p in points.values() if clear_read(p) == number]
+            if len(reads) < 3:
+                continue
+            for other, boxes in group:
+                if other == owner:
+                    continue
+                # Overlapping boxes may be two detections of one player.
+                elsewhere = sum(p.timestamp in boxes and _overlap(p.bbox, boxes[p.timestamp].bbox) < .1
+                                for p in reads)
+                if elsewhere >= 2:
+                    conflicts.add(other)
+    return conflicts
 
 
 def _crossing(tr: ActiveTrack, tracks: list[ActiveTrack], after: float, before: float) -> float:
