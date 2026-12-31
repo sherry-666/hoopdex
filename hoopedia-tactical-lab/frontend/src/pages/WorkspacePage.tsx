@@ -1,3 +1,5 @@
+import { LocalMatchups } from '../components/LocalMatchups';
+import { FormationReads } from '../components/FormationReads';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenReads } from '../components/ScreenReads';
 import { NbaContext, PlaybookLinks } from '../components/NbaContext';
@@ -919,6 +921,23 @@ export const WorkspacePage: React.FC = () => {
           </div>
         </div>
         <ActionTimeline steps={tracking?.action_sequence ?? []} time={currentTime} lang={lang} onJump={jumpToAction} />
+        {tracking && structured?.formation_analysis && <FormationReads analysis={structured.formation_analysis} trajectories={tracking.trajectories}
+          tracks={tracking.tracks} lang={lang} onJump={jumpToAction} onLoop={w => {
+            setSelectedTrackId(null);
+            seekTo(w.start_time, w.players.map(p => p.track_id));
+            setLoopAB({ enabled: true, a: w.start_time, b: Math.min(w.end_time, duration) });
+            videoRef.current?.play().catch(() => setIsPlaying(false));
+          }} />}
+        {tracking && activePoss && <LocalMatchups reads={structured?.local_matchups ?? []}
+          tracks={tracking.tracks} lang={lang} onJump={jumpToAction} onLoop={(read, ids) => {
+            const a = Math.max(activePoss.start_time, read.start - .8);
+            const b = Math.min(activePoss.end_time, duration, read.end + .8);
+            if (a >= b) return;
+            setSelectedTrackId(null);
+            seekTo(a, ids);
+            setLoopAB({ enabled: true, a, b });
+            videoRef.current?.play().catch(() => setIsPlaying(false));
+          }} />}
         {tracking && <ScreenReads diagnostics={structured?.screen_diagnostics} reads={structured?.screen_reads ?? []} tracks={tracking.tracks} lang={lang} onJump={jumpToAction} />}
         {tracking && <PlayBreakdowns tracking={tracking} lang={lang} onJump={jumpToAction}
           onLoop={play => {

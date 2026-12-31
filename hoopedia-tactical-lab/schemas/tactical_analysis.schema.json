@@ -36,6 +36,50 @@
         "proximity_frames": {"type": "integer", "minimum": 0}
       }
     },
+    "formation_analysis": {
+      "type": "object",
+      "required": ["source", "duration", "windows", "reasons", "checks"],
+      "properties": {
+        "source": {"const": "local_geometry_v1"},
+        "visibility": {
+          "type": "object",
+          "required": ["frames", "full_frames", "reacquired_full_frames", "reacquired_positions"],
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        },
+        "duration": {"type": "number", "minimum": 0},
+        "reasons": {"type": "object", "additionalProperties": {"type": "string"}},
+        "checks": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "label", "start_time", "end_time", "duration", "snapshot", "players", "confidence", "evidence"],
+            "properties": {
+              "side": {"enum": ["offense", "defense"]},
+              "label": {"enum": ["Five-Out", "Four-Out One-In", "Horns", "Double High", "Low Post", "Elbow Hub", "Transition", "Man-to-Man", "2-3 Zone", "3-2 Zone", "Box-and-One"]},
+              "start_time": {"type": "number"},
+              "end_time": {"type": "number"},
+              "duration": {"type": "number", "exclusiveMinimum": 0},
+              "snapshot": {"type": "number"},
+              "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+              "evidence": {"type": "object", "additionalProperties": {"type": "number"}},
+              "players": {
+                "type": "array", "minItems": 3, "maxItems": 5,
+                "items": {
+                  "type": "object", "required": ["track_id", "role", "x", "y", "on_ball"],
+                  "properties": {
+                    "track_id": {"type": "string"}, "role": {"type": "string"}, "on_ball": {"type": "boolean"},
+                    "x": {"type": "number", "minimum": 0, "maximum": 94},
+                    "y": {"type": "number", "minimum": 0, "maximum": 50}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "local_matchups": {"type": "array", "items": {"$ref": "#/$defs/local_matchup"}},
     "screen_reads": {"type": "array", "items": {"$ref": "#/$defs/screen_read"}},
     "offense": {
       "type": "object",
@@ -160,6 +204,25 @@
     }
   },
   "$defs": {
+    "local_matchup": {
+      "type": "object",
+      "required": ["kind", "handler", "screener", "defenders", "start", "focus", "end",
+                   "samples", "controls", "distance_ft", "coverage", "response_time"],
+      "properties": {
+        "kind": {"enum": ["pair_path", "screen_path", "two_close"]},
+        "handler": {"type": "string"},
+        "screener": {"type": ["string", "null"]},
+        "defenders": {"type": "array", "maxItems": 2, "uniqueItems": true, "items": {"type": "string"}},
+        "start": {"type": "number"},
+        "focus": {"type": "number"},
+        "end": {"type": "number"},
+        "samples": {"type": "integer", "minimum": 2},
+        "controls": {"type": "integer", "minimum": 2},
+        "distance_ft": {"type": "number", "minimum": 0},
+        "coverage": {"type": ["string", "null"]},
+        "response_time": {"type": ["number", "null"]}
+      }
+    },
     "screen_read": {
       "type": "object",
       "required": ["action", "handler", "screener", "on_ball_defender", "screen_defender", "start_time", "end_time",

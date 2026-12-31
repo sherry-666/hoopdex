@@ -236,7 +236,7 @@ export const TacticalBoardCanvas: React.FC<Props> = ({
         cx = xy0[0] * (1 - alpha) + xy1[0] * alpha;
         cy = xy0[1] * (1 - alpha) + xy1[1] * alpha;
         spd = p0.speed_fps * (1 - alpha) + p1.speed_fps * alpha;
-        if (p0.observation_state === 'interpolated' || p1.observation_state === 'interpolated') {
+        if (alpha < 1 && (p0.observation_state === 'interpolated' || p1.observation_state === 'interpolated')) {
           obs = 'interpolated';
         }
       }

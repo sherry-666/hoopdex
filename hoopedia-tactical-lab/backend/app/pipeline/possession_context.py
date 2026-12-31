@@ -38,29 +38,47 @@ def infer_direction(xs_by_ts: dict[float, list[float]], court_standard: str = "N
 
     Only the second half of the clip counts, so a fast break is judged by where it ends.
     """
-    ts = sorted(t for t, xs in xs_by_ts.items() if len(xs) >= 3)
-    if len(ts) < 3:
+    if not xs_by_ts:
         return None
-    late = [float(np.median(xs_by_ts[t])) for t in ts[len(ts) // 2:]]
+    # Split by elapsed footage before removing sparse frames. On a fast
+    # break most detections may belong to the half the players just left.
+    midpoint = (min(xs_by_ts) + max(xs_by_ts)) / 2
+    late = [float(np.median(xs)) for t, xs in xs_by_ts.items() if t >= midpoint and len(xs) >= 3]
+    if len(late) < 3:
+        return None
     offset = float(np.median(late)) - COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])["length"] / 2.0
     if abs(offset) < MIN_HALFCOURT_OFFSET_FT:
         return None
     return "right" if offset > 0 else "left"
 
 
+def _inside(p, spec):
+    return (p.court_x is not None and p.court_y is not None
+            and 0 <= p.court_x <= spec["length"] and 0 <= p.court_y <= spec["width"])
+
+
 def direction_from_tracks(tracks: list[ActiveTrack], sides: dict[int, str], court_standard: str = "NBA") -> str | None:
+    spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
     xs: dict[float, list[float]] = {}
     for tr in tracks:
         if sides.get(tr.track_num) in OTHER_SIDE:
             for p in tr.points:
-                if p.court_x is not None:
-                    xs.setdefault(p.timestamp, []).append(p.court_x)
+                xs.setdefault(p.timestamp, [])
+                if (getattr(p, "observation_state", "observed") in ("observed", "manual")
+                        and _inside(p, spec)):
+                    xs[p.timestamp].append(p.court_x)
     return infer_direction(xs, court_standard)
 
 
 def direction_from_parquet(df: pd.DataFrame, player_track_ids: set[str], court_standard: str = "NBA") -> str | None:
-    sub = df[df["track_id"].astype(str).isin(player_track_ids) & df["court_x"].notna()]
-    return infer_direction({float(t): list(map(float, g)) for t, g in sub.groupby("timestamp")["court_x"]}, court_standard)
+    spec = COURT_SPECS.get(court_standard.upper(), COURT_SPECS["NBA"])
+    players = df[df["track_id"].astype(str).isin(player_track_ids)]
+    xs = {float(t): [] for t in players["timestamp"].unique()}
+    sub = players[players["court_x"].between(0, spec["length"]) & players["court_y"].between(0, spec["width"])]
+    if "observation_state" in sub:
+        sub = sub[sub["observation_state"].isin(("observed", "manual"))]
+    xs.update({float(t): list(map(float, g)) for t, g in sub.groupby("timestamp")["court_x"]})
+    return infer_direction(xs, court_standard)
 
 
 def restandardize(tracks: list[ActiveTrack], direction: str, court_standard: str = "NBA") -> None:
@@ -169,7 +187,11 @@ def offense_evidence(
         if side not in OTHER_SIDE:
             continue
         for p in tr.points:
-            if p.court_x is not None and p.court_y is not None:
+            # A predicted box can cover an opponent's ball and invert both
+            # team assignments. Only count measured poses and positions.
+            if getattr(p, "observation_state", "observed") not in ("observed", "manual"):
+                continue
+            if _inside(p, spec):
                 dist.setdefault(p.timestamp, {}).setdefault(side, []).append(math.hypot(p.court_x - hoop[0], p.court_y - hoop[1]))
             boxes.setdefault(p.timestamp, []).append((side, p.bbox, p.action_tag in HOLDING_TAGS and p.action_score >= 0.42))
 

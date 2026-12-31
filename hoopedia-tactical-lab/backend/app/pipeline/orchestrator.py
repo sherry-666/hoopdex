@@ -42,6 +42,7 @@ from app.pipeline.action_recognizer import (
     format_action_sequence,
     recognize_layer2_actions,
 )
+from app.pipeline.ball_recovery import recover_contacts
 from app.pipeline.ball_tracker import moving_ball_candidates, track_basketball_and_events
 from app.pipeline.base import PipelineCancelledError, register_model_version, update_job_progress
 from app.pipeline.court_alignment import align_homographies
@@ -57,10 +58,13 @@ from app.pipeline.court_calibration import (
 from app.pipeline.detector import Detection, get_detector
 from app.pipeline.effective_tracks import effective_tracks, nearest_sample
 from app.pipeline.exporter import render_board_keyframes_for_ai
+from app.pipeline.formations import recognize_formations
+from app.pipeline.local_matchups import local_matchups
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
 from app.pipeline.jersey_numbers import read_numbers, undo_swaps
 from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
+from app.pipeline.player_recovery import recover_player_detections
 from app.pipeline.possession_context import (
     CONTEXT_CORRECTION,
     MIN_EVIDENCE,
@@ -358,7 +362,7 @@ def run_possession_detection_and_tracking(
         db,
         component="tracker",
         name="ByteTrack-Kalman-ReID",
-        version="1.4.0",
+        version="1.6.0",
         license_name="MIT (algorithm clean-room implementation)",
         config={"max_interp_gap_s": 1.2, "cielab_reid_gate": True},
     )
@@ -617,7 +621,13 @@ def run_possession_detection_and_tracking(
 
     kept_tracks = [t for t in tracks if t.track_num in track_id_map]
     parquet_path = settings.data_dir / "tracks" / f"{possession.id}.parquet"
-    save_tracks_parquet(parquet_path, track_id_map, kept_tracks)
+    # Second-pass boxes are for positional analysis and replay. Keep the
+    # original action/pose tracks as inputs to the ball and event models.
+    replay_tracks, reacquired = recover_player_detections(
+        frames, detections_by_ts, kept_tracks, homographies_by_ts,
+        team_side_by_num, possession.offensive_direction, court_standard,
+    )
+    save_tracks_parquet(parquet_path, track_id_map, replay_tracks)
     possession.tracking_parquet_path = str(parquet_path)
     possession.status = "tracked"
     db.commit()
@@ -635,7 +645,14 @@ def run_possession_detection_and_tracking(
             court_standard=court_standard,
             offensive_direction=possession.offensive_direction,
             has_native_basketball_detector=detector.has_native_basketball_classes,
+            highlight=possession.source_type == "HIGHLIGHTS",
         )
+
+        if possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes:
+            recover_contacts(
+                frames, detections_by_ts, kept_tracks, team_side_by_num,
+                ball_frames, ball_events, detector, source_video,
+            )
 
         # Optional verified broadcast scorebug delta:
         # 1. Check in-clip start vs end scorebug OCR (catches makes updated inside clip, e.g. P002 0-0 -> 0-3!)
@@ -828,6 +845,7 @@ def run_possession_detection_and_tracking(
     return {
         "frames_sampled": len(frames),
         "tracks_count": len(kept_tracks),
+        "reacquired_positions": reacquired,
         "identities_preserved": len(confirmed.keys() & reused),
         "identities_to_review": unmatched_names,
         "calibrated": bool(homographies_by_ts),
@@ -1044,6 +1062,7 @@ def get_effective_tracking(
                         "direction_deg": float(row["direction_deg"]) if pd.notna(row["direction_deg"]) else None,
                         "confidence": float(row["detection_confidence"]),
                         "observation_state": str(row["observation_state"]),
+                        "reacquired": row["observation_state"] == "observed" and bool(row.get("reacquired", False)),
                     }
                 )
             series_by_track[tid_s] = pts
@@ -1427,6 +1446,18 @@ def run_possession_tactical_analysis(
         turnover=poss.turnover,
     )
 
+    rule_result["formation_analysis"] = recognize_formations(
+        df, track_meta, payload["ball"], direction=poss.offensive_direction,
+        start=poss.start_time, end=poss.end_time, calibration=payload["calibration_confidence"],
+        length=payload["court_length"], width=payload["court_width"],
+    )
+
+    rule_result["local_matchups"] = local_matchups(
+        df, track_meta, payload["ball"], observed_events, direction=poss.offensive_direction,
+        start=poss.start_time, end=poss.end_time, calibration=payload["calibration_confidence"],
+        length=payload["court_length"], width=payload["court_width"], screens=rule_result["screen_reads"],
+    )
+
     # Use this run's screens immediately, including on the first analysis and after edits.
     payload["events"] = observed_events + rule_result.get("_overlay_events", [])
     payload["events"].sort(key=lambda e: e["start_time"])
@@ -1441,10 +1472,10 @@ def run_possession_tactical_analysis(
             db,
             component="tactical_rules",
             name="Hoopedia-Geometric-Rules",
-            version="1.2.0",
+            version="1.5.0",
             license_name="Project Internal (MIT)",
         )
-        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.2.0")
+        _persist_tactical_result(db, poss, rule_result, source="rules", model_version="rules-v1.5.0")
 
     gemini_out: dict[str, Any] | None = None
     if use_gemini:
@@ -1507,7 +1538,8 @@ def run_possession_tactical_analysis(
             _persist_tactical_result(
                 db,
                 poss,
-                gemini_out["analysis"],
+                {**gemini_out["analysis"], "formation_analysis": rule_result["formation_analysis"],
+                 "local_matchups": rule_result["local_matchups"]},
                 source="gemini",
                 model_version=get_settings().gemini_model,
             )

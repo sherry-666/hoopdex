@@ -214,3 +214,99 @@ def test_contact_without_court_mapping_does_not_invent_coordinates():
     frames = run([player], {0.: [ball(90)], .1: [ball(102)], .2: [ball(110)]}, {1: "offense"})
     assert all(b.ball_handler_track_num == 1 and b.ball_state == "held" for b in frames)
     assert all(b.estimated_court_x is None and b.estimated_court_y is None for b in frames)
+
+
+def highlight_tracks(players, detections):
+    frames = [(t, i, np.full((240, 320, 3), (30, 65, 155), np.uint8), 1.)
+              for i, t in enumerate(detections)]
+    return track_basketball_and_events(
+        frames, detections, players, {}, team_side_by_num={p.track_num: "offense" for p in players},
+        has_native_basketball_detector=True, highlight=True,
+    )[0]
+
+
+def test_color_can_follow_a_recent_detection_but_cannot_seed_or_transfer_control(monkeypatch):
+    from app.pipeline import ball_tracker
+
+    first = track(1, [80, 80, 80, 80, 80])
+    second = track(2, [110] * 5)
+    orange = Detection((104, 84, 116, 96), .49, 32, "basketball_orange")
+    monkeypatch.setattr(ball_tracker, "_detect_orange_ball_candidates", lambda *args: [orange])
+    frames = highlight_tracks([first, second], {0.: [], .1: [ball(80)], .2: [], .3: [], .4: []})
+    assert frames[0].observation_state == "missing"
+    assert frames[1].ball_handler_track_num == 1
+    assert not any(f.ball_handler_track_num == 2 for f in frames)
+    assert frames[2].pixel_x == 110
+    assert highlight_tracks([second], {0.: [], .1: []})[-1].observation_state == "missing"
+
+
+def test_low_dribble_between_two_contacts_survives_shoe_filter():
+    player = track(1, [90, 98, 100], tag="in_possession")
+    ds = {0.: [ball(90)], .1: [ball(98, 140)], .2: [ball(100)]}
+    frames = highlight_tracks([player], ds)
+    assert frames[1].pixel_y == 140 and frames[1].observation_state == "observed"
+    assert frames[1].ball_handler_track_num == 1
+
+
+@pytest.mark.parametrize("issue", ["ambiguous", "extra_ball", "no_pose", "gap", "missing", "shot", "predicted"])
+def test_bounce_needs_consistent_neighbors_and_visible_ball(issue):
+    from app.pipeline.ball_contact import measured_controls
+    player = track(1, [90, 98, 100], tag="in_possession")
+    ds = {0.: [ball(90)], .1: [ball(98, 140)], .2: [ball(100)]}
+    tracks = [player]
+    if issue == "ambiguous":
+        tracks.append(track(2, [250, 100, 250]))
+    elif issue == "extra_ball":
+        ds[.1].append(ball(190))
+    elif issue == "no_pose":
+        player.points[1].action_tag = None
+    elif issue == "gap":
+        player.points[-1].timestamp = .6
+        ds[.6] = ds.pop(.2)
+    elif issue == "missing":
+        ds[.1] = []
+    elif issue == "shot":
+        player.points[1].action_tag = "jump_shot"
+    elif issue == "predicted":
+        player.points[1].observation_state = "interpolated"
+    assert .1 not in measured_controls(tracks, {1: "offense", 2: "defense"}, ds)
+
+
+def test_clear_pose_and_ball_can_reacquire_after_long_gap():
+    player = track(1, [70, 260], tag="in_possession")
+    player.points[-1].timestamp = .8
+    frames = highlight_tracks([player], {0.: [ball(70)], .8: [ball(260)]})
+    assert frames[-1].observation_state == "observed" and frames[-1].pixel_x == 260
+    assert frames[-1].ball_state == "held" and frames[-1].ball_handler_track_num == 1
+
+
+@pytest.mark.parametrize("fit", [.12, float("nan"), float("inf")])
+def test_weak_camera_seed_cannot_replace_propagated_map(monkeypatch, fit):
+    from app.pipeline import court_alignment as camera
+
+    def align(self, read, rough, trusted):
+        # Optimizer seeds can survive even if the camera never reached them.
+        read[0].pose = np.array([1., 2., 3.])
+        read[0].fit = fit
+
+    monkeypatch.setattr(camera.CourtAligner, "align", align)
+    maps = {0.: (np.eye(3), .91)}
+    frames = [(0., 0, np.zeros((160, 320, 3), np.uint8), 1.)]
+    assert camera.align_homographies(frames, {}, maps, [0.]) is maps
+
+
+def test_weak_camera_seed_inside_short_pan_is_replaced_by_neighbor_bridge(monkeypatch):
+    from app.pipeline import court_alignment as camera
+
+    def align(self, read, rough, trusted):
+        for f, x, fit in zip(read, [10., 80., 14.], [.8, .1, .9]):
+            f.pose, f.fit = np.array([x, 20., 3.]), fit
+
+    monkeypatch.setattr(camera.CourtAligner, "align", align)
+    monkeypatch.setattr(camera.CourtAligner, "homography",
+                        lambda self, p: np.array([[1., 0., p[0]], [0., 1., 0.], [0., 0., 1.]]))
+    maps = {t: (np.eye(3), .91) for t in (0., .2, .4)}
+    frames = [(t, i, np.zeros((160, 320, 3), np.uint8), 1.) for i, t in enumerate(maps)]
+    aligned = camera.align_homographies(frames, {}, maps, [0.])
+    assert aligned[.2][0][0, 2] == pytest.approx(-12.)
+    assert maps[.2][0][0, 2] == 0.

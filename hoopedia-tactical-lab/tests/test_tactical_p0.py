@@ -125,6 +125,9 @@ def test_corrected_view_is_shared_and_reversible(db, tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "render_board_keyframes_for_ai", capture_board)
     monkeypatch.setattr(orchestrator, "analyze_possession_with_gemini", capture_prompt)
     orchestrator.run_possession_tactical_analysis(db, "p", use_gemini=True)
+    active = db.query(TacticalClassification).filter_by(possession_id="p", is_active=True).one()
+    assert isinstance(active.structured_json["local_matchups"], list)
+    assert active.structured_json["formation_analysis"]["source"] == "local_geometry_v1"
     assert seen["board"] == 89
     assert any(p["x"] == 89 for pts in seen["summary"]["sampled_trajectories_ft"].values() for p in pts)
     assert seen["summary"]["manual_ball_positions"][0]["estimated_court_y"] == 3
@@ -147,3 +150,37 @@ def test_corrected_view_is_shared_and_reversible(db, tmp_path, monkeypatch):
     assert tid not in view()["trajectories"]
     assert tid not in {t["track_id"] for t in view()["tracks"]}
     assert path.read_bytes() == original
+
+
+def test_local_formation_stats_skip_replays_old_versions_and_unknown_teams(db):
+    sample = dict(source="local_geometry_v1", duration=5, windows=[
+        dict(side="offense", duration=1.2, label="Horns"),
+        dict(side="defense", duration=.7, label="Man-to-Man"),
+    ])
+    for k in ("live", "replay", "unassigned", "old"):
+        db.add(Possession(id=k, video_id="v", start_time=0, end_time=5, is_replay=k == "replay",
+                          offensive_team_id="A" if k != "unassigned" else None,
+                          defensive_team_id="B" if k != "unassigned" else None, source_type="HIGHLIGHTS"))
+        db.add(TacticalClassification(possession_id=k, structured_json={} if k == "old" else {"formation_analysis": sample}))
+    db.add(TacticalClassification(possession_id="live", is_active=False, structured_json={"formation_analysis": sample}))
+    db.commit()
+    a = compute_team_tactical_dna(db, "A")["formation_analysis"]
+    b = compute_team_tactical_dna(db, "B")["formation_analysis"]
+    assert a["offense"]["analyzed"] == b["defense"]["analyzed"] == 1
+    assert a["offense"]["coverage"] == .24 and b["defense"]["coverage"] == .14
+    assert a["defense"]["coverage"] is b["offense"]["coverage"] is None
+
+
+def test_review_preserves_local_formation_evidence(db):
+    from app.routers.possessions import review_possession
+    from app.schemas import ReviewPossessionRequest
+    sample = dict(source="local_geometry_v1", duration=5, windows=[], reasons={}, checks={})
+    db.add(Possession(id="clip", video_id="v", start_time=0, end_time=5, source_type="HIGHLIGHTS"))
+    db.add(TacticalClassification(possession_id="clip", structured_json={"formation_analysis": sample}))
+    db.commit()
+    review_possession("clip", ReviewPossessionRequest(
+        review_status="corrected", structured_override={"formation_analysis": {"windows": ["invented"]}, "local_matchups": ["fake"]},
+    ), db)
+    active = db.query(TacticalClassification).filter_by(possession_id="clip", is_active=True).one()
+    assert "local_matchups" not in active.structured_json
+    assert active.source == "human" and active.structured_json["formation_analysis"] == sample
