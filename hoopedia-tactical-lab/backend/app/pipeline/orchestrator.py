@@ -57,6 +57,7 @@ from app.pipeline.court_calibration import (
     standardize_offense_right,
 )
 from app.pipeline.detector import Detection, get_detector
+from app.pipeline.drive_continuity import recover_drive_releases, relabel_replay_boxes
 from app.pipeline.effective_tracks import effective_tracks, nearest_sample
 from app.pipeline.exporter import render_board_keyframes_for_ai
 from app.pipeline.formations import recognize_formations
@@ -668,6 +669,28 @@ def run_possession_detection_and_tracking(
                 frames, detections_by_ts, kept_tracks, team_side_by_num,
                 ball_frames, ball_events, detector, source_video,
             )
+
+            if run_ocr and any(e.event_type == "shot" and e.actor_track_num is None for e in ball_events):
+                protected = {c.payload_json.get("track_id") for c in db.query(ManualCorrection).filter_by(
+                    possession_id=possession.id, is_active=True,
+                ) if c.payload_json}
+                jerseys = {pt.track_num: ident.jersey_number for ident, pt, _, _ in pending_id_rows
+                           if not ident.is_confirmed and ident.source != "manual" and pt.id not in protected}
+                moves = recover_drive_releases(
+                    frames, detections_by_ts, kept_tracks, team_side_by_num, jerseys, ball_events, source_video,
+                )
+                if moves:
+                    replay_tracks = relabel_replay_boxes(replay_tracks, moves)
+                    affected = set(moves.values()) | {n for n, _ in moves}
+                    changed = {t.track_num: t for t in replay_tracks if t.track_num in affected}
+                    for ident, pt, _, _ in pending_id_rows:
+                        if pt.track_num in changed:
+                            points = changed[pt.track_num].points
+                            pt.start_time = ident.start_time = points[0].timestamp
+                            pt.end_time = ident.end_time = points[-1].timestamp
+                            pt.frame_count = len(points)
+                            pt.avg_detection_confidence = round(float(np.mean([p.detection_confidence for p in points])), 4)
+                    save_tracks_parquet(parquet_path, track_id_map, replay_tracks)
 
         # Optional verified broadcast scorebug delta:
         # 1. Check in-clip start vs end scorebug OCR (catches makes updated inside clip, e.g. P002 0-0 -> 0-3!)
