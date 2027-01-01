@@ -67,6 +67,7 @@ from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pix
 from app.pipeline.jersey_numbers import conflicting_jerseys, read_numbers, undo_swaps
 from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
 from app.pipeline.player_recovery import recover_player_detections, restore_visible_players
+from app.pipeline.referee_crossings import exclude_referee_crossings
 from app.pipeline.possession_context import (
     CONTEXT_CORRECTION,
     MIN_EVIDENCE,
@@ -477,6 +478,11 @@ def run_possession_detection_and_tracking(
 
     replay_sides = {n: "unknown" if not possession_known and a.team_side in OTHER_SIDE else a.team_side
                     for n, a in team_map.items()}
+    referee_positions = 0
+    if highlight:
+        tracks, before_cap, referee_positions = exclude_referee_crossings(
+            tracks, before_cap, replay_sides, detections_by_ts,
+        )
     kept_tracks = [t for t in tracks if replay_sides.get(t.track_num) != "bench_or_crowd"]
     # Second-pass boxes are for positional analysis and replay. Keep the
     # original action/pose tracks as inputs to the ball and event models.
@@ -906,6 +912,7 @@ def run_possession_detection_and_tracking(
         "frames_sampled": len(frames),
         "tracks_count": len(replay_tracks),
         "restored_positions": restored,
+        "excluded_referee_positions": referee_positions,
         "reacquired_positions": reacquired,
         "crop_player_positions": crop_positions,
         "crop_ball_observations": len(crop_ball_times),
