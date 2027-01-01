@@ -175,6 +175,7 @@ def _link(track, finish, trace, tracks, sides, jerseys):
 def recover_drive_releases(
     frames, detections, tracks: list[ActiveTrack], sides: dict[int, str],
     jerseys: dict[int, str | None], events: list[BallEvent], source: Path,
+    *, replay_tracks: list[ActiveTrack] | None = None,
 ) -> dict[tuple[int, float], int]:
     """Return replay-only box transfers, keyed by (old track, timestamp).
 
@@ -223,6 +224,11 @@ def recover_drive_releases(
         if set(moves.values()) & {n for n, _ in transfers}:
             continue
         if moves.get(window.start) != donor.track_num:
+            continue
+        # Position recovery may have already extended the owner on the
+        # board. Never label a shot if its transfer would duplicate a time.
+        if any(p.timestamp in moves for tr in replay_tracks or ()
+               if tr.track_num == owner.track_num for p in tr.points):
             continue
         shot.actor_track_num = owner.track_num
         shot.evidence = (

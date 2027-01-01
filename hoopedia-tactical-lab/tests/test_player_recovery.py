@@ -91,3 +91,98 @@ def test_crop_cannot_steal_a_crossing_track_or_chain_a_recovery(challenge):
     assert count == int(challenge == "clear")
     assert result[0].points[1].reacquired == (challenge == "clear")
     assert tracks[0].points[1].observation_state == "interpolated"
+
+
+def crowded_scene():
+    frames = [(i / 5, i, np.full((140, 600, 3), 100, np.uint8), 1.) for i in range(3)]
+    maps = {t: (np.eye(3), .8) for t, *_ in frames}
+
+    def make(n, state="observed"):
+        points = []
+        for t, i, im, _ in frames:
+            x = n * 50 + i
+            im[10:110, x-15:x+15] = 230 if n <= 6 else 25
+            points.append(TrackPoint(t, i, (x-15, 10, x+15, 110), x, 110, .94, state,
+                                     5*n+i, 25., 5*n+i, 25.))
+        return ActiveTrack(n, None, np.array([]), None, .4, points=points)
+
+    tracks = [make(i) for i in [1, 2, 3, 4, 7, 8]]
+    tracks.append(make(5, "interpolated"))
+    sides = {i: "offense" if i <= 6 else "defense" for i in range(1, 9)}
+    return tracks, [*tracks, make(6)], sides, frames, maps, "NBA"
+
+
+def test_restore_measured_run_only_removes_fills_and_does_not_change_action_tracks():
+    from app.pipeline.player_recovery import restore_visible_players
+
+    inputs = crowded_scene()
+    tracks, count = restore_visible_players(*inputs)
+    assert count == 3
+    assert {a.track_num for a in tracks} == {1, 2, 3, 4, 6, 7, 8}
+    recovered = next(a for a in tracks if a.track_num == 6)
+    assert recovered.points[1].speed_fps == 5.
+    assert all(p.observation_state == "observed" for p in recovered.points)
+    assert inputs[1][-1].points[1].speed_fps == 0
+    assert len(inputs[0][-1].points) == 3 and inputs[0][-1].track_num == 5
+    assert restore_visible_players(tracks, *inputs[1:])[1] == 0
+
+
+def test_partial_pruning_preserves_original_track_and_orders_samples():
+    from app.pipeline.player_recovery import restore_visible_players
+
+    tracks, before, sides, frames, maps, standard = crowded_scene()
+    tracks[-1] = replace(tracks[-1], points=[tracks[-1].points[1]])
+    tr = before[-1]
+    tracks.append(replace(tr, points=[tr.points[0], tr.points[2]]))
+    result, count = restore_visible_players(tracks, before, sides, frames, maps, standard)
+    assert count == 1
+    assert [p.timestamp for a in result if a.track_num == 6 for p in a.points] == [0., .2, .4]
+    assert len(tracks[-1].points) == 2
+
+
+@pytest.mark.parametrize("case", [
+    "wrong_team", "sixth", "manual", "weak", "unmapped", "jump", "split", "reacquired",
+    "other_track", "referee", "unknown", "no_contrast", "ambiguous", "jersey", "off_court",
+])
+def test_pruned_runs_require_independent_motion_kit_and_capacity_evidence(case):
+    from app.pipeline.player_recovery import restore_visible_players
+    from app.pipeline.jersey_numbers import NUMBERS
+
+    tracks, before, sides, frames, maps, standard = crowded_scene()
+    candidate = before[-1]
+    mid = candidate.points[1]
+    if case == "wrong_team":
+        frames[1][2][:, 280:320] = 25
+    elif case in ("sixth", "manual"):
+        tracks[-1].points[1].observation_state = "manual" if case == "manual" else "observed"
+    elif case == "weak":
+        mid.detection_confidence = .4
+    elif case == "unmapped":
+        maps[.2] = (np.eye(3), .2)
+    elif case == "jump":
+        mid.court_x = 86.
+    elif case == "split":
+        candidate.points.pop(1)
+    elif case == "reacquired":
+        mid.reacquired = True
+    elif case == "other_track":
+        tracks[1].points[1].bbox = mid.bbox
+    elif case == "referee":
+        candidate.referee_votes = 10
+    elif case == "unknown":
+        sides[6] = "unknown"
+    elif case == "no_contrast":
+        frames[1][2][:] = 220
+    elif case == "ambiguous":
+        sides[9] = "offense"
+        before.append(replace(candidate, track_num=9))
+    elif case == "jersey":
+        votes = np.zeros(len(NUMBERS))
+        votes[NUMBERS.index("10")] = .97
+        for p in [mid, tracks[0].points[1]]:
+            p.number_read = votes
+    elif case == "off_court":
+        mid.court_x = 95.
+    result, count = restore_visible_players(tracks, before, sides, frames, maps, standard)
+    assert count == 0
+    assert all(a.track_num != 6 for a in result)
