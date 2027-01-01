@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' file: data: blob:">
+<title>Hoopedia · 回合标注</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b141c;color:#edf4fa;font:15px/1.55 system-ui,sans-serif}
+main{width:min(1400px,96%);margin:auto;padding:20px 0 48px}h1,h2,p{margin:0}h1{font-size:20px}h2{font-size:16px}
+.bar,header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1}header{padding:0 0 18px;border-bottom:1px solid #293d4b}
+mark{color:#67e8c8;background:none;letter-spacing:2px;font-weight:800;font-size:14px}
+nav{margin:18px 0}.strip{height:4px;background:#233542;margin-bottom:18px}.strip i{display:block;height:100%;background:#67e8c8}
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,31%);gap:18px;align-items:start}
+section{padding:18px;border:1px solid #293d4b;background:#101f2b;border-radius:12px;margin-bottom:14px}
+video{display:block;width:100%;aspect-ratio:16/9;background:black;border-radius:10px}
+button,input,select,.file{font:inherit;color:inherit;border:1px solid #354d61;border-radius:7px;background:#192d3c;padding:8px 12px;min-width:0}
+button,select,.file{cursor:pointer}button:hover,.file:hover{border-color:#67e8c8}button:disabled{cursor:default;opacity:.4}
+.hot,.active{background:#67e8c8;border-color:#67e8c8;color:#07171d;font-weight:700}
+small,p{color:#aac0cf;font-size:14px}p{margin:10px 0}.warn{color:#ffd38b}
+time{color:#67e8c8;font-size:21px;font-variant-numeric:tabular-nums;font-weight:650}
+#controls{margin:12px 0 18px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}
+label>input:not([type=checkbox]),label>select{width:100%;display:block;margin-top:4px}
+#actions button:last-child{grid-column:span 2}#save{width:100%;margin-top:8px}#complete label{padding:7px;background:#182c3b;border-radius:6px;cursor:pointer}
+input[type=checkbox]{accent-color:#67e8c8;width:16px;height:16px;vertical-align:middle}
+#list>div{border-top:1px solid #293d4b;margin-top:10px;padding-top:10px}#list button{padding:5px 10px}
+#list .jump{background:none;color:#67e8c8;font-variant-numeric:tabular-nums}.danger{color:#ffb5a8}
+#jump{max-width:62vw}#notice{min-height:21px}#fields label{color:#c4d6e2}#fields input,#fields select{color:white}
+[hidden]{display:none!important}@media(max-width:850px){article{display:flex;flex-direction:column}article>div,aside{width:100%}main{width:94%}#jump{max-width:100%}#controls{gap:5px}#controls button{padding:7px}}
+</style>
+<main>
+<header><mark>HOOPEDIA</mark><h1>回合标注</h1><div class="grow"></div><small id="status"></small>
+<label class="file">导入进度<input hidden type="file" accept=".json" id="open"></label><button id="download" class="hot">导出标注 JSON</button></header>
+<nav><button id="prev">上一段</button><select id="jump" aria-label="选择片段"></select><button id="next">下一段</button>
+<div class="grow"></div><small id="progress"></small></nav><div class="strip"><i id="meter"></i></div>
+<article><div>
+<video controls playsinline muted preload="auto" id="video"></video>
+<div id="controls" class="bar"><small>原片</small><time id="clock"></time><div class="grow"></div>
+<button id="back">−1 帧</button><button id="play">播放</button><button id="forward">+1 帧</button>
+<select id="rate" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select></div>
+<section><div class="bar"><h2>本段动作</h2><div class="grow"></div><small id="count"></small></div><div id="list"></div></section>
+<p>空格播放或暂停，左右键逐帧查看。片段为静音 24 fps 副本，时间按原视频计算。只记看清的动作，号码不确定就留空。</p>
+<p>页面仅在本机运行。关闭前请导出 JSON 备份，下次可导入继续标注。</p>
+</div><aside>
+<section><div class="bar"><h2 id="editor">记录动作</h2><div class="grow"></div><button id="cancel" hidden>取消修改</button></div>
+<div id="actions" class="grid"></div><p id="hint"></p>
+<div class="grid" id="fields">
+<label>球队<select id="side"></select></label>
+<label><span id="actor">球衣号码</span><input id="jersey" inputmode="numeric" maxlength="2" placeholder="未知"></label>
+<label id="handlerField">持球人号码<input id="handler" inputmode="numeric" maxlength="2" placeholder="未知"></label>
+<label class="shot">出手方式<select id="type"></select></label><label class="shot">出手区域<select id="zone"></select></label>
+<label class="shot">投篮结果<select id="made"><option value="">未知</option><option value="true">进</option><option value="false">不进</option></select></label>
+</div><button class="hot" id="save">记录当前时刻</button><small class="warn" id="notice" role="status"></small>
+</section>
+<section><h2>本段哪些动作已标全？</h2><p>只给勾选的类别打分。确认全段没有某动作也要勾选它。看不清或未看完请留空。</p><div id="complete" class="grid"></div></section>
+</aside></article></main>
+<script id="config" type="application/json">__REVIEW_DATA__</script>
+<script>
+'use strict';
+const cfg=JSON.parse(document.getElementById('config').textContent);
+const $=id=>document.getElementById(id), video=$('video');
+const actions=Object.values(cfg.actions), zh=Object.fromEntries(Object.entries(cfg.actions).map(([label,k])=>[k,label]));
+const hints={screen:'在持球人经过掩护人时暂停。号码分别填掩护人和持球人，不记录无球掩护。',shot:'在球离手时暂停。记录出手人，结果等看清后再填。',pass:'记录球离手时刻和传球人。',block:'记录封盖发生时刻和盖帽人。被盖的投篮另记一条。',rebound:'记录控制住篮板球的时刻和球员。',steal:'记录抢断人取得球权的时刻。这次失误不重复记。',turnover:'只记未被抢断的失误，填写失去球权的球员。'};
+const blank=()=>cfg.clips.map(c=>({...c,events:[],reviewed:[]}));
+let rows=blank(), index=0, action='shot', editing=null;
+const row=()=>rows[index], value=id=>$(id).value.trim()||null;
+const key='hoopedia-review:'+JSON.stringify(cfg.clips);
+const data=()=>({format:cfg.format,possessions:rows});
+const time=()=>Math.min(row().end-.001,Math.round((row().start+video.currentTime)*1000)/1000);
+const numberOK=n=>n===null||typeof n==='string'&&/^[0-9]{1,2}$/.test(n);
+function valid(state){
+ return state?.format===cfg.format&&Array.isArray(state.possessions)&&state.possessions.length===cfg.clips.length&&
+ state.possessions.every((p,i)=>Object.entries(cfg.clips[i]).every(([k,v])=>v===p[k])&&
+ Array.isArray(p.reviewed)&&p.reviewed.every(a=>actions.includes(a))&&Array.isArray(p.events)&&p.events.every(e=>
+ actions.includes(e.action)&&Number.isFinite(e.t)&&p.start<=e.t&&e.t<p.end&&numberOK(e.jersey)&&numberOK(e.handler??null)&&
+ [null,...Object.values(cfg.sides)].includes(e.side)&&[true,false,null].includes(e.made??null)&&
+ [null,...Object.values(cfg.types)].includes(e.type??null)&&[null,...Object.values(cfg.zones)].includes(e.zone??null)));
+}
+function progress(){
+ const done=rows.filter(p=>p.reviewed.length).length;
+ $('progress').textContent=done+' / '+rows.length+' 段已选评测类别';
+ $('meter').style.width=(100*done/rows.length)+'%';
+ rows.forEach((p,i)=>$('jump').options[i].text=(p.reviewed.length?'✓ ':'')+p.id+'　'+p.video+'　'+p.start.toFixed(1)+'–'+p.end.toFixed(1)+' s');
+}
+function persist(){
+ try{localStorage.setItem(key,JSON.stringify(data()));$('status').textContent='已保存在本机'}
+ catch{$('status').textContent='浏览器无法保存，请导出备份'}
+ progress();
+}
+function button(text,fn,cls=''){
+ const el=document.createElement('button');el.textContent=text;el.onclick=fn;el.className=cls;return el;
+}
+function select(a){
+ action=a;$('notice').textContent='';$('hint').textContent=hints[a];
+ [...$('actions').children].forEach((btn,i)=>btn.classList.toggle('active',actions[i]===a));
+ document.querySelectorAll('.shot').forEach(el=>el.hidden=a!=='shot');
+ $('handlerField').hidden=a!=='screen';$('actor').textContent=a==='screen'?'掩护人号码':'球衣号码';
+ $('side').disabled=a==='screen';
+}
+function editor(e=null){
+ editing=e;select(e?.action||action);
+ $('cancel').hidden=!e;$('editor').textContent=e?'修改动作':'记录动作';
+ $('save').textContent=e?'用当前时刻更新':'记录当前时刻';
+ for(const k of ['side','jersey','handler','type','zone','made']) $(k).value=e?.[k]??'';
+ if(action==='screen')$('side').value='offense';
+}
+function seek(t){video.pause();video.currentTime=Math.max(0,Math.min(t,row().end-row().start-.001))}
+function events(){
+ const list=$('list');list.replaceChildren();$('count').textContent=row().events.length+' 条';
+ if(!row().events.length){const p=document.createElement('p');p.textContent='暂停在动作发生的画面，选择类别后记录。';list.append(p)}
+ for(const e of row().events){
+  const el=document.createElement('div');el.className='bar';
+  const label=document.createElement('span');label.className='grow';
+  label.textContent=zh[e.action]+'　'+(e.jersey?'#'+e.jersey:'号码未知')+(e.action==='screen'?' → 持球人 '+(e.handler?'#'+e.handler:'未知'):'')+(e.made==null?'':e.made?'　进':'　不进');
+  el.append(button(e.t.toFixed(2)+' s',()=>seek(e.t-row().start),'jump'),label,
+   button('修改',()=>{seek(e.t-row().start);editor(e)}),
+   button('删除',()=>{if(!confirm('删除这条动作记录？'))return;row().events=row().events.filter(item=>item!==e);row().reviewed=row().reviewed.filter(k=>k!==e.action);refresh()} ,'danger'));
+  list.append(el);
+ }
+}
+function refresh(){
+ editor();events();persist();
+ for(const el of $('complete').querySelectorAll('input'))el.checked=row().reviewed.includes(el.value);
+}
+$('save').onclick=()=>{
+ video.pause();
+ const e={action,t:time(),side:value('side'),jersey:value('jersey')};
+ if(action==='screen')e.handler=value('handler');
+ if(action==='shot')Object.assign(e,{type:value('type'),zone:value('zone'),made:JSON.parse(value('made'))});
+ if(!numberOK(e.jersey)||!numberOK(e.handler??null)||e.handler&&e.handler===e.jersey){
+  $('notice').textContent='请填一至两位数字。掩护人与持球人不能同号。';return;
+ }
+ if(row().events.some(a=>a!==editing&&a.action===action&&Math.abs(a.t-e.t)<.02&&a.jersey===e.jersey)){
+  $('notice').textContent='这个时刻已有相同记录。';return;
+ }
+ row().reviewed=row().reviewed.filter(k=>k!==editing?.action&&k!==action);
+ row().events=row().events.filter(a=>a!==editing).concat(e).sort((a,b)=>a.t-b.t);
+ refresh();$('notice').textContent='已记录 '+e.t.toFixed(2)+' s，核对后请勾选已标全。';
+};
+$('cancel').onclick=()=>editor();
+function go(i){
+ index=i;video.pause();$('jump').selectedIndex=i;
+ $('prev').disabled=i===0;$('next').disabled=i===rows.length-1;
+ $('save').disabled=true;video.src=cfg.media[i];video.playbackRate=Number($('rate').value);
+ refresh();
+}
+video.onloadeddata=()=>{$('save').disabled=false;video.playbackRate=Number($('rate').value)};
+video.onerror=()=>{$('notice').textContent='视频未加载，请先完整解压文件夹，再打开 index.html。'};
+function updateTime(){$('clock').textContent=time().toFixed(2)+' s';requestAnimationFrame(updateTime)}
+$('jump').onchange=()=>go($('jump').selectedIndex);
+$('prev').onclick=()=>go(index-1);$('next').onclick=()=>go(index+1);
+$('play').onclick=()=>video.paused?video.play():video.pause();
+video.onplay=()=>$('play').textContent='暂停';video.onpause=()=>$('play').textContent='播放';
+$('back').onclick=()=>seek(video.currentTime-1/24);$('forward').onclick=()=>seek(video.currentTime+1/24);
+$('rate').onchange=()=>video.playbackRate=Number($('rate').value);
+document.onkeydown=e=>{
+ if(e.target.matches('input,select,video')||e.ctrlKey||e.metaKey||e.altKey)return;
+ const k={Space:'play',ArrowLeft:'back',ArrowRight:'forward'}[e.code];
+ if(k){e.preventDefault();$(k).click()}
+};
+$('download').onclick=()=>{
+ const link=document.createElement('a');link.download='hoopedia-labels.json';
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(data(),null,2)],{type:'application/json'}));
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+};
+$('open').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+  const state=JSON.parse(await file.text());if(!valid(state))throw Error();
+  if(rows.some(p=>p.events.length||p.reviewed.length)&&!confirm('用导入的备份替换当前进度？'))return;
+  rows=state.possessions;go(0);
+ }catch{alert('文件无效或片段和当前标注包不一致。')}
+ finally{e.target.value=''}
+};
+cfg.clips.forEach(c=>$('jump').add(new Option(c.id,c.id)));
+for(const [id,opts] of [['side',cfg.sides],['type',cfg.types],['zone',cfg.zones]]){
+ $(id).add(new Option('未知',''));for(const [name,v] of Object.entries(opts))$(id).add(new Option(name,v));
+}
+for(const a of actions){
+ $('actions').append(button(zh[a],()=>{video.pause();select(a);$('side').value=a==='screen'?'offense':''}));
+ const check=document.createElement('input'),label=document.createElement('label');check.type='checkbox';check.value=a;
+ check.onchange=()=>{row().reviewed=actions.filter(k=>$('complete').querySelector('input[value="'+k+'"]').checked);persist()};
+ label.append(check,zh[a]);$('complete').append(label);
+}
+try{const saved=JSON.parse(localStorage.getItem(key));if(valid(saved))rows=saved.possessions}catch{}
+go(0);updateTime();
+</script></html>
