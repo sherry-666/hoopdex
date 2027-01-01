@@ -149,19 +149,45 @@ backend/.venv/bin/python scripts/init_db.py
 backend/.venv/bin/pytest -v tests/
 ```
 
-### 4. 用真实回合评测准确率
+### 4. 用真实回合评测动作识别
 
-自动化测试只检查逻辑，不代表真实比赛上的准确率。要量准确率，需要有人看视频填标准答案：
+在工作台处理视频后，可选离线标注页或表格。由人先看原片，不看预测，不能把模型结果填成标准答案。按整场比赛留出未参与开发的测试集，覆盖投失、失误和防守成功的回合。集锦只代表剪辑选中的片段。
+
+#### 离线标注页
+
+本地准备一份 `clips.json`。每段有唯一编号，`video` 对应工作台的视频名，`source` 为本地原片路径，可相对清单所在目录填写。起止时间用原片秒数，开始计入、结束不计入。
+
+```json
+[{"id":"P01","video":"game.mp4","source":"game.mp4","start":31.2,"end":43.8}]
+```
 
 ```bash
-# 生成 10 个回合的标注表（带下拉选项和填写说明）
-backend/.venv/bin/python scripts/possession_eval.py template labels.xlsx
+# 使用本机 FFmpeg 生成静音视频和标注页面
+backend/.venv/bin/python scripts/clip_review.py clips.json review.zip
 
-# 在工作台处理完同一段视频后打分，生成 labels.report.md 和 labels.report.json
+# 在已处理这些原片的工作台保存本轮预测，单独保管
+backend/.venv/bin/python scripts/possession_eval.py freeze clips.json baseline.json
+
+# 评测页面导出的人工标注
+backend/.venv/bin/python scripts/possession_eval.py score hoopedia-labels.json --baseline baseline.json
+```
+
+完整解压后用浏览器打开 `index.html`，空格播放或暂停，左右键在 24 fps 副本上逐帧移动。记录时自动换算到原视频时间。可导出 JSON 并在同一批次导入继续。不要依赖浏览器缓存保存唯一副本。导入备份会替换当前批次的进度。
+
+- 只勾选本段确实核对完整的动作类别。确认没有抢断也要勾选抢断，才能惩罚误报。不确定是否发生的类别不勾选。补记、改动或删除后要重新确认。
+- 有球掩护记持球人经过掩护人的时刻。分开填掩护人和持球人的号码，号码看不清就留空。无球掩护不在这项统计内。
+- 不传 `--baseline` 则读取当前工作台数据库。快照会核对编号、视频名和时间范围。用同一份标注对比版本时请另存每次报告，避免同名覆盖。
+- 打分时从未应用战术板修订的轨迹重新计算有球掩护，按接触时间匹配，排除混合了无球掩护的普通 `screen` 叠加事件。报告列出动作检出、两个角色的正确率和各时刻可用的位置。缺少实测位置不能证明没有防守人。
+- 本工具只在本地工作。原片、标注、预测快照和导出文件都请保存在公开仓库外。
+
+#### 表格标注
+
+```bash
+backend/.venv/bin/python scripts/possession_eval.py template labels.xlsx --possessions 100
 backend/.venv/bin/python scripts/possession_eval.py score labels.xlsx
 ```
 
-标准答案必须由人填写，不能用模型的输出代替。
+表格支持额外标注球员位置。按表内说明标全投篮、篮板、盖帽、抢断和失误。传球与有球掩护分开确认。旧版表格缺少掩护列时不计这一项。两种输入都输出同名的 `.report.md` 和 `.report.json`。
 
 也可以用[同场 SportVU 坐标离线检查原始追踪](docs/TRACKING_BENCHMARK.md)，定位持球、传球与轨迹切换的疑点。
 

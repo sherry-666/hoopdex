@@ -182,3 +182,60 @@ def test_scores_from_the_workbench_database(tmp_path, monkeypatch, capsys):
         engine.dispose()
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_screen_scoring_is_opt_in_and_distinguishes_roles(tmp_path):
+    path = _fill(tmp_path / "screen.xlsx", poss=[("P01", "a", 0, 10, "否", "", "是")],
+                 events=[("P01", "4.8", "有球掩护", "进攻", "00", None, None, None, None, "7")])
+    labels = pe.read_labels(path)
+    tracks = [{"track_id": str(i), "jersey_number": num, "team_side": "offense"}
+              for i, num in enumerate(["00", "9"])]
+    read = {"contact_time": 5., "screener": "0", "handler": "1"}
+    pl = {"tracks": tracks, "screen_reads": [read, dict(read, source="manual")],
+          "events": [{"event_type": "screen", "start_time": 5., "source": "rules"}]}
+    preds = {"P01": pe.predictions_from_payloads([pl], 0, 10)}
+    res = pe.score(labels, preds)
+    assert res["events"]["screen"] == {"matched": 1, "labelled": 1, "predicted": 1}
+    assert res["fields"]["screener"]["right"] == 1
+    assert res["fields"]["handler"]["right"] == 0
+    assert "持球人错" in pe.render_report(res, [])
+    tracks[1]["is_confirmed"] = True
+    assert pe.score(labels, {"P01": pe.predictions_from_payloads([pl], 0, 10)})["fields"]["handler"]["total"] == 0
+    assert pe.score(_labels([]), preds)["events"]["screen"]["predicted"] == 0
+
+
+def test_ball_screen_replay_uses_contact_time_without_workbench_edits():
+    from test_screen_reads import sequence
+    df, handlers = sequence()
+    payload = {"possession_id": "p", "start_time": 0., "end_time": 3.,
+               "tracks": [{"track_id": tid, "team_side": "offense" if tid in "hs" else "defense"}
+                          for tid in "hsab"], "events": [],
+               "ball": [{"timestamp": t, "ball_handler_track_id": h, "observation_state": "observed"}
+                        for t, h in handlers.items()]}
+    evidence = pe.screen_evidence(payload, df)
+    assert evidence["screen_diagnostics"]["proximity_frames"] > 0
+    screen, = evidence["screen_reads"]
+    assert screen["handler"] == "h" and screen["screener"] == "s"
+    assert screen["start_time"] < screen["contact_time"] < screen["end_time"]
+    df.loc[df.track_id == "s", "observation_state"] = "manual"
+    assert not pe.screen_evidence(payload, df)["screen_reads"]
+
+
+def test_tracking_diagnostics_do_not_union_nearby_samples():
+    tracks = [{"side": side, "points": [(t, x, 20, state)]} for side, t, x, state in [
+        ("offense", 3, 1, "observed"), ("defense", 3.1, 1, "observed"), ("offense", 3, 2, "manual"),
+        ("defense", 3, 2, "interpolated"), ("defense", 3, -5, "observed"), ("referee", 3, 1, "observed")]]
+    assert pe.tracking_at(tracks, 3.02, [3., 3.1], [3.]) == {
+        "timestamp": 3., "offense": 1, "defense": 0, "interpolated": 1, "handler": True}
+    assert pe.tracking_at(tracks, 3.02, [3.02, 3.1])["offense"] == 0
+    assert pe.tracking_at(tracks, 4)["timestamp"] is None
+
+
+def test_template_for_100_has_range_validation_and_preserves_ids(tmp_path):
+    path = tmp_path / "set.xlsx"
+    pe.write_template(path, 100)
+    wb = load_workbook(path)
+    assert wb.defined_names["PossessionIDs"].attr_text.endswith("$A$101")
+    assert wb[pe.SHEET_POSS]["A101"].value == "P100"
+    assert wb[pe.SHEET_EVENTS]["J2"].number_format == "@"
+    assert wb[pe.SHEET_EVENTS].data_validations.dataValidation[0].formula1 == "PossessionIDs"

@@ -35,7 +35,8 @@ POSITION_GATE_FT = 10.0  # further apart than this is "missed" + "extra", not a 
 SHEET_POSS, SHEET_EVENTS, SHEET_POS = "回合", "事件", "球员位置"
 UNCLEAR = "看不清"
 
-ACTIONS = {"投篮": "shot", "传球": "pass", "篮板": "rebound", "盖帽": "block", "抢断": "steal", "失误": "turnover"}
+ACTIONS = {"投篮": "shot", "传球": "pass", "篮板": "rebound", "盖帽": "block", "抢断": "steal", "失误": "turnover",
+           "有球掩护": "screen"}
 SIDES = {"进攻": "offense", "防守": "defense"}
 SHOT_TYPES = {
     "接球投篮": "Catch and Shoot", "急停跳投": "Pull-Up", "后撤步": "Step Back", "后仰": "Fadeaway",
@@ -59,12 +60,16 @@ INSTRUCTIONS = """\
 1. 自己看视频填，不要先看模型的结果，也不要让 AI 代填。看不清就选“看不清”或留空，不要猜。
 2. 时间用视频播放器上的时间：可以写秒数（83.4），也可以写 分:秒（1:23.4）。误差在半秒以内就够用。
 
-“回合”表：10 个回合，每个一行
+“回合”表　每个回合一行
 · 视频：写上传到工作台时的文件名或标题，要一模一样。
 · 开始、结束：这个回合在视频里的起止时间。
 · 传球全标了：只有把这个回合的每一次传球都记进“事件”表，才选“是”。选“否”就不给传球打分。
 
-“事件”表：每发生一次写一行
+· 掩护全标了　仅评有球掩护。确认看完整段并标全后选“是”，包括确认没有掩护的回合。
+
+“事件”表　每发生一次写一行
+· 有球掩护记持球人经过掩护人的时刻。“号码”填掩护人，“持球人号码”填使用掩护的人。
+· 没看清号码留空。动作本身无法确认时，不要把该回合标为掩护已标全。
 · 每个回合里的投篮、篮板、盖帽、抢断、失误都要记全，漏记会让模型被误判为多报。
 · 时间：投篮和传球记球离手的瞬间，其他记发生的瞬间。
 · 球队、号码：做这个动作的人。盖帽写盖帽的人，篮板写抢到的人，抢断写抢断的人。
@@ -133,22 +138,29 @@ def write_template(path: Path, possessions: int = 10, position_possessions: int 
             c = s.cell(1, i, col)
             c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F4E79")
             s.column_dimensions[get_column_letter(i)].width = w
-            if col in ("时间", "开始", "结束", "号码"):  # keep 1:23.4 and jersey 00 as typed
+            if col in ("时间", "开始", "结束", "号码", "持球人号码"):  # keep 1:23.4 and jersey 00 as typed
                 for r in range(2, rows + 2):
                     s.cell(r, i).number_format = "@"
             if col in lists:
-                dv = DataValidation(type="list", formula1='"' + ",".join(lists[col]) + '"', allow_blank=True, showErrorMessage=True)
+                # Excel limits inline validation to 255 characters. A named range
+                # also works for the 100-possession review set and larger batches.
+                formula = "PossessionIDs" if col == "回合" else '"' + ",".join(lists[col]) + '"'
+                dv = DataValidation(type="list", formula1=formula, allow_blank=True, showErrorMessage=True)
                 dv.error, dv.errorTitle = "请从下拉列表里选", "不在列表里"
                 dv.add(f"{get_column_letter(i)}2:{get_column_letter(i)}{rows + 1}")
                 s.add_data_validation(dv)
         s.freeze_panes = "A2"
         return s
 
-    s = sheet(SHEET_POSS, POSS_COLS, [8, 36, 11, 11, 13, 30], possessions, {"传球全标了": ["是", "否"]})
+    from openpyxl.workbook.defined_name import DefinedName
+    wb.defined_names.add(DefinedName("PossessionIDs", attr_text=f"'{SHEET_POSS}'!$A$2:$A${possessions + 1}"))
+    s = sheet(SHEET_POSS, [*POSS_COLS, "掩护全标了"], [9, 36, 11, 11, 15, 30, 15], possessions,
+              {"传球全标了": ["是", "否"], "掩护全标了": ["是", "否"]})
     for r, pid in enumerate(ids, 2):
         s.cell(r, 1, pid)
         s.cell(r, 5, "否")
-    sheet(SHEET_EVENTS, EVENT_COLS, [8, 11, 9, 9, 8, 13, 16, 9, 30], 300, {
+        s.cell(r, 7, "否")
+    sheet(SHEET_EVENTS, [*EVENT_COLS, "持球人号码"], [9, 11, 14, 9, 8, 13, 16, 9, 30, 15], max(300, possessions * 20), {
         "回合": ids, "动作": list(ACTIONS), "球队": list(SIDES),
         "出手方式": [*SHOT_TYPES, UNCLEAR], "出手区域": [*SHOT_ZONES, UNCLEAR], "结果": [*RESULTS, UNCLEAR],
     })
@@ -202,6 +214,12 @@ def _jersey(v: Any) -> str | None:
 
 def read_labels(path: Path) -> dict[str, Any]:
     """Read a filled template. Raises LabelErrors listing every problem with its sheet and row."""
+    if path.suffix.lower() == ".json":
+        from clip_review import read_review
+        try:
+            return read_review(path, ACTIONS, SIDES, SHOT_TYPES, SHOT_ZONES, RESULTS)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise LabelErrors([f"标注文件格式错误，{exc}"]) from exc
     from openpyxl import load_workbook
 
     wb = load_workbook(path, data_only=True)
@@ -219,6 +237,9 @@ def read_labels(path: Path) -> dict[str, Any]:
             return
         for n, row in enumerate(it, 2):
             d = {c: row[head.index(c)] for c in cols}
+            for col in ("掩护全标了", "持球人号码"):
+                if col in head:
+                    d[col] = row[head.index(col)]
             yield n, {k: (v.strip() or None) if isinstance(v, str) else v for k, v in d.items()}
 
     def pick(where: str, col: str, v: Any, table: dict[str, Any], *, optional: bool = False) -> Any:
@@ -248,7 +269,9 @@ def read_labels(path: Path) -> dict[str, Any]:
             bad.append(f"{where}：没有填视频")
         if t0 is not None and t1 is not None and t1 <= t0:
             bad.append(f"{where}：结束时间要晚于开始时间")
-        poss[pid] = {"id": pid, "video": str(r["视频"]), "start": t0, "end": t1,
+        if r.get("掩护全标了") not in (None, "是", "否"):
+            bad.append(f"{where}：“掩护全标了”应为 是 或 否")
+        poss[pid] = {"screens_complete": r.get("掩护全标了") == "是","id": pid, "video": str(r["视频"]), "start": t0, "end": t1,
                      "passes_complete": r["传球全标了"] == "是", "events": [], "positions": []}
 
     def owner(where: str, pid: Any, t: float | None) -> dict[str, Any] | None:
@@ -267,6 +290,11 @@ def read_labels(path: Path) -> dict[str, Any]:
         p = owner(where, r["回合"], t)
         ev = {"action": pick(where, "动作", r["动作"], ACTIONS), "t": t, "jersey": _jersey(r["号码"]),
               "side": pick(where, "球队", r["球队"], SIDES, optional=True)}
+        if ev["action"] == "screen":
+            ev["handler"] = _jersey(r.get("持球人号码"))
+            if ev["side"] == "defense" or (ev["handler"] and ev["handler"] == ev["jersey"]):
+                bad.append(f"{where}：有球掩护需要两名不同的进攻球员")
+            ev["side"] = "offense"
         if ev["action"] == "shot":
             ev["type"] = pick(where, "出手方式", r["出手方式"], SHOT_TYPES, optional=True)
             ev["zone"] = pick(where, "出手区域", r["出手区域"], SHOT_ZONES, optional=True)
@@ -305,22 +333,46 @@ def predictions_from_payloads(payloads: list[dict[str, Any]], start: float, end:
     """Reduce workbench tracking payloads to the model's own events and positions in [start, end]."""
     events: list[dict[str, Any]] = []
     tracks: list[dict[str, Any]] = []
+    samples = set()
+    handlers = set()
+    diagnostics = Counter()
     for pl in payloads:
+        # Counts belong to the whole analysis window. Don't assign them to a
+        # shorter labelled interval or double count a neighbouring window.
+        if start <= pl.get("start_time", start) and pl.get("end_time", end) <= end:
+            diagnostics.update(pl.get("screen_diagnostics", {}))
         meta = {str(t["track_id"]): t for t in pl.get("tracks") or []}
+
+        for ball in pl.get("ball") or []:
+            ts = float(ball["timestamp"])
+            samples.add(ts)
+            if (ball.get("observation_state") == "observed" and ball.get("source") not in ("manual", "human")
+                    and ball.get("ball_state") not in ("passing", "shooting", "dead_ball")
+                    and ball.get("ball_handler_track_id") is not None):
+                handlers.add(ts)
 
         def who(tid: Any) -> dict[str, Any]:
             t = meta.get(str(tid), {})
             manual = t.get("identity_source") == "manual" or bool(t.get("is_confirmed"))
             return {"jersey": _jersey(t.get("jersey_number")), "side": t.get("team_side"), "manual_identity": manual}
 
+        # Stored 'screen' overlays mix on-ball and off-ball picks. Only a
+        # screen read identifies both roles and the instant of contact.
+        for read in pl.get("screen_reads") or []:
+            t = float(read["contact_time"])
+            if start <= t < end and read.get("source") not in ("manual", "human", "gemini"):
+                events.append({"action": "screen", "t": t, **who(read["screener"]),
+                               "handler": who(read["handler"])})
         for e in pl.get("events") or []:
             t = float(e["start_time"])
-            if e.get("event_type") not in ACTIONS.values() or e.get("source") == "manual" or not start - 0.5 <= t <= end + 0.5:
+            if (e.get("event_type") not in ACTIONS.values() or e["event_type"] == "screen"
+                    or e.get("source") in ("manual", "human", "gemini") or not start <= t < end):
                 continue
-            zone = e.get("shot_zone")
+            zone = e.get("shot_zone") if e.get("shot_zone") != "Unknown" else None
             events.append({"action": e["event_type"], "t": t, **who(e.get("actor_track_id")), "type": e.get("shot_type"),
                            "zone": ZONE_ALIASES.get(zone, zone), "made": e.get("shot_made"), "confidence": e.get("confidence")})
         for tid, pts in (pl.get("trajectories") or {}).items():
+            samples.update(float(p["timestamp"]) for p in pts)
             tracks.append({**who(tid), "points": [
                 (float(p["timestamp"]), float(p["court_x"]), float(p["court_y"]), p.get("observation_state"))
                 for p in pts if p.get("court_x") is not None and p.get("court_y") is not None
@@ -328,7 +380,27 @@ def predictions_from_payloads(payloads: list[dict[str, Any]], start: float, end:
     # The recognizer stores every steal a second time as a turnover; the labels hold it once, as a steal
     steals = [e["t"] for e in events if e["action"] == "steal"]
     events = [e for e in events if not (e["action"] == "turnover" and any(abs(e["t"] - t) < 0.05 for t in steals))]
-    return {"events": sorted(events, key=lambda e: e["t"]), "tracks": tracks}
+    return {"events": sorted(events, key=lambda e: e["t"]), "tracks": tracks,
+            "samples": sorted(ts for ts in samples if start <= ts < end), "handlers": sorted(handlers),
+            "screen_diagnostics": dict(diagnostics)}
+
+
+def screen_evidence(payload, df):
+    """Run the workbench rules on the unedited tracks without saving a new analysis."""
+    from app.pipeline.tactical_rules import analyze_possession_rules
+
+    ball = [b for b in payload["ball"] if b.get("source") not in ("manual", "human")
+            and b.get("observation_state") != "manual"]
+    events = [e for e in payload["events"] if e.get("source") == "layer2"]
+    if not df.empty:
+        df = df[df["observation_state"] != "manual"]
+    result = analyze_possession_rules(
+        possession_id=payload["possession_id"], source_type=payload.get("source_type", "HIGHLIGHTS"),
+        start_time=payload["start_time"], end_time=payload["end_time"],
+        possession_complete=None, offensive_team=None, defensive_team=None,
+        tracks_df=df, track_meta={t["track_id"]: t for t in payload["tracks"]},
+        ball_frames=ball, ball_events=events, calibration_confidence=payload.get("calibration_confidence"))
+    return {k: result[k] for k in ("screen_reads", "screen_diagnostics")}
 
 
 def load_predictions(labels: dict[str, Any]) -> tuple[dict[str, dict[str, Any] | None], list[str]]:
@@ -368,8 +440,14 @@ def load_predictions(labels: dict[str, Any]) -> tuple[dict[str, dict[str, Any] |
             covered = sum(max(0.0, min(r.end_time, p["end"]) - max(r.start_time, p["start"])) for r in rows)
             if covered < 0.9 * (p["end"] - p["start"]):
                 notes.append(f"{p['id']}：模型只处理了这个回合的一部分，没处理到的内容会算作漏掉")
-            out[p["id"]] = predictions_from_payloads(
-                [get_effective_tracking(db, r.id, apply_edits=False)[0] for r in rows], p["start"], p["end"])
+            payloads = []
+            for row in rows:
+                payload, df = get_effective_tracking(db, row.id, apply_edits=False)
+                if _reviewed(p, "screen"):
+                    payload["source_type"] = row.source_type
+                    payload.update(screen_evidence(payload, df))
+                payloads.append(payload)
+            out[p["id"]] = predictions_from_payloads(payloads, p["start"], p["end"])
     return out, notes
 
 
@@ -388,9 +466,34 @@ def _same_player(g: dict[str, Any], p: dict[str, Any]) -> bool:
     return g["jersey"] == p["jersey"] and (g["side"] is None or g["side"] == p["side"])
 
 
+def _reviewed(p, action):
+    if "reviewed" in p:
+        return action in p["reviewed"]
+    if action in ("pass", "screen"):
+        return p.get("passes_complete" if action == "pass" else "screens_complete", False)
+    return True
+
+
+def tracking_at(tracks, t, samples=(), handlers=()):
+    """One actual sample, never a union of different nearby frames."""
+    near = [(tr, q) for tr in tracks if tr["side"] in SIDES.values() for q in tr["points"]
+            if abs(q[0] - t) <= FRAME_TOL_S and q[3] in ("observed", "interpolated")
+            and 0 <= q[1] <= 94 and 0 <= q[2] <= 50]
+    times = (x for x in samples if abs(x-t) <= FRAME_TOL_S) if samples else (q[0] for _, q in near)
+    ts = min(times, key=lambda x: (abs(x-t), x), default=None)
+    here = [(tr, q) for tr, q in near if q[0] == ts]
+    counts = Counter(tr["side"] for tr, q in here if q[3] == "observed")
+    return {"timestamp": ts, "handler": ts in handlers, "offense": counts["offense"], "defense": counts["defense"],
+            "interpolated": sum(q[3] == "interpolated" for _, q in here)}
+
+
 def score(labels: dict[str, Any], preds: dict[str, dict[str, Any] | None]) -> dict[str, Any]:
     det = {a: {"labelled": 0, "predicted": 0, "matched": 0} for a in ACTIONS.values()}
     fields = {k: {"right": 0, "total": 0, "no_answer": 0} for k in ("type", "zone", "three", "made", "player")}
+    fields.update({role: {"right": 0, "total": 0, "no_answer": 0} for role in ("screener", "handler")})
+    reviewed = Counter()
+    diagnostics = {}
+    samples = []
     confusion: dict[str, Counter] = {"type": Counter(), "zone": Counter()}
     pos = {"labelled": 0, "found": 0, "extra": 0, "side_right": 0, "side_total": 0, "moments": 0, "moments_without_data": 0}
     errors_ft: list[float] = []
@@ -409,13 +512,21 @@ def score(labels: dict[str, Any], preds: dict[str, dict[str, Any] | None]) -> di
             continue
         scored.append(p["id"])
         for a in det:
-            if a == "pass" and not p["passes_complete"]:
+            if not _reviewed(p, a):
                 continue
+            reviewed[a] += 1
+            if a == "screen" and pr.get("screen_diagnostics"):
+                diagnostics[p["id"]] = pr["screen_diagnostics"]
             gt, pd_ = ([e for e in src if e["action"] == a] for src in (p["events"], pr["events"]))
             pairs = _assign(np.array([[abs(g["t"] - q["t"]) for q in pd_] for g in gt]), EVENT_TOL_S)
             det[a]["labelled"] += len(gt)
             det[a]["predicted"] += len(pd_)
             det[a]["matched"] += len(pairs)
+
+            matched = {i for i, _ in pairs}
+            for i, ev in enumerate(gt):
+                samples.append({"possession": p["id"], "t": ev["t"], "action": a, "matched": i in matched,
+                                **tracking_at(pr["tracks"], ev["t"], pr.get("samples"), pr.get("handlers", []))})
 
             def note(t: float, kind: str, truth: Any = None, guess: Any = None) -> None:
                 mistakes.append({"possession": p["id"], "video": p["video"], "t": round(t, 2), "action": a,
@@ -427,6 +538,14 @@ def score(labels: dict[str, Any], preds: dict[str, dict[str, Any] | None]) -> di
                 note(pd_[j]["t"], "extra")
             for i, j in pairs:
                 g, q = gt[i], pd_[j]
+                if a == "screen":
+                    for role, truth, guess in (("screener", g["jersey"], q), ("handler", g.get("handler"), q["handler"])):
+                        if truth is not None and not guess["manual_identity"]:
+                            ok = _same_player({"side": "offense", "jersey": truth}, guess)
+                            field(role, truth, guess["jersey"], ok)
+                            if not ok:
+                                note(g["t"], role, truth, guess["jersey"])
+                    continue
                 if g["jersey"] is not None and not q["manual_identity"]:
                     ok = _same_player(g, q)
                     field("player", g["jersey"], q["jersey"], ok)
@@ -469,6 +588,7 @@ def score(labels: dict[str, Any], preds: dict[str, dict[str, Any] | None]) -> di
                            "max": round(max(errors_ft), 2)}
     return {
         "possessions": {"labelled": len(labels["possessions"]), "scored": scored},
+        "screen_diagnostics": diagnostics, "reviewed": dict(reviewed), "tracking_at_events": samples,
         "events": det, "fields": fields, "positions": pos,
         "confusion": {k: [{"truth": a, "guess": b, "n": n} for (a, b), n in c.most_common()] for k, c in confusion.items()},
         "mistakes": sorted(mistakes, key=lambda m: (m["possession"], m["t"])),
@@ -510,16 +630,39 @@ def render_report(res: dict[str, Any], notes: list[str]) -> str:
 
     out += ["", "## 动作有没有找到", "", "| 动作 | 真实发生的，找到了多少 | 模型报出的，有多少是真的 |", "|---|---|---|"]
     for a, d in res["events"].items():
-        if d["labelled"] or d["predicted"]:
+        if d["labelled"] or d["predicted"] or res["reviewed"].get(a):
             out.append(f"| {zh_action[a]} | {_rate(d['matched'], d['labelled'])} | {_rate(d['matched'], d['predicted'])} |")
+    out.append("")
+    out.append("已标全的回合数　" + "　".join(f"{zh_action[a]} {res['reviewed'].get(a, 0)}" for a in res["events"]))
     out += ["", "## 找到的动作，细节对不对", "", "| 项目 | 答对 | 其中没给出答案 |", "|---|---|---|"]
-    for k, name in (("type", "出手方式"), ("zone", "出手区域"), ("three", "两分还是三分"), ("made", "进没进"), ("player", "是谁（号码和球队）")):
+    for k, name in (("type", "出手方式"), ("zone", "出手区域"), ("three", "两分还是三分"), ("made", "进没进"), ("player", "其他动作的球员"),
+                    ("screener", "掩护人"), ("handler", "使用掩护的持球人")):
         f = res["fields"][k]
         out.append(f"| {name} | {_rate(f['right'], f['total'])} | {f['no_answer']} |")
     for k, name in (("type", "出手方式"), ("zone", "出手区域")):
         wrong = [c for c in res["confusion"][k] if c["truth"] != c["guess"]]
         if wrong:
             out += ["", f"**{name}最常见的错误**", "", *[f"- {zh.get(c['truth'], c['truth'])} → 认成 {zh.get(c['guess'], c['guess'])}：{c['n']} 次" for c in wrong[:5]]]
+
+    if res["screen_diagnostics"]:
+        out += ["", "## 有球掩护的可用画面", "",
+                "仅统计标注范围内完整的分析片段。距离条件只筛选接近的球员，不能单独证明掩护发生。",
+                "", "| 回合 | 持球人有实测位置 | 前场且有队友与防守人 | 满足距离条件 |", "|---|---|---|---|"]
+        for pid, stats in res["screen_diagnostics"].items():
+            out.append(f"| {pid} | {stats['handler_frames']} | {stats['frontcourt_frames']} | {stats['proximity_frames']} |")
+
+    if res["tracking_at_events"]:
+        out += ["", "## 动作时刻的追踪覆盖", "",
+                "取最近一帧，最多相差 0.15 秒。进攻和防守只数场内实测点。缺人可能来自遮挡、出画或标定失败，不能据此认定漏防。",
+                "", "| 回合 | 视频秒 | 动作 | 检出 | 实测进攻 | 实测防守 | 插值 | 持球线索 |",
+                "|---|---|---|---|---|---|---|---|"]
+        for row in sorted(res["tracking_at_events"], key=lambda x: (x["possession"], x["t"])):
+            result = "是" if row["matched"] else "否"
+            handler = "有" if row["handler"] else "无"
+            if row["timestamp"] is None:
+                handler = "缺帧"
+            out.append(f"| {row['possession']} | {row['t']:.2f} | {zh_action[row['action']]} | {result} | "
+                       f"{row['offense']} | {row['defense']} | {row['interpolated']} | {handler} |")
 
     p = res["positions"]
     out += ["", "## 球员位置", ""]
@@ -537,17 +680,47 @@ def render_report(res: dict[str, Any], notes: list[str]) -> str:
 
     out += ["", "## 逐条错误（可以按时间回看视频）", ""]
     if res["mistakes"]:
-        kinds = {"missed": "漏掉了", "extra": "多报了", "type": "出手方式错", "zone": "出手区域错", "made": "进没进错", "player": "球员错"}
+        kinds = {"missed": "漏掉了", "extra": "多报了", "type": "出手方式错", "zone": "出手区域错", "made": "进没进错", "player": "球员错",
+                 "screener": "掩护人错", "handler": "持球人错"}
         out += ["| 回合 | 视频时间 | 动作 | 问题 | 正确答案 | 模型给的 |", "|---|---|---|---|---|---|"]
         for m in res["mistakes"]:
             blank = m["kind"] in ("missed", "extra")
-            show = (lambda v: "没认出" if v is None else f"{v} 号") if m["kind"] == "player" else (lambda v: zh.get(v, v))
+            show = (lambda v: "没认出" if v is None else f"{v} 号") if m["kind"] in ("player", "screener", "handler") else (lambda v: zh.get(v, v))
             out.append(f"| {m['possession']} | {_clock(m['t'])} | {zh_action[m['action']]} | {kinds[m['kind']]} | "
                        f"{'' if blank else show(m['truth'])} | {'' if blank else show(m['guess'])} |")
     else:
-        out.append("没有错误。")
+        out.append("已评分的动作没有记录到差错。" if res["tracking_at_events"] else "没有可对照的已标注动作。")
     out += ["", f"对齐规则：时间相差 {EVENT_TOL_S:g} 秒以内的同类动作算同一个。标为“看不清”的项目不打分，工作台里人工改过的位置和号码也不打分。", ""]
     return "\n".join(out)
+
+
+def freeze(manifest: Path, output: Path):
+    from clip_review import clips
+
+    rows = list(clips(json.loads(manifest.read_text(encoding="utf-8"))))
+    preds, notes = load_predictions({"possessions": [dict(p, reviewed=["screen"]) for p in rows]})
+    missing = [pid for pid, prediction in preds.items() if prediction is None]
+    if missing:
+        raise ValueError("缺少模型结果，无法保存完整快照：" + "、".join(missing))
+    data = {r["id"]: dict(r, prediction=preds[r["id"]]) for r in rows}
+    with output.open("x", encoding="utf-8") as f:
+        json.dump({"format": "tactical-lab-predictions-v1", "predictions": data, "notes": notes},
+                  f, ensure_ascii=False, allow_nan=False)
+    print(f"已保存 {len(rows)} 段的预测快照 {output}", *notes, sep="\n")
+
+
+def load_baseline(path: Path, labels):
+    """Allow scoring the frozen run after blind review on a different machine."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or raw.get("format") != "tactical-lab-predictions-v1":
+        raise ValueError("预测快照格式不正确")
+    predictions = {}
+    for p in labels["possessions"]:
+        row = raw["predictions"].get(p["id"])
+        if not row or any(row.get(k) != p[k] for k in ("video", "start", "end")):
+            raise ValueError(f"{p['id']} 的视频或时间与预测快照不一致")
+        predictions[p["id"]] = row["prediction"]
+    return predictions, [f"使用独立预测快照 {path.name}，未读取工作台数据库。", *raw.get("notes", [])]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -556,11 +729,18 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("template", help="make an empty labelling spreadsheet")
     t.add_argument("path", type=Path)
     t.add_argument("--possessions", type=int, default=10)
-    s = sub.add_parser("score", help="score the workbench's results against a filled spreadsheet")
+    f = sub.add_parser("freeze", help="freeze model outputs separately from the blind review pack")
+    f.add_argument("manifest", type=Path)
+    f.add_argument("output", type=Path)
+    s = sub.add_parser("score", help="score the workbench against completed spreadsheet or JSON labels")
+    s.add_argument("--baseline", type=Path, help="use a matching offline prediction snapshot")
     s.add_argument("path", type=Path)
     a = ap.parse_args(argv)
 
     if a.cmd == "template":
+        if a.possessions <= 0:
+            print("回合数必须大于零", file=sys.stderr)
+            return 2
         if a.path.exists():
             print(f"{a.path} 已经存在，为了不覆盖已填的内容，请换一个文件名", file=sys.stderr)
             return 2
@@ -569,12 +749,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if a.cmd == "freeze":
+            freeze(a.manifest, a.output)
+            return 0
         labels = read_labels(a.path)
-        preds, notes = load_predictions(labels)
+        preds, notes = load_baseline(a.baseline, labels) if a.baseline else load_predictions(labels)
     except LabelErrors as exc:
         print("标注表需要先改这些地方：", *[f"- {p}" for p in exc.problems], sep="\n", file=sys.stderr)
         return 2
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, FileExistsError, ValueError, KeyError) as exc:
         print(exc, file=sys.stderr)
         return 2
     if not any(preds.values()):
