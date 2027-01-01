@@ -310,3 +310,100 @@ def test_weak_camera_seed_inside_short_pan_is_replaced_by_neighbor_bridge(monkey
     aligned = camera.align_homographies(frames, {}, maps, [0.])
     assert aligned[.2][0][0, 2] == pytest.approx(-12.)
     assert maps[.2][0][0, 2] == 0.
+
+
+def test_highlight_confirms_low_ball_without_a_middle_pose_only_after_tracking():
+    player = track(1, [90, 98, 100], tag="in_possession")
+    player.points[1].action_tag = None
+    ds = {0.: [ball(90)], .1: [ball(98, 140)], .2: [ball(100)]}
+    samples = highlight_tracks([player], ds)
+    assert [b.ball_handler_track_num for b in samples] == [1, 1, 1]
+    assert samples[1].observation_state == "observed" and samples[1].ball_state == "dribbling"
+    assert (samples[1].pixel_x, samples[1].pixel_y) == (98, 140)
+
+
+@pytest.mark.parametrize("conflict", [
+    "pose", "occluded", "other_handler", "other_player", "weak", "shoe", "no_drop", "gap",
+    "interpolated_player", "shot_pose", "pass", "shot", "rebound", "turnover",
+])
+def test_two_sided_recovery_must_not_manufacture_control(conflict):
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from app.pipeline.ball_tracker import BallFrame, _recover_low_dribbles
+
+    player = track(1, [90, 98, 100], tag="in_possession")
+    player.points[1].action_tag = None
+    tracks = [player]
+    ds = {0.: [ball(90)], .1: [ball(98, 140)], .2: [ball(100)]}
+    samples = [BallFrame(t, x, 90, 55., 20., 1, "held", False,
+                         "interpolated" if t == .1 else "observed", .85)
+               for t, x in zip(ds, (90, 98, 100))]
+    events = []
+    image = np.full((240, 320, 3), (30, 65, 155), np.uint8)
+    if conflict == "pose":
+        player.points[0].action_tag = None
+    elif conflict == "occluded":
+        ds[.1] = []
+    elif conflict == "other_handler":
+        samples[2].ball_handler_track_num = 2
+    elif conflict == "other_player":
+        tracks.append(track(2, [210, 98, 210]))
+    elif conflict == "weak":
+        samples[0].observation_state = "interpolated"
+    elif conflict == "shoe":
+        image[:] = (30, 255, 25)
+    elif conflict == "no_drop":
+        samples[0].pixel_y = 123
+        ds[0.] = [ball(90, 123)]
+    elif conflict == "gap":
+        player.points[2].timestamp = samples[2].timestamp = .5
+        ds[.5] = ds.pop(.2)
+    elif conflict == "interpolated_player":
+        player.points[1].observation_state = "interpolated"
+    elif conflict == "shot_pose":
+        player.points[1].action_tag = "jump_shot"
+    else:
+        events = [SimpleNamespace(event_type=conflict, start_time=.14, end_time=.16)]
+    frames = [(t, i, image, 1.) for i, t in enumerate(ds)]
+    before = deepcopy(samples)
+    _recover_low_dribbles(frames, ds, tracks, {1: "offense", 2: "defense"}, samples, events)
+    assert samples == before
+
+
+def test_occlusion_bridge_checks_entire_gap_and_conflicting_contact():
+    from app.pipeline.ball_contact import Contact
+    from app.pipeline.ball_tracker import BallFrame, _can_bridge_control
+
+    samples = [BallFrame(i / 5, None, None, None, None, 1 if i in (0, 6) else None,
+                         "held", False, "estimated", .4) for i in range(7)]
+    assert _can_bridge_control(samples, 0, 6, [], {})
+    for start, end in [(0., .35), (.9, 1.3), (.45, .7)]:
+        assert not _can_bridge_control(samples, 0, 6, [dict(release_ts=start, end_ts=end)], {})
+    assert not _can_bridge_control(samples, 0, 6, [], {.2: Contact(2, ball(90), True)})
+    samples[2].ball_state = "dead_ball"
+    assert not _can_bridge_control(samples, 0, 6, [], {})
+
+
+def test_backdated_rim_finish_cannot_be_a_catch_or_dribble():
+    from app.pipeline.ball_tracker import BallEvent, BallFrame, _protect_rim_entries
+
+    samples = [BallFrame(t, 90, 70, 91., 29., 14, "dribbling", False, "observed", .86)
+               for t in (4.2, 4.3, 4.4, 4.5)]
+    def event(kind, start, end):
+        return BallEvent(kind, start, end, 14, None, None, None, None, None, True, .8, "")
+
+    shot = event("shot", 4.28, 4.43)
+    caught = event("pass", 4., 4.28)
+    late = event("pass", 4.2, 4.4)
+    rebound = event("rebound", 4.5, 4.7)
+    events = [caught, late, rebound]
+    _protect_rim_entries(samples, events, [shot])
+    assert events == [caught, late, rebound] and all(b.ball_handler_track_num == 14 for b in samples)
+    events.append(shot)
+    _protect_rim_entries(samples, events, [shot])
+    assert events == [caught, rebound, shot]
+    assert [b.ball_handler_track_num for b in samples] == [14, None, None, 14]
+    for b in samples[1:3]:
+        assert b.ball_state == "shooting" and b.is_airborne_estimated
+        assert b.estimated_court_x is None and b.estimated_court_y is None
+        assert (b.pixel_x, b.pixel_y, b.observation_state) == (90, 70, "observed")
