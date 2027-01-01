@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -360,6 +360,7 @@ def reconnect_and_impute_tracks(
     offensive_direction: str = "right",
     court_standard: str = "NBA",
     max_reconnect_gap_s: float = 2.0,
+    before_cap: list[ActiveTrack] | None = None,
 ) -> tuple[list[ActiveTrack], dict[int, int], SpatioTemporalRecoveryStats]:
     """Run Layer 1B basketball spatio-temporal occlusion recovery in 2D court space:
     1. Reconnect same-team tracks broken across 0.05-3.2s screen/paint occlusions via Hungarian assignment.
@@ -737,6 +738,10 @@ def reconnect_and_impute_tracks(
                 continue
         cleaned_work.append(tr)
     work = cleaned_work
+    if before_cap is not None:
+        # Snapshot membership before whole-track pruning. The following
+        # stages change point lists, not the measurements themselves.
+        before_cap.extend(replace(tr, points=list(tr.points)) for tr in work)
 
     candidates = []
     for tr in work:

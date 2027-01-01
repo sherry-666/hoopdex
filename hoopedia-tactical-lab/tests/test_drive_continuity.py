@@ -54,6 +54,13 @@ def _scene(monkeypatch):
     return images, detections, tracks, sides, jerseys, events, Path("synthetic.mp4")
 
 
+def test_recovered_board_position_blocks_conflicting_transfer(monkeypatch):
+    args = _scene(monkeypatch)
+    replay = [_track(1, [-.4, -.2, 0, .6]), *args[2][1:]]
+    assert drive.recover_drive_releases(*args, replay_tracks=replay) == {}
+    assert args[5][0].actor_track_num is None
+
+
 def test_reconnect_driver_only_in_verified_frames(monkeypatch):
     args = _scene(monkeypatch)
     tracks, events = args[2], args[5]
