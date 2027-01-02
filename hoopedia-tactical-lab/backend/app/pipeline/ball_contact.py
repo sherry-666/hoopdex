@@ -77,6 +77,24 @@ def supported_contacts(tracks: list[ActiveTrack], sides: dict[int, str],
     return result
 
 
+def low_ball_candidate(n: int, group: dict[int, TrackPoint], detections: list[Detection]) -> Detection | None:
+    """One basketball in reach near the floor, outside other players' silhouettes."""
+    balls = [d for d in detections if d.label == "basketball" and d.score >= .55]
+    if len(balls) != 1:
+        return None
+    ball = balls[0]
+    left, top, right, bottom = group[n].bbox
+    h = bottom - top
+    x, y = ball.center
+    if (h <= 0 or ball.score < .8 or not .055 * h <= ball.bbox[2] - ball.bbox[0] <= .21 * h
+            or not top + .79 * h <= y <= bottom or abs(x - (left + right) / 2) > .4 * h):
+        return None
+    if any(k != n and p.bbox[0] <= x <= p.bbox[2] and p.bbox[1] <= y <= p.bbox[3]
+           for k, p in group.items()):
+        return None
+    return ball
+
+
 def measured_controls(tracks: list[ActiveTrack], sides: dict[int, str],
                       detections: dict[float, list[Detection]]) -> dict[float, Contact]:
     """An unambiguous ball and possession pose can reacquire a dribbler after a cut.
@@ -116,18 +134,8 @@ def measured_controls(tracks: list[ActiveTrack], sides: dict[int, str],
             continue
         if t in anchors and anchors[t].track != n and anchors[t].pose:
             continue
-        left, top, right, bottom = point.bbox
-        h = bottom - top
-        balls = [d for d in detections[t] if d.label == "basketball" and d.score >= .55]
-        if len(balls) != 1:
-            continue
-        ball = balls[0]
-        x, y = ball.center
-        if (ball.score < .8 or not .055 * h <= ball.bbox[2] - ball.bbox[0] <= .21 * h
-                or not top + .79 * h <= y <= bottom or abs(x - (left + right) / 2) > .4 * h):
-            continue
-        if any(k != n and p.bbox[0] <= x <= p.bbox[2] and p.bbox[1] <= y <= p.bbox[3]
-               for k, p in players[t].items()):
+        ball = low_ball_candidate(n, players[t], detections[t])
+        if not ball:
             continue
         contact = Contact(n, ball, True)
         if moving_contact(anchors[a], contact, t - a) and moving_contact(contact, anchors[b], b - t):

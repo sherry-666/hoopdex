@@ -4,6 +4,7 @@ reprojection without re-detection, and interruption/cancellation recovery.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -64,9 +65,11 @@ from app.pipeline.formations import recognize_formations
 from app.pipeline.local_matchups import local_matchups
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
+from app.pipeline.jersey_crossings import repair_jersey_crossings, split_identity_conflicts
 from app.pipeline.jersey_numbers import conflicting_jerseys, read_numbers, undo_swaps
 from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
-from app.pipeline.player_recovery import recover_player_detections
+from app.pipeline.player_recovery import recover_player_detections, restore_visible_players
+from app.pipeline.referee_crossings import exclude_referee_crossings
 from app.pipeline.possession_context import (
     CONTEXT_CORRECTION,
     MIN_EVIDENCE,
@@ -450,18 +453,19 @@ def run_possession_detection_and_tracking(
     db.commit()
     update_job_progress(db, job_id, stage="team_classification", progress=79.0, message="Team clustering complete.", stage_status="completed")
 
+    highlight = possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes
+    before_cap = []
     # Stage 1B: Bidirectional Spatio-Temporal Occlusion Recovery & Track Reconnection (court-space 5v5)
     if homographies_by_ts:
         pre_side_by_num = {tnum: assign.team_side for tnum, assign in team_map.items()}
-        tracks, merged_from_to, st_stats = reconnect_and_impute_tracks(
+        tracks, _, st_stats = reconnect_and_impute_tracks(
             tracks,
             pre_side_by_num,
             [ts for ts, _fi, _im, _sc in frames],
             offensive_direction=possession.offensive_direction,
             court_standard=court_standard,
+            before_cap=before_cap if highlight and possession_known else None,
         )
-        for dropped_num in merged_from_to:
-            team_map.pop(dropped_num, None)
         register_model_version(
             db,
             component="spatiotemporal_imputer",
@@ -473,6 +477,53 @@ def run_possession_detection_and_tracking(
                 "occluded_points_imputed": st_stats.occluded_points_imputed,
             },
         )
+
+    replay_sides = {n: "unknown" if not possession_known and a.team_side in OTHER_SIDE else a.team_side
+                    for n, a in team_map.items()}
+    referee_positions = 0
+    if highlight:
+        tracks, before_cap, referee_positions = exclude_referee_crossings(
+            tracks, before_cap, replay_sides, detections_by_ts,
+        )
+    kept_tracks = [t for t in tracks if replay_sides.get(t.track_num) != "bench_or_crowd"]
+    # Second-pass boxes are for positional analysis and replay. Keep the
+    # original action/pose tracks as inputs to the ball and event models.
+    replay_tracks, reacquired = recover_player_detections(
+        frames, detections_by_ts, kept_tracks, homographies_by_ts,
+        replay_sides, possession.offensive_direction, court_standard,
+    )
+    crops = None
+    crop_positions = 0
+    crop_ball_times = set()
+    if highlight:
+        crops = HighlightCrops(frames, detector)
+        replay_tracks, crop_positions = recover_player_detections(
+            frames, detections_by_ts, replay_tracks, homographies_by_ts,
+            replay_sides, possession.offensive_direction, court_standard, crops=crops,
+        )
+        reacquired += crop_positions
+    restored = 0
+    if before_cap:
+        replay_tracks, restored = restore_visible_players(
+            replay_tracks, before_cap, replay_sides, frames, homographies_by_ts, court_standard,
+        )
+
+    # Use only original observations to resolve identities. Apply the same
+    # changes to the replay after recovery so no detector evidence is lost.
+    swaps = continuations = 0
+    parents = {}
+    if highlight and run_ocr and possession_known:
+        kept_tracks, replay_tracks, parents, swaps, continuations = repair_jersey_crossings(
+            kept_tracks, replay_tracks, replay_sides, frames,
+        )
+        for child, parent in parents.items():
+            team_map[child] = replace(team_map[parent], track_num=child)
+            replay_sides[child] = replay_sides[parent]
+    tracks = list(kept_tracks)
+    existing = {tr.track_num for tr in tracks}
+    tracks.extend(tr for tr in replay_tracks if tr.track_num not in existing)
+    replay_by_num = {tr.track_num: tr for tr in replay_tracks}
+    team_map = {t.track_num: team_map[t.track_num] for t in tracks if t.track_num in team_map}
 
     # Load game rosters for OCR matching
     roster_by_team: dict[str, list[dict[str, Any]]] = {}
@@ -504,11 +555,13 @@ def run_possession_detection_and_tracking(
     reused = set()
     track_id_map: dict[int, str] = {}
     side_counters = {"offense": 0, "defense": 0, "referee": 0, "unknown": 0}
-    team_side_by_num: dict[int, str] = {}
 
     conflicts = conflicting_jerseys(
         tracks, {num: assignment.team_side for num, assignment in team_map.items()}
     ) if run_ocr else set()
+    if swaps or parents:
+        conflicts.update(conflicting_jerseys(replay_tracks, replay_sides))
+        conflicts.update(split_identity_conflicts(replay_tracks, replay_sides, parents))
     pending_id_rows: list[tuple[PlayerIdentity, PlayerTrack, str, int]] = []
     for tr in tracks:
         assign = team_map.get(tr.track_num)
@@ -516,7 +569,6 @@ def run_possession_detection_and_tracking(
         if side == "bench_or_crowd":
             # Exclude off-court spectators / bench players from active tactical board tracks
             continue
-        team_side_by_num[tr.track_num] = side
         side_counters[side] = side_counters.get(side, 0) + 1
         slot_num = side_counters[side]
         team_id_for_track = possession.offensive_team_id if side == "offense" else (possession.defensive_team_id if side == "defense" else None)
@@ -526,11 +578,11 @@ def run_possession_detection_and_tracking(
             if game and colors_known:
                 team_id_for_track = game.home_team_id if side == "offense" else game.away_team_id
             side = "unknown"
-            team_side_by_num[tr.track_num] = side
 
         old = previous.get(tr.track_num)
         if old and (old.team_id != team_id_for_track or (not old.team_id and old.team_side != side)):
             old = None
+        board_track = replay_by_num.get(tr.track_num, tr)
         values = dict(
             possession_id=possession.id,
             video_id=video.id,
@@ -539,10 +591,10 @@ def run_possession_detection_and_tracking(
             team_id=team_id_for_track,
             team_color_hex=assign.team_color_hex if assign else "#3b82f6",
             color_label=assign.color_label if assign else "Blue",
-            start_time=tr.points[0].timestamp,
-            end_time=tr.points[-1].timestamp,
-            frame_count=len(tr.points),
-            avg_detection_confidence=round(float(np.mean([p.detection_confidence for p in tr.points])), 4),
+            start_time=board_track.points[0].timestamp,
+            end_time=board_track.points[-1].timestamp,
+            frame_count=len(board_track.points),
+            avg_detection_confidence=round(float(np.mean([p.detection_confidence for p in board_track.points])), 4),
             model_version=f"{detector.model_name}:{detector.model_version}",
         )
         if old:
@@ -625,33 +677,17 @@ def run_possession_detection_and_tracking(
             clusters={num: assignment.team_side for num, assignment in team_map.items()},
         )
 
-    kept_tracks = [t for t in tracks if t.track_num in track_id_map]
     parquet_path = settings.data_dir / "tracks" / f"{possession.id}.parquet"
-    # Second-pass boxes are for positional analysis and replay. Keep the
-    # original action/pose tracks as inputs to the ball and event models.
-    replay_tracks, reacquired = recover_player_detections(
-        frames, detections_by_ts, kept_tracks, homographies_by_ts,
-        team_side_by_num, possession.offensive_direction, court_standard,
-    )
-    crops = None
-    crop_positions = 0
-    crop_ball_times = set()
-    if possession.source_type == "HIGHLIGHTS" and detector.has_native_basketball_classes:
-        crops = HighlightCrops(frames, detector)
-        replay_tracks, crop_positions = recover_player_detections(
-            frames, detections_by_ts, replay_tracks, homographies_by_ts,
-            team_side_by_num, possession.offensive_direction, court_standard, crops=crops,
-        )
-        reacquired += crop_positions
     save_tracks_parquet(parquet_path, track_id_map, replay_tracks)
     possession.tracking_parquet_path = str(parquet_path)
     possession.status = "tracked"
     db.commit()
-    update_job_progress(db, job_id, stage="ocr_identity", progress=86.0, message=f"Saved {len(kept_tracks)} active on-court tracks.", stage_status="completed")
+    update_job_progress(db, job_id, stage="ocr_identity", progress=86.0, message=f"Saved {len(replay_tracks)} active on-court tracks.", stage_status="completed")
 
     # Stage: Basketball Tracking (Shot-Flight Lock) & Layer-2 Action Recognition
     if run_ball_tracking:
         update_job_progress(db, job_id, stage="ball_tracking", progress=88.0, message="Tracking basketball with Shot-Flight Lock & recognizing Layer-2 actions...", stage_status="running")
+        team_side_by_num = {t.track_num: replay_sides.get(t.track_num, "unknown") for t in kept_tracks}
         ball_frames, ball_events = track_basketball_and_events(
             frames,
             detections_by_ts,
@@ -678,6 +714,7 @@ def run_possession_detection_and_tracking(
                            if not ident.is_confirmed and ident.source != "manual" and pt.id not in protected}
                 moves = recover_drive_releases(
                     frames, detections_by_ts, kept_tracks, team_side_by_num, jerseys, ball_events, source_video,
+                    replay_tracks=replay_tracks,
                 )
                 if moves:
                     replay_tracks = relabel_replay_boxes(replay_tracks, moves)
@@ -889,7 +926,12 @@ def run_possession_detection_and_tracking(
 
     return {
         "frames_sampled": len(frames),
-        "tracks_count": len(kept_tracks),
+        "tracks_count": len(replay_tracks),
+        "restored_positions": restored,
+        "excluded_referee_positions": referee_positions,
+        "jersey_crossings": swaps,
+        "jersey_splits": len(parents),
+        "jersey_continuations": continuations,
         "reacquired_positions": reacquired,
         "crop_player_positions": crop_positions,
         "crop_ball_observations": len(crop_ball_times),

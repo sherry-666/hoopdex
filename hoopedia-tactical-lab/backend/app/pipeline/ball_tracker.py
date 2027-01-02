@@ -15,7 +15,9 @@ from typing import Any
 import cv2
 import numpy as np
 
-from app.pipeline.ball_contact import measured_controls, supported_contacts
+from app.pipeline.ball_contact import (
+    Contact, contact_candidate, low_ball_candidate, measured_controls, moving_contact, supported_contacts,
+)
 from app.pipeline.court_calibration import COURT_SPECS, project_point_to_court
 from app.pipeline.detector import Detection
 from app.pipeline.jersey_numbers import clear_read, consistent_number, conflicting_jerseys
@@ -314,6 +316,108 @@ def _is_in_player_sneaker_zone(
         if (bx1 - 8.0 <= cx <= bx2 + 8.0) and (by2 - bh * 0.15 <= cy <= by2 + 8.0):
             return True
     return False
+
+
+def _protect_rim_entries(balls: list[BallFrame], events: list[BallEvent], fallbacks: list[BallEvent]) -> None:
+    """A rim entry detected after its inferred release cannot also be a catch.
+
+    Resolve after arc recovery: a fallback may be superseded by a different
+    flight, and earlier handler runs are still needed for rebound detection.
+    """
+    for shot in fallbacks:
+        if shot not in events:
+            continue
+        for bf in balls:
+            if not shot.start_time < bf.timestamp <= shot.end_time:
+                continue
+            bf.ball_handler_track_num = None
+            bf.ball_state = "shooting"
+            bf.is_airborne_estimated = True
+            bf.estimated_court_x = bf.estimated_court_y = None
+        events[:] = [e for e in events if not (
+            e.event_type == "pass" and e.is_estimated and e.start_time < shot.end_time
+            and e.end_time > shot.start_time
+        )]
+
+
+def _can_bridge_control(
+    balls: list[BallFrame], left: int, right: int, shots: list[dict], measured: dict[float, Contact],
+) -> bool:
+    """A short flight or a suppressed quick touch can fall entirely before the gap midpoint."""
+    start, end = balls[left].timestamp, balls[right].timestamp
+    if any(s["release_ts"] <= end + .05 and (s.get("end_ts") or s["release_ts"]) >= start - .05
+           for s in shots):
+        return False
+    handler = balls[left].ball_handler_track_num
+    for bf in balls[left + 1:right]:
+        contact = measured.get(bf.timestamp)
+        if bf.ball_state in ("shooting", "dead_ball", "rebound") or (contact and contact.track != handler):
+            return False
+    return True
+
+
+def _recover_low_dribbles(frames, detections, tracks, sides, balls, events) -> None:
+    """Verify the bottom of an existing dribble after releases and exchanges are locked.
+
+    The shoe filter ignores balls near the floor. When the middle pose is
+    missing, require two independent hand contacts and an actual down/up
+    trajectory relative to the player. Never extend control or change events.
+    """
+    players = {}
+    for track in tracks:
+        if sides.get(track.track_num) in ("offense", "defense", "unknown"):
+            for p in track.points:
+                if p.observation_state == "observed" and not p.reacquired:
+                    players.setdefault(p.timestamp, {})[track.track_num] = p
+
+    def anchor(bf, n):
+        if (bf.observation_state != "observed" or bf.ball_handler_track_num != n
+                or bf.ball_state not in ("held", "dribbling") or bf.is_airborne_estimated
+                or bf.pixel_x is None or bf.pixel_y is None):
+            return None
+        t = bf.timestamp
+        c = contact_candidate(list(players.get(t, {}).items()), detections.get(t, []))
+        if (not c or c.track != n or not c.pose or c.ball.score < .75
+                or math.dist(c.ball.center, (bf.pixel_x, bf.pixel_y)) > 1.):
+            return None
+        return c
+
+    changes = []
+    for i in range(1, len(balls) - 1):
+        before, bf, after = balls[i-1:i+2]
+        n, t = bf.ball_handler_track_num, bf.timestamp
+        group = players.get(t, {})
+        if (bf.observation_state != "interpolated" or bf.ball_state not in ("held", "dribbling")
+                or bf.is_airborne_estimated or n not in group or sides[n] != "offense"
+                or group[n].action_tag is not None
+                or max(t - before.timestamp, after.timestamp - t) > .25
+                or any(e.start_time <= after.timestamp and e.end_time >= before.timestamp for e in events)):
+            continue
+        ball = low_ball_candidate(n, group, detections.get(t, []))
+        if not ball or any(p.action_tag in SHOT_POSES and p.action_score >= .45 for p in group.values()):
+            continue
+        _, _, image, scale = frames[i]
+        x, y = ball.center
+        if (not 0 <= x < image.shape[1] * scale or not .10 <= y / (scale * image.shape[0]) <= .85
+                or not _is_basketball_colored_patch(image, ball.bbox, scale, strict=False)):
+            continue
+        _, top, _, bottom = group[n].bbox
+        depth = (y - top) / (bottom - top)
+        for endpoint in (before, after):
+            c = anchor(endpoint, n)
+            if not c or not moving_contact(c, Contact(n, ball, False), abs(endpoint.timestamp - t)):
+                break
+            _, y1, _, y2 = players[endpoint.timestamp][n].bbox
+            if y2 <= y1 or (c.ball.center[1] - y1) / (y2 - y1) > depth - .20:
+                break
+        else:
+            changes.append((bf, ball, group[n]))
+
+    for bf, ball, point in changes:
+        bf.pixel_x, bf.pixel_y = ball.center
+        bf.estimated_court_x, bf.estimated_court_y = point.court_x, point.court_y
+        bf.ball_state, bf.observation_state = "dribbling", "observed"
+        bf.confidence = ball.score
 
 
 def _recover_projected_release(
@@ -1377,15 +1481,6 @@ def track_basketball_and_events(
 
     locked_shots.sort(key=lambda lock: lock["release_ts"])
 
-    # Helper to test if a timestamp or transition falls inside a locked shot flight
-    def _in_shot_window(t_val: float, pad_before: float = 0.15, pad_after: float = 0.45) -> dict[str, Any] | None:
-        for ls in locked_shots:
-            t0_s = float(ls["release_ts"]) - pad_before
-            t1_s = float(ls.get("end_ts") or ls["release_ts"]) + pad_after
-            if t0_s <= t_val <= t1_s:
-                return ls
-        return None
-
     # Smooth handler timeline: suppress brief defense-flicker runs sandwiched between offense runs
     # (prevents airborne passes/shots over a defender or tight on-ball D from spawning fake turnover pairs!)
     raw_runs: list[tuple[int, int, int]] = []  # (track_num, start_idx, end_idx)
@@ -1484,8 +1579,9 @@ def track_basketball_and_events(
         if merged_runs and merged_runs[-1][0] == h:
             prev_h, prev_s, prev_e = merged_runs[-1]
             gap_s = ball_frames[s_i].timestamp - ball_frames[prev_e].timestamp
-            t_mid_gap = 0.5 * (ball_frames[prev_e].timestamp + ball_frames[s_i].timestamp)
-            if gap_s <= 1.25 and _in_shot_window(t_mid_gap, pad_before=0.05, pad_after=0.05) is None:
+            if gap_s <= 1.25 and _can_bridge_control(
+                ball_frames, prev_e, s_i, locked_shots, measured,
+            ):
                 p1x, p1y = ball_frames[prev_e].estimated_court_x, ball_frames[prev_e].estimated_court_y
                 p2x, p2y = ball_frames[s_i].estimated_court_x, ball_frames[s_i].estimated_court_y
                 span = max(1, s_i - prev_e)
@@ -1796,4 +1892,6 @@ def track_basketball_and_events(
     if highlight and has_native_basketball_detector:
         _recover_shot_windows(detections_by_ts, ball_frames, events, rim_fallbacks, default_target_hoop,
                               tracks, team_side_by_num)
+        _protect_rim_entries(ball_frames, events, rim_fallbacks)
+        _recover_low_dribbles(frames, detections_by_ts, tracks, team_side_by_num, ball_frames, events)
     return ball_frames, events
