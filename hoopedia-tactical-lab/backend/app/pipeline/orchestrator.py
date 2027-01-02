@@ -4,6 +4,7 @@ reprojection without re-detection, and interruption/cancellation recovery.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,7 @@ from app.pipeline.formations import recognize_formations
 from app.pipeline.local_matchups import local_matchups
 from app.pipeline.gemini_service import analyze_possession_with_gemini
 from app.pipeline.jersey_color import JerseyColorModel, chest_pixels, ground_pixels
+from app.pipeline.jersey_crossings import repair_jersey_crossings, split_identity_conflicts
 from app.pipeline.jersey_numbers import conflicting_jerseys, read_numbers, undo_swaps
 from app.pipeline.ocr_identity import _get_rapidocr, match_unassigned_rosters, propose_player_identity
 from app.pipeline.player_recovery import recover_player_detections, restore_visible_players
@@ -505,10 +507,21 @@ def run_possession_detection_and_tracking(
         replay_tracks, restored = restore_visible_players(
             replay_tracks, before_cap, replay_sides, frames, homographies_by_ts, court_standard,
         )
-        # A fully pruned player needs a board identity. Existing identities
-        # still use their original OCR evidence. Action inputs stay unchanged.
-        existing = {tr.track_num for tr in tracks}
-        tracks.extend(tr for tr in replay_tracks if tr.track_num not in existing)
+
+    # Use only original observations to resolve identities. Apply the same
+    # changes to the replay after recovery so no detector evidence is lost.
+    swaps = continuations = 0
+    parents = {}
+    if highlight and run_ocr and possession_known:
+        kept_tracks, replay_tracks, parents, swaps, continuations = repair_jersey_crossings(
+            kept_tracks, replay_tracks, replay_sides, frames,
+        )
+        for child, parent in parents.items():
+            team_map[child] = replace(team_map[parent], track_num=child)
+            replay_sides[child] = replay_sides[parent]
+    tracks = list(kept_tracks)
+    existing = {tr.track_num for tr in tracks}
+    tracks.extend(tr for tr in replay_tracks if tr.track_num not in existing)
     replay_by_num = {tr.track_num: tr for tr in replay_tracks}
     team_map = {t.track_num: team_map[t.track_num] for t in tracks if t.track_num in team_map}
 
@@ -546,6 +559,9 @@ def run_possession_detection_and_tracking(
     conflicts = conflicting_jerseys(
         tracks, {num: assignment.team_side for num, assignment in team_map.items()}
     ) if run_ocr else set()
+    if swaps or parents:
+        conflicts.update(conflicting_jerseys(replay_tracks, replay_sides))
+        conflicts.update(split_identity_conflicts(replay_tracks, replay_sides, parents))
     pending_id_rows: list[tuple[PlayerIdentity, PlayerTrack, str, int]] = []
     for tr in tracks:
         assign = team_map.get(tr.track_num)
@@ -913,6 +929,9 @@ def run_possession_detection_and_tracking(
         "tracks_count": len(replay_tracks),
         "restored_positions": restored,
         "excluded_referee_positions": referee_positions,
+        "jersey_crossings": swaps,
+        "jersey_splits": len(parents),
+        "jersey_continuations": continuations,
         "reacquired_positions": reacquired,
         "crop_player_positions": crop_positions,
         "crop_ball_observations": len(crop_ball_times),
